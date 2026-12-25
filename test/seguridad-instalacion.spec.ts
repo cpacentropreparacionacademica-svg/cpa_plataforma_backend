@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import { createHash, randomBytes } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
@@ -140,6 +140,62 @@ describe('Instalación y actualización de las cuentas de acceso', () => {
       expect(pablo.contrasena_hash).toBe('bloqueada:clave-inicial');
       expect(maria.contrasena_hash).toMatch(/^scrypt\$/);
       expect(await openSessions(client)).toBe(0);
+    });
+  }, 60000);
+
+  it('una clave inicial que ya pasó a scrypt se detecta antes de desplegar y no estorba la recuperación', async () => {
+    await withDatabase('usada', async (client, env) => {
+      await migrateBefore029(client);
+      const source = readFileSync(path.join(MIGRATIONS, '009_patch_usuarios_reales_katia_y_login_usuario.sql'), 'utf8');
+      const initial = source
+        .split(/\s+/)
+        .find((word) => RETIRED_PASSWORD_HASHES.has(createHash('sha256').update(word).digest('hex')));
+      const setPassword = (username: string, password: string) =>
+        client.query('UPDATE persona.persona_usuario SET contrasena_hash = $2 WHERE nombre_usuario = $1', [
+          username,
+          seedSecurity.hashPassword(password),
+        ]);
+      await setPassword('pablo.admin', String(initial));
+      await setPassword('katia.admin', randomPassword());
+      const rotate = (extra: Record<string, string> = {}) =>
+        execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'rotate-legacy-credentials.js')], {
+          env: { ...env, ...extra },
+          encoding: 'utf8',
+        });
+      expect(rotate()).toMatch(/pablo\.admin/);
+      expect(rotate()).not.toMatch(/katia\.admin/);
+      // Rotar también tiene que funcionar antes de la migración 029.
+      rotate({ ROTATE_USERNAME: 'maria.contador', ROTATE_PASSWORD: randomPassword() });
+      expect(rotate()).not.toMatch(/maria\.contador/);
+
+      await client.query(
+        "UPDATE persona.persona_usuario SET estado_registro = 'Inactivo' WHERE nombre_usuario = 'katia.admin'",
+      );
+      const before = (await accounts(client))[2].contrasena_hash;
+      startup(env, { BOOTSTRAP_ADMIN_USERNAME: 'pablo.admin', BOOTSTRAP_ADMIN_PASSWORD: randomPassword() });
+      const pablo = (await accounts(client))[2];
+      expect(pablo.contrasena_hash).not.toBe(before);
+      expect(pablo.debe_cambiar_contrasena).toBe(true);
+    });
+  }, 60000);
+
+  it('la migración 029 espera a un ingreso en curso sin interbloquearse', async () => {
+    await withDatabase('ingreso', async (client, env) => {
+      await migrateBefore029(client);
+      // Un ingreso ya escribió en `sesion` y todavía no comprobó la clave foránea del usuario.
+      await client.query('BEGIN');
+      await client.query('LOCK TABLE seguridad.sesion IN ROW EXCLUSIVE MODE');
+      const migration = new Promise<number | null>((resolve) =>
+        spawn(process.execPath, [path.join(ROOT, 'scripts', 'migrate-prod.js')], { env, stdio: 'ignore' }).on(
+          'exit',
+          resolve,
+        ),
+      );
+      const waiting = `SELECT 1 FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+      while ((await client.query(waiting)).rowCount === 0) await new Promise((resolve) => setTimeout(resolve, 50));
+      await openSession(client, 900001);
+      await client.query('COMMIT');
+      expect(await migration).toBe(0);
     });
   }, 60000);
 

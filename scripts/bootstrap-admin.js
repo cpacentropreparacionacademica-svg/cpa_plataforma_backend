@@ -12,7 +12,7 @@
  * Se ejecuta en cada arranque desde startup-db.js, o a mano: node scripts/bootstrap-admin.js
  */
 const { loadProjectEnv } = require('./official-user-utils');
-const { assertPasswordAllowed, createSecurePgClient, hashPassword } = require('./seed-security');
+const { assertPasswordAllowed, createSecurePgClient, hashPassword, usesRetiredPassword } = require('./seed-security');
 
 const BOOTSTRAP_LOCK_KEY = 187294663;
 const USABLE_HASH = "(contrasena_hash LIKE 'scrypt$%' OR contrasena_hash ~* '^[a-f0-9]{64}$')";
@@ -25,11 +25,11 @@ async function bootstrapAdmin(client) {
   try {
     await client.query('SELECT pg_advisory_xact_lock($1)', [BOOTSTRAP_LOCK_KEY]);
     const usable = await client.query(
-      `SELECT 1 FROM persona.persona_usuario
-        WHERE es_super_usuario AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo' AND ${USABLE_HASH}
-        LIMIT 1`,
+      `SELECT contrasena_hash FROM persona.persona_usuario
+        WHERE es_super_usuario AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo' AND ${USABLE_HASH}`,
     );
-    if (usable.rowCount > 0) {
+    // La API rechaza las claves iniciales publicadas: una cuenta que aún la usa no puede entrar.
+    if (usable.rows.some((account) => !usesRetiredPassword(account.contrasena_hash))) {
       await client.query('COMMIT');
       return 'sin-cambios';
     }
