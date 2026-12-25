@@ -13,6 +13,7 @@ const seedSecurity = require('../scripts/seed-security') as {
 
 const ROOT = path.resolve(__dirname, '..');
 const MIGRATIONS = path.join(ROOT, 'docs', 'db', 'migrations');
+const randomPassword = (): string => `Prueba-${randomBytes(12).toString('base64url')}`;
 const SEED_USERS = ['katia.admin', 'maria.contador', 'pablo.admin'];
 
 type Account = { nombre_usuario: string; contrasena_hash: string; debe_cambiar_contrasena?: boolean };
@@ -89,7 +90,7 @@ describe('Instalación y actualización de las cuentas de acceso', () => {
 
       const variables = {
         BOOTSTRAP_ADMIN_USERNAME: 'pablo.admin',
-        BOOTSTRAP_ADMIN_PASSWORD: 'Primer-acceso-de-prueba',
+        BOOTSTRAP_ADMIN_PASSWORD: randomPassword(),
       };
       expect(() => startup(env, { ...variables, BOOTSTRAP_ADMIN_PASSWORD: 'corta' })).toThrow();
       startup(env, variables);
@@ -99,7 +100,7 @@ describe('Instalación y actualización de las cuentas de acceso', () => {
       expect([katia, maria].every((account) => account.contrasena_hash.startsWith('bloqueada:'))).toBe(true);
 
       // Con las variables todavía puestas, un reinicio no vuelve a tocar la clave.
-      startup(env, { ...variables, BOOTSTRAP_ADMIN_PASSWORD: 'Otra-clave-de-prueba' });
+      startup(env, { ...variables, BOOTSTRAP_ADMIN_PASSWORD: randomPassword() });
       expect((await accounts(client))[2].contrasena_hash).toBe(pablo.contrasena_hash);
     });
   }, 60000);
@@ -110,13 +111,13 @@ describe('Instalación y actualización de las cuentas de acceso', () => {
       for (const username of SEED_USERS) {
         await client.query('UPDATE persona.persona_usuario SET contrasena_hash = $2 WHERE nombre_usuario = $1', [
           username,
-          seedSecurity.hashPassword(`Clave-propia-de-${username}`),
+          seedSecurity.hashPassword(randomPassword()),
         ]);
       }
       await openSession(client, 900001);
       const before = await accounts(client);
 
-      const variables = { BOOTSTRAP_ADMIN_USERNAME: 'pablo.admin', BOOTSTRAP_ADMIN_PASSWORD: 'No-debe-aplicarse-1' };
+      const variables = { BOOTSTRAP_ADMIN_USERNAME: 'pablo.admin', BOOTSTRAP_ADMIN_PASSWORD: randomPassword() };
       for (let deploy = 0; deploy < 3; deploy += 1) startup(env, variables);
 
       expect(await accounts(client)).toEqual(before.map((account) => ({ ...account, debe_cambiar_contrasena: false })));
@@ -129,7 +130,7 @@ describe('Instalación y actualización de las cuentas de acceso', () => {
       await migrateBefore029(client);
       await client.query(
         `UPDATE persona.persona_usuario SET contrasena_hash = $1, estado_registro = 'Inactivo' WHERE nombre_usuario = 'maria.contador'`,
-        [seedSecurity.hashPassword('Clave-propia-de-maria')],
+        [seedSecurity.hashPassword(randomPassword())],
       );
       await openSession(client, 900001);
       await openSession(client, 900002);
