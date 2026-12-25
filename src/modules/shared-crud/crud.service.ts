@@ -1,10 +1,13 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
-import * as XLSX from 'xlsx';
+import { readSpreadsheetRows } from '../../common/files/spreadsheet-file.util';
 import { CrudRepository } from '../../common/repositories/crud.repository';
+import { SENSITIVE_FIELDS } from '../../common/security/sensitive-fields';
+import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
+import { assertImportPermission } from './import-permission.util';
 
 @Injectable()
 export class CrudService {
@@ -13,6 +16,7 @@ export class CrudService {
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
+    private readonly grants: GrantPolicyService,
   ) {}
 
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
@@ -184,6 +188,7 @@ export class CrudService {
     const mode = this.normalizeImportMode(
       String(payload.body?.mode || payload.body?.modo || payload.body?.operation || 'create'),
     );
+    await assertImportPermission(this.permissions, resource, mode, authUserId);
     const validation = await this.validateRowsForResource(resource, rows, mode);
 
     if (validation.errorRows > 0) {
@@ -298,12 +303,7 @@ export class CrudService {
     const file = payload.files?.[0];
 
     if (file?.buffer?.length) {
-      const workbook = XLSX.read(file.buffer, { type: 'buffer', cellDates: false });
-      const sheetName = workbook.SheetNames[0];
-      if (!sheetName) throw new BadRequestException('El archivo no contiene hojas para importar.');
-      const sheet = workbook.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '', raw: false });
-      return this.cleanImportRows(rows);
+      return this.cleanImportRows(readSpreadsheetRows(file));
     }
 
     const candidate = body.items ?? body.rows ?? body.data ?? body.registros;
@@ -355,12 +355,13 @@ export class CrudService {
 
   private async validateRowsForResource(resource: ResourceConfig, rows: Record<string, unknown>[], rawMode: string) {
     const mode = this.normalizeImportMode(rawMode);
-    const columns = (await this.dataSource.query(
+    const allColumns = (await this.dataSource.query(
       `SELECT column_name AS "columnName", is_nullable AS "isNullable", column_default AS "columnDefault"
          FROM information_schema.columns
         WHERE table_schema = $1 AND table_name = $2`,
       [resource.schema, resource.tableName],
     )) as Array<{ columnName: string; isNullable: string; columnDefault: string | null }>;
+    const columns = allColumns.filter((column) => !SENSITIVE_FIELDS.has(column.columnName));
     const columnNames = new Set(columns.map((column) => column.columnName));
     const requiredColumns = columns
       .filter(
@@ -483,6 +484,7 @@ export class CrudService {
     ids: Record<string, unknown> = {},
   ): Promise<void> {
     if (!authUserId) return;
+    await this.grants.assertCanWrite(authUserId, resource, payload, ids);
 
     if (this.isSecurityAdministrationResource(resource)) {
       await this.assertCanManageSecurity(authUserId);

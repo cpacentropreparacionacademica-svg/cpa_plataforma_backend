@@ -32,7 +32,7 @@ yarn db:migrate:prod
 
 - Usuario: `pablo.admin`
 - Email: `pablo.admin@cpa.com`. También puede iniciar sesión con `pablo.admin`.
-- Password temporal: `PabloAdmin2026!`
+- Password temporal: la entrega quien administra
 - Roles: `SUPER_ADMIN`, `ADMIN_GENERAL`
 - Super usuario: `true`
 
@@ -40,17 +40,17 @@ yarn db:migrate:prod
 
 - Usuario: `maria.contador`
 - Email: `maria.contador@cpa.com`. También puede iniciar sesión con `maria.contador`.
-- Password temporal: `MariaContador2026!`
+- Password temporal: la entrega quien administra
 - Roles: `CONTADOR_GENERAL`, `CONTADOR`
 - Super usuario: `false`
 
-> Cambia estas contraseñas después del primer ingreso. El backend actual valida contraseñas con SHA-256, por eso el seed almacena hashes SHA-256 precomputados.
+> Las tres cuentas nacen bloqueadas. El primer acceso se habilita con `BOOTSTRAP_ADMIN_USERNAME` y `BOOTSTRAP_ADMIN_PASSWORD`; las demás reciben una clave temporal desde el sistema. Ver `docs/runbooks/cuentas-y-claves.md`.
 
 
 ## Usuario adicional agregado
 
 - Nombre: Katia Caballero Ardaya
 - Usuario: `katia.admin`
-- Password provisional: `KatiaAdmin2026!`
+- Password provisional: la entrega quien administra
 - Rol: Super admin / administrador general
 - Email: `katia.admin@cpa.com`. También puede iniciar sesión con `katia.admin`.

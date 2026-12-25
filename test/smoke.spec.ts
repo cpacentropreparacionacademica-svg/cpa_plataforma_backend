@@ -1,15 +1,9 @@
 import 'reflect-metadata';
-import cookieParser from 'cookie-parser';
-import compression from 'compression';
-import helmet from 'helmet';
+import { randomBytes } from 'crypto';
 import request from 'supertest';
-import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Reflector } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../src/app.module';
-import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseEnvelopeInterceptor } from '../src/common/interceptors/response-envelope.interceptor';
+import { INestApplication } from '@nestjs/common';
+import { assertDisposableDatabase } from './support/disposable-database';
+import { createTestApp, TEST_ORIGIN } from './support/test-app';
 import { RESOURCES } from '../src/modules/resource-registry';
 
 const officialUtils = require('../scripts/official-user-utils');
@@ -24,24 +18,26 @@ type SmokeResult = {
   message?: string;
 };
 
-function configureEnvForSmoke(): void {
-  officialUtils.loadProjectEnv();
-
-  process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-  process.env.AUTH_REQUIRED = 'true';
-  process.env.ENABLE_PUBLIC_SIGNUP = 'false';
-  process.env.RATE_LIMIT_MAX = process.env.SMOKE_RATE_LIMIT_MAX || '10000';
-  process.env.RATE_LIMIT_WINDOW_MS = process.env.SMOKE_RATE_LIMIT_WINDOW_MS || '900000';
-  process.env.SWAGGER_ENABLED = 'false';
-  process.env.DB_LOGGING = 'false';
-  process.env.SMOKE_DRY_RUN_CRUD_WRITES = process.env.SMOKE_DRY_RUN_CRUD_WRITES || 'true';
-
-  const testUser = officialUtils.getOfficialUserFromEnv();
-  process.env.TEST_USER_EMAIL = testUser.email;
-  process.env.TEST_USER_USERNAME = testUser.username;
-  process.env.TEST_USER_PASSWORD = testUser.password;
-  process.env.TEST_USER_ID = String(testUser.idPersona);
+/**
+ * Cuenta sintética y propia: antes se sembraba el 900001, que tras migrar es la cuenta de
+ * un administrador real, y la suite la renombraba y le quitaba un rol.
+ */
+function configureSmokeUser(): void {
+  Object.assign(process.env, {
+    TEST_USER_ID: '990001',
+    TEST_USER_EMAIL: 'smoke-user@example.invalid',
+    TEST_USER_USERNAME: 'smoke-user',
+    TEST_USER_PASSWORD: `Prueba-${randomBytes(12).toString('base64url')}`,
+    TEST_USER_FIRST_NAME: 'Smoke',
+    TEST_USER_LAST_NAME: 'User',
+    TEST_USER_PHONE: '00000000',
+    TEST_USER_TYPE: 'SMOKE_TEST',
+    TEST_USER_CLEAN_ID_FROM: '990001',
+    TEST_USER_CLEAN_ID_TO: '990001',
+  });
 }
+
+const ENVIRONMENT = { SMOKE_DRY_RUN_CRUD_WRITES: 'true' };
 
 function responseLooksLikeMissingRoute(response: { body?: { message?: unknown } }): boolean {
   const message = String(response.body?.message || '').toLowerCase();
@@ -61,25 +57,11 @@ function expectEndpointWasReached(response: { status: number; body?: { message?:
 
 function sampleIdsFor(resourcePrimaryKeys: string[]): string[] {
   return resourcePrimaryKeys.map((primaryKey, index) => {
-    if (primaryKey === 'id_persona') return String(process.env.TEST_USER_ID || 900001);
+    if (primaryKey === 'id_persona') return String(process.env.TEST_USER_ID);
     if (primaryKey === 'id_rol') return '1';
     if (primaryKey === 'id_permiso') return '1';
     return String(900001 + index);
   });
-}
-
-async function configureApp(app: INestApplication): Promise<void> {
-  const config = app.get(ConfigService);
-  const reflector = app.get(Reflector);
-
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
-  app.setGlobalPrefix(config.get<string>('API_PREFIX', 'api'));
-  app.use(cookieParser());
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(compression({ level: 6, threshold: 1024 }));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
-  app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(reflector), new ResponseEnvelopeInterceptor());
 }
 
 describe('CPA Plataforma NestJS - smoke E2E de endpoints', () => {
@@ -89,14 +71,12 @@ describe('CPA Plataforma NestJS - smoke E2E de endpoints', () => {
   const results: SmokeResult[] = [];
 
   beforeAll(async () => {
-    configureEnvForSmoke();
+    assertDisposableDatabase();
+    configureSmokeUser();
     await officialUtils.seedOfficialUser();
 
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleFixture.createNestApplication();
-    await configureApp(app);
-    await app.init();
-    agent = request.agent(app.getHttpServer());
+    app = await createTestApp(ENVIRONMENT);
+    agent = request.agent(app.getHttpServer()).set('Origin', TEST_ORIGIN);
   }, 60000);
 
   afterAll(async () => {

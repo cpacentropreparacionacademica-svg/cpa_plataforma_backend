@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 const { loadProjectEnv } = require('./official-user-utils');
-const { createSecurePgClient, hashPassword } = require('./seed-security');
+const { assertPasswordAllowed, createSecurePgClient, hashPassword, usesRetiredPassword } = require('./seed-security');
 
 /**
  * Rota credenciales con hash heredado SHA-256 sin sal.
@@ -17,29 +17,35 @@ const { createSecurePgClient, hashPassword } = require('./seed-security');
  *
  * Uso:
  *   node scripts/rotate-legacy-credentials.js --list
- *   ROTATE_USERNAME=katia.admin ROTATE_PASSWORD='...' node scripts/rotate-legacy-credentials.js
+ *   ROTATE_USERNAME=<usuario> ROTATE_PASSWORD='...' node scripts/rotate-legacy-credentials.js
  */
 
-const LEGACY_HASH_PATTERN = "contrasena_hash ~ '^[a-f0-9]{64}$'";
+// Incluye las cuentas que la migración 029 dejó bloqueadas por usar la clave inicial.
+// Rotar cierra las sesiones abiertas del usuario (trigger de la migración 029).
+// Y las que ya tienen scrypt pero siguen con la clave inicial: la API no las deja entrar.
+const isLegacy = (hash) => /^([a-f0-9]{64}$|bloqueada:)/i.test(hash) || usesRetiredPassword(hash);
 
 async function listLegacyAccounts(client) {
   const result = await client.query(
-    `SELECT id_persona, nombre_usuario, tipo_usuario, es_super_usuario, estado_registro
+    `SELECT id_persona, nombre_usuario, tipo_usuario, es_super_usuario, estado_registro, contrasena_hash
        FROM persona.persona_usuario
-      WHERE ${LEGACY_HASH_PATTERN}
       ORDER BY es_super_usuario DESC, nombre_usuario ASC`,
   );
-  return result.rows;
+  return result.rows.filter((account) => isLegacy(account.contrasena_hash));
 }
 
 async function rotate(client, username, password) {
-  if (String(password).length < 12) {
-    throw new Error('ROTATE_PASSWORD debe tener al menos 12 caracteres.');
-  }
+  assertPasswordAllowed(password, 'ROTATE_PASSWORD');
 
+  // Se rota antes de desplegar, cuando la base todavía no tiene la migración 029.
+  const flag = await client.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'persona' AND table_name = 'persona_usuario' AND column_name = 'debe_cambiar_contrasena'`,
+  );
   const result = await client.query(
     `UPDATE persona.persona_usuario
         SET contrasena_hash = $2,
+            ${flag.rowCount ? 'debe_cambiar_contrasena = false,' : ''}
             fecha_modificacion = now(),
             version_registro = COALESCE(version_registro, 1) + 1
       WHERE LOWER(nombre_usuario) = LOWER($1)
@@ -64,11 +70,11 @@ async function main() {
 
     if (process.argv.includes('--list') || !process.env.ROTATE_USERNAME) {
       if (legacyAccounts.length === 0) {
-        console.log('No hay cuentas con hash heredado SHA-256. Nada que rotar.');
+        console.log('No hay cuentas con hash heredado SHA-256 ni con una clave inicial. Nada que rotar.');
         return;
       }
 
-      console.log(`Cuentas con hash heredado SHA-256 sin sal: ${legacyAccounts.length}`);
+      console.log(`Cuentas bloqueadas, con una clave inicial o con hash heredado SHA-256 sin sal: ${legacyAccounts.length}`);
       for (const account of legacyAccounts) {
         const marca = account.es_super_usuario ? ' [SUPERUSUARIO]' : '';
         console.log(`- ${account.nombre_usuario} (id ${account.id_persona}, ${account.tipo_usuario})${marca}`);
@@ -89,7 +95,7 @@ async function main() {
     console.log('El hash ahora usa scrypt con sal única. La contraseña no se muestra.');
 
     const restantes = await listLegacyAccounts(client);
-    console.log(`Cuentas con hash heredado pendientes: ${restantes.length}`);
+    console.log(`Cuentas pendientes de rotar: ${restantes.length}`);
   } finally {
     await client.end();
   }

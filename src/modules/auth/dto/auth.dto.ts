@@ -20,6 +20,24 @@ export class LoginDto {
   @IsNotEmpty()
   @MaxLength(128)
   password!: string;
+
+  /** `deviceToken` que devolvió un login anterior desde este mismo dispositivo. */
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  device_token?: string;
+}
+
+export class ChangeOwnPasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  current_password!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  new_password!: string;
 }
 
 export class SignupDto {

@@ -17,7 +17,7 @@ Credenciales oficiales de prueba:
 
 ```txt
 Email: pablo.admin@cpa.com
-Password: PabloAdmin2026!
+Password: <tu-clave>
 ```
 
 El sistema queda como privado: `AUTH_REQUIRED=true` y `ENABLE_PUBLIC_SIGNUP=false`.

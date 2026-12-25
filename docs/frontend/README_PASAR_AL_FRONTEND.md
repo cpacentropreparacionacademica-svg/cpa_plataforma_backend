@@ -65,9 +65,9 @@ El login debe aceptar correo o nombre de usuario. Para producción base usa esto
 
 | Persona | Email principal | Usuario alternativo | Password provisional | Rol |
 |---|---|---|---|---|
-| Pablo Arauz Caballero | `pablo.admin@cpa.com` | `pablo.admin` | `PabloAdmin2026!` | Super admin |
-| Maria Sonia Caballero | `maria.contador@cpa.com` | `maria.contador` | `MariaContador2026!` | Contador |
-| Katia Caballero Ardaya | `katia.admin@cpa.com` | `katia.admin` | `KatiaAdmin2026!` | Super admin |
+| Pablo Arauz Caballero | `pablo.admin@cpa.com` | `pablo.admin` | la entrega quien administra | Super admin |
+| Maria Sonia Caballero | `maria.contador@cpa.com` | `maria.contador` | la entrega quien administra | Contador |
+| Katia Caballero Ardaya | `katia.admin@cpa.com` | `katia.admin` | la entrega quien administra | Super admin |
 
 Formato oficial de correo interno: `nombre.usuario@cpa.com`.
 

@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UploadedFil
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ResourceModuleName } from '../../common/decorators/resource-module.decorator';
 import { CrudService } from '../shared-crud/crud.service';
 import { AdministracionLifecycleService } from './administracion-lifecycle.service';
@@ -18,6 +19,7 @@ export class AdministracionController {
 
 
   @Post('empleado/registrar')
+  @RequirePermission('ADMINISTRACION.EMPLEADO.REGISTRAR')
   registrarEmpleado(@Body() body: Record<string, unknown>, @Req() request: Request) {
     return this.lifecycle.registrarEmpleado(body, request.user?.idPersona);
   }

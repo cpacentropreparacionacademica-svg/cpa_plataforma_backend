@@ -8,6 +8,8 @@ export interface AuthUser {
   apellidos?: string | null;
   es_super_usuario?: boolean;
   id_sesion?: string;
+  /** La clave es temporal: solo puede cambiarla, consultar su sesión o salir. */
+  debe_cambiar_contrasena?: boolean;
 }
 
 declare module 'express-serve-static-core' {

@@ -35,6 +35,15 @@ export class BoundedRateLimitStore {
     return bucket;
   }
 
+  decrement(key: string): void {
+    const bucket = this.buckets.get(key);
+    if (bucket && bucket.count > 0) bucket.count -= 1;
+  }
+
+  delete(key: string): void {
+    this.buckets.delete(key);
+  }
+
   get size(): number {
     return this.buckets.size;
   }

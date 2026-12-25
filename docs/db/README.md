@@ -14,18 +14,18 @@ Ese comando primero ejecuta una limpieza segura de registros demo y luego crea o
 El seed toma las credenciales desde `.env`:
 
 ```env
-TEST_USER_ID=900001
-TEST_USER_EMAIL=pablo.admin@cpa.com
-TEST_USER_USERNAME=pablo.admin
-TEST_USER_PASSWORD=PabloAdmin2026!
+TEST_USER_ID=990001
+TEST_USER_EMAIL=smoke-user@example.invalid
+TEST_USER_USERNAME=smoke-user
+TEST_USER_PASSWORD=<tu-clave>
 ```
 
 También acepta los alias solicitados en el prompt:
 
 ```env
-Email=pablo.admin@cpa.com
-Usuario=pablo.admin
-Password=PabloAdmin2026!
+Email=smoke-user@example.invalid
+Usuario=smoke-user
+Password=<tu-clave>
 ```
 
 El usuario se crea como `es_super_usuario = true` para poder probar todos los módulos sin depender de permisos parciales. En producción debes cambiar la contraseña o eliminar este usuario.

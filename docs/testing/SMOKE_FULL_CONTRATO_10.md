@@ -75,7 +75,7 @@ Para probar Render o producción sin levantar Nest en memoria:
 ```bash
 SMOKE_BASE_URL=https://TU_BACKEND_RENDER.onrender.com \
 SMOKE_LOGIN=pablo.admin@cpa.com \
-SMOKE_PASSWORD=PabloAdmin2026! \
+SMOKE_PASSWORD='<clave>' \
 yarn smoke:live
 ```
 

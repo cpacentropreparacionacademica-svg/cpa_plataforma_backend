@@ -49,6 +49,12 @@ docs/db/production-bootstrap.md
 ```
 
 
+## Cuentas, claves y pruebas
+
+- Una instalación nueva nace con las cuentas base bloqueadas; el primer acceso se habilita con `BOOTSTRAP_ADMIN_*`: `docs/runbooks/cuentas-y-claves.md`.
+- Límites de uso e IP real detrás de proxies: `docs/runbooks/proxy-e-ip-real.md`.
+- Las pruebas solo corren contra una base local desechable: `docs/testing/README.md`.
+
 ## Smoke test FULL antes de producción
 
 Para validar el backend completo antes de desplegar o después de un reset productivo en blanco:
@@ -61,7 +67,7 @@ yarn test:smoke:all
 Para probar un backend ya desplegado:
 
 ```bash
-SMOKE_BASE_URL=https://TU_BACKEND_RENDER.onrender.com SMOKE_LOGIN=pablo.admin@cpa.com SMOKE_PASSWORD=PabloAdmin2026! yarn smoke:live
+SMOKE_BASE_URL=https://TU_BACKEND_RENDER.onrender.com SMOKE_LOGIN=<usuario> SMOKE_PASSWORD='<clave>' yarn smoke:live
 ```
 
 Documento detallado: `docs/testing/SMOKE_FULL_CONTRATO_10.md`.
@@ -121,12 +127,11 @@ yarn backup:postgres
 
 ## Redis opcional para producción
 
-El backend ahora soporta Redis opcional para rate limit distribuido y cache corto de sesiones opacas.
+El backend ahora soporta Redis opcional para contar los límites de uso entre instancias. Las sesiones se validan siempre contra PostgreSQL.
 
 ```env
 REDIS_URL=redis://usuario:password@host:puerto
 REDIS_KEY_PREFIX=cpa:backend
-SESSION_CACHE_TTL_SECONDS=300
 ```
 
 Si `REDIS_URL` no está configurado, el sistema sigue funcionando con PostgreSQL como fuente de verdad y fallback local en memoria para rate limit.

@@ -1,7 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
-import { sha256 } from '../../common/utils/crypto.util';
+import { PasswordHasherService } from '../../common/security/password-hasher.service';
+import { assertPasswordPolicy } from '../../common/security/password-policy';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 
 @Injectable()
@@ -9,6 +11,8 @@ export class PersonasLifecycleService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
+    private readonly passwords: PasswordHasherService,
+    private readonly grants: GrantPolicyService,
   ) {}
 
   async registrarEstudiante(payload: Record<string, unknown>, authUserId?: string) {
@@ -216,17 +220,18 @@ export class PersonasLifecycleService {
   private async insertUsuario(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
     const nombreUsuario = this.requiredString(payload.nombre_usuario ?? payload.usuario, 'usuario.nombre_usuario');
     const password = this.requiredString(payload.password ?? payload.contrasena ?? payload.contraseña, 'usuario.password');
+    assertPasswordPolicy(password, nombreUsuario);
     const tipoUsuario = this.optionalString(payload.tipo_usuario) || 'USUARIO_INTERNO';
     const esSuperUsuario = payload.es_super_usuario === true || String(payload.es_super_usuario).toLowerCase() === 'true';
 
-    if (esSuperUsuario) await this.assertPermission(authUserId, 'SISTEMA.PERMISOS.GESTIONAR');
+    await this.grants.assertCanCreateUser(authUserId, esSuperUsuario, []);
 
     const rows = await manager.query(
       `INSERT INTO persona.persona_usuario
         (id_persona, nombre_usuario, contrasena_hash, tipo_usuario, estado_registro, es_super_usuario, id_usuario_creador)
        VALUES ($1, $2, $3, $4, 'Activo', $5, $6)
-       RETURNING *`,
-      [idPersona, nombreUsuario, sha256(password), tipoUsuario, esSuperUsuario, authUserId || null],
+       RETURNING id_persona, nombre_usuario, tipo_usuario, estado_registro, es_super_usuario, debe_cambiar_contrasena, fecha_registro`,
+      [idPersona, nombreUsuario, await this.passwords.hash(password), tipoUsuario, esSuperUsuario, authUserId || null],
     ) as Record<string, unknown>[];
     return rows[0];
   }
@@ -237,6 +242,7 @@ export class PersonasLifecycleService {
     if (roles.length === 0) return;
 
     await this.assertPermission(authUserId, 'SISTEMA.USUARIOS.ASIGNAR_ROL');
+    await this.grants.assertCanCreateUser(authUserId, false, roles);
 
     await manager.query(
       `INSERT INTO seguridad.usuario_rol (id_persona, id_rol, estado_registro, id_usuario_creador)

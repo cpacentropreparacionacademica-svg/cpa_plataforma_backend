@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { getPositiveInteger } from '../config/runtime-config.util';
+import { SafeSqlLogger } from './safe-sql.logger';
 
 @Module({
   imports: [
@@ -18,6 +19,8 @@ import { getPositiveInteger } from '../config/runtime-config.util';
         entities: [],
         synchronize: false,
         logging: config.get<string>('DB_LOGGING', 'false') === 'true',
+        // TypeORM llama a un registrador propio aunque `logging` sea false: solo se pone si se pidió.
+        logger: config.get<string>('DB_LOGGING', 'false') === 'true' ? new SafeSqlLogger() : undefined,
         ssl: config.get<string>('PGSSLMODE', 'disable') === 'require'
           ? { rejectUnauthorized: config.get<string>('PGSSL_REJECT_UNAUTHORIZED', 'true') === 'true' }
           : false,

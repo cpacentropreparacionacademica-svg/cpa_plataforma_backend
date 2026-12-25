@@ -1,49 +1,13 @@
 import 'reflect-metadata';
-import cookieParser from 'cookie-parser';
-import compression from 'compression';
-import helmet from 'helmet';
 import request from 'supertest';
 import * as XLSX from 'xlsx';
 import type { Response as SupertestResponse } from 'supertest';
-import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Reflector } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../src/app.module';
-import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseEnvelopeInterceptor } from '../src/common/interceptors/response-envelope.interceptor';
+import { createTestApp, setSeedUserPassword, TEST_ORIGIN } from './support/test-app';
 import { deleteSmokeAsientos } from './smoke-accounting-cleanup';
-import { assertSmokeTargetIsLocal } from './smoke-db-guard';
 
-const officialUtils = require('../scripts/official-user-utils');
-
-function configureEnvForSmokeImports(): void {
-  officialUtils.loadProjectEnv();
-  // Esta suite también escribe de verdad: mismo freno que el smoke FULL.
-  assertSmokeTargetIsLocal('El smoke de importaciones');
-  process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-  process.env.AUTH_REQUIRED = 'true';
-  process.env.ENABLE_PUBLIC_SIGNUP = 'false';
-  process.env.RATE_LIMIT_MAX = process.env.SMOKE_RATE_LIMIT_MAX || '10000';
-  process.env.RATE_LIMIT_WINDOW_MS = process.env.SMOKE_RATE_LIMIT_WINDOW_MS || '900000';
-  process.env.SWAGGER_ENABLED = 'false';
-  process.env.DB_LOGGING = 'false';
-  process.env.SMOKE_DRY_RUN_CRUD_WRITES = 'false';
-}
-
-async function configureApp(app: INestApplication): Promise<void> {
-  const config = app.get(ConfigService);
-  const reflector = app.get(Reflector);
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
-  app.setGlobalPrefix(config.get<string>('API_PREFIX', 'api'));
-  app.use(cookieParser());
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(compression({ level: 6, threshold: 1024 }));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
-  app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(reflector), new ResponseEnvelopeInterceptor());
-}
+const ENVIRONMENT = { SMOKE_DRY_RUN_CRUD_WRITES: 'false' };
 
 function expectReached(response: SupertestResponse, label: string): void {
   const message = String(response.body?.message || '').toLowerCase();
@@ -90,18 +54,15 @@ describe('CPA Plataforma - smoke importaciones masivas y errores de negocio', ()
   let sessionToken: string;
 
   beforeAll(async () => {
-    configureEnvForSmokeImports();
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleFixture.createNestApplication();
-    await configureApp(app);
-    await app.init();
-    agent = request.agent(app.getHttpServer());
+    app = await createTestApp(ENVIRONMENT);
+    agent = request.agent(app.getHttpServer()).set('Origin', TEST_ORIGIN);
     dataSource = app.get(DataSource);
     await deleteSmokeImportAsientos(dataSource);
 
+    const adminPassword = await setSeedUserPassword(dataSource, 'pablo.admin');
     const login = await agent
       .post('/api/auth/publicAuth/login')
-      .send({ email: 'pablo.admin@cpa.com', password: 'PabloAdmin2026!' });
+      .send({ email: 'pablo.admin@cpa.com', password: adminPassword });
     expect(login.status).toBe(201);
     sessionToken = login.body?.data?.sessionToken;
     expect(sessionToken).toEqual(expect.any(String));

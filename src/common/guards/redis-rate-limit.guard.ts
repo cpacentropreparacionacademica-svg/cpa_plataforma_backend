@@ -1,17 +1,27 @@
-import { CanActivate, ExecutionContext, HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { getPositiveInteger } from '../../config/runtime-config.util';
-import { BoundedRateLimitStore } from '../security/bounded-rate-limit.store';
-import { RedisService } from '../services/redis.service';
-import { sha256 } from '../utils/crypto.util';
+import { RESOURCES } from '../../modules/resource-registry';
+import { AttemptLimiterService, TooManyAttemptsException } from '../security/attempt-limiter.service';
+import { isPrivateIp, rateLimitIp } from '../utils/client-ip.util';
 import { isHealthProbe } from './in-memory-rate-limit.guard';
 
+const KNOWN_RESOURCE_PATHS = new Set(RESOURCES.map((resource) => resource.routePath));
+
+/**
+ * Límite general de uso. Corre después de OpaqueSessionGuard:
+ *   - con sesión, el cupo es de cada usuario y de cada recurso, así que un salón entero
+ *     detrás de la misma IP no se bloquea entre sí;
+ *   - sin sesión (rutas públicas), el cupo es por IP.
+ * Los intentos de clave tienen además su propio control en LoginThrottleService.
+ */
 @Injectable()
 export class RedisRateLimitGuard implements CanActivate {
-  private readonly fallbackStore = new BoundedRateLimitStore();
+  private readonly logger = new Logger('RateLimit');
+  private proxyWarningSent = false;
 
-  constructor(private readonly config: ConfigService, private readonly redis: RedisService) {}
+  constructor(private readonly config: ConfigService, private readonly limiter: AttemptLimiterService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const httpContext = context.switchToHttp();
@@ -22,36 +32,48 @@ export class RedisRateLimitGuard implements CanActivate {
     // sumado al tráfico del proxy, agotaba el cupo de 100 por ventana y dejaba el contenedor
     // «unhealthy» con un 429 que no era del negocio.
     if (isHealthProbe(request.path)) return true;
-    const isLogin = request.path.endsWith('/auth/publicAuth/login');
-    const windowMs = getPositiveInteger(this.config, isLogin ? 'LOGIN_RATE_LIMIT_WINDOW_MS' : 'RATE_LIMIT_WINDOW_MS', 900000);
-    const maximumRequests = getPositiveInteger(this.config, isLogin ? 'LOGIN_RATE_LIMIT_MAX' : 'RATE_LIMIT_MAX', isLogin ? 10 : 100);
-    const maximumBuckets = getPositiveInteger(this.config, 'RATE_LIMIT_FALLBACK_MAX_BUCKETS', 10000);
-    const key = this.buildKey(request, isLogin);
-    const redisCount = await this.redis.incrementWithTtl(key, Math.ceil(windowMs / 1000));
-    const fallbackBucket = redisCount === null ? this.fallbackStore.increment(key, windowMs, maximumBuckets) : null;
-    const count = redisCount ?? fallbackBucket?.count ?? 1;
+    this.warnIfClientIpIsHidden(request);
+
+    const userId = request.user?.idPersona;
+    const windowMs = getPositiveInteger(this.config, 'RATE_LIMIT_WINDOW_MS', 900000);
+    const maximumRequests = userId
+      ? getPositiveInteger(this.config, 'RATE_LIMIT_MAX', 600)
+      : getPositiveInteger(this.config, 'PUBLIC_RATE_LIMIT_MAX', 300);
+    const owner = userId ? `user:${userId}` : `ip:${rateLimitIp(request.ip)}`;
+    const bucket = await this.limiter.increment(`rate-limit:${owner}:${request.method}:${this.routeKey(request)}`, windowMs);
 
     response.setHeader('X-RateLimit-Limit', String(maximumRequests));
-    response.setHeader('X-RateLimit-Remaining', String(Math.max(0, maximumRequests - count)));
+    response.setHeader('X-RateLimit-Remaining', String(Math.max(0, maximumRequests - bucket.count)));
 
-    if (count > maximumRequests) {
-      const resetAt = fallbackBucket?.resetAt ?? Date.now() + windowMs;
-      response.setHeader('Retry-After', String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))));
-      throw new HttpException('Demasiadas solicitudes. Intenta nuevamente más tarde.', HttpStatus.TOO_MANY_REQUESTS);
+    if (bucket.count > maximumRequests) {
+      throw new TooManyAttemptsException(
+        'Demasiadas solicitudes. Intenta nuevamente más tarde.',
+        Math.max(1, Math.ceil((bucket.resetAt - Date.now()) / 1000)),
+      );
     }
     return true;
   }
 
-  private buildKey(request: Request, isLogin: boolean): string {
-    const clientIp = request.ip || request.socket.remoteAddress || 'unknown';
-    const route = String(request.route?.path || request.path)
-      .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id')
-      .replace(/\/\d+(?=\/|$)/g, '/:id');
-    if (!isLogin) return `rate-limit:${clientIp}:${request.method}:${route}`;
+  /**
+   * Patrón de la ruta con el recurso concreto: `/personas/:resourcePath` compartía un único
+   * cupo entre todas las pantallas del módulo. Un nombre de recurso inventado no estrena cupo.
+   */
+  private routeKey(request: Request): string {
+    const pattern = String(request.route?.path || request.path);
+    const resourcePath = String(request.params?.resourcePath ?? '');
+    return pattern.replace(':resourcePath', KNOWN_RESOURCE_PATHS.has(resourcePath) ? resourcePath : 'desconocido');
+  }
 
-    const body = request.body as Record<string, unknown> | undefined;
-    const identifier = String(body?.email || body?.nombre_usuario || body?.usuario || '').trim().toLowerCase();
-    const accountKey = identifier ? sha256(identifier).slice(0, 16) : 'missing';
-    return `rate-limit:login:${clientIp}:${accountKey}`;
+  /**
+   * Con TRUST_PROXY mal puesto todos los clientes comparten la IP del proxy y los límites
+   * por IP castigan a todos. No se corrige leyendo la cabecera, que es falsificable: se avisa.
+   */
+  private warnIfClientIpIsHidden(request: Request): void {
+    if (this.proxyWarningSent || !request.headers['x-forwarded-for'] || !isPrivateIp(request.ip)) return;
+    const forwarded = String(request.headers['x-forwarded-for']).split(',').map((value) => value.trim());
+    const trustsProxy = Boolean(request.app.get('trust proxy'));
+    if (trustsProxy && forwarded.every((value) => isPrivateIp(value))) return;
+    this.proxyWarningSent = true;
+    this.logger.warn('La IP real del cliente no está llegando: revisa TRUST_PROXY y el proxy (docs/runbooks/proxy-e-ip-real.md).');
   }
 }

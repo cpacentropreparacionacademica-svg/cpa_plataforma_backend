@@ -1,4 +1,5 @@
 import { Client } from 'pg';
+import { assertDisposableDatabase } from './support/disposable-database';
 
 /**
  * Pruebas de integridad contable contra PostgreSQL real.
@@ -7,11 +8,11 @@ import { Client } from 'pg';
  * 014, 015 y 016), por lo que solo pueden demostrarse contra un motor real: un mock no
  * probaría nada. Se ejecutan con:
  *
- *   docker run -d --name cpa_test_postgres -e POSTGRES_DB=cpa -e POSTGRES_USER=cpa \
+ *   docker run -d --name cpa_test_postgres -e POSTGRES_DB=cpa_test -e POSTGRES_USER=cpa \
  *     -e POSTGRES_PASSWORD=cpa -p 5434:5432 postgres:17-alpine
- *   PGHOST=localhost PGPORT=5434 PGDATABASE=cpa PGUSER=cpa PGPASSWORD=cpa \
+ *   PGHOST=localhost PGPORT=5434 PGDATABASE=cpa_test PGUSER=cpa PGPASSWORD=cpa \
  *     NODE_ENV=development node scripts/migrate-prod.js
- *   PGHOST=localhost PGPORT=5434 PGDATABASE=cpa PGUSER=cpa PGPASSWORD=cpa \
+ *   PGHOST=localhost PGPORT=5434 PGDATABASE=cpa_test PGUSER=cpa PGPASSWORD=cpa \
  *     yarn jest --runTestsByPath test/contabilidad-integridad.spec.ts --runInBand
  *
  * Cada prueba trabaja dentro de una transacción que termina en ROLLBACK, y fuerza la
@@ -27,42 +28,28 @@ const CONEXION = {
   password: process.env.PGPASSWORD,
 };
 
-const HAY_CONFIGURACION = Boolean(CONEXION.host && CONEXION.database && CONEXION.user);
-
 let client: Client | null = null;
-let baseDatosDisponible = false;
 let idCuentaDeudora = 0;
 let idCuentaAcreedora = 0;
 
 beforeAll(async () => {
-  if (!HAY_CONFIGURACION) return;
+  // Sin base no hay nada que demostrar: la suite falla, no se da por buena.
+  assertDisposableDatabase();
+  client = new Client({ ...CONEXION, connectionTimeoutMillis: 5000 });
+  await client.connect();
 
-  try {
-    client = new Client({ ...CONEXION, connectionTimeoutMillis: 5000 });
-    await client.connect();
+  const cuentas = await client.query(
+    `SELECT id_cuenta FROM contabilidad.cuenta
+      WHERE LOWER(COALESCE(estado_registro, 'Activo')) = 'activo'
+      ORDER BY id_cuenta LIMIT 2`,
+  );
 
-    const cuentas = await client.query(
-      `SELECT id_cuenta FROM contabilidad.cuenta
-        WHERE LOWER(COALESCE(estado_registro, 'Activo')) = 'activo'
-        ORDER BY id_cuenta LIMIT 2`,
-    );
-
-    if (cuentas.rows.length < 2) {
-      throw new Error('La base de datos no tiene el plan de cuentas sembrado.');
-    }
-
-    idCuentaDeudora = Number(cuentas.rows[0].id_cuenta);
-    idCuentaAcreedora = Number(cuentas.rows[1].id_cuenta);
-    baseDatosDisponible = true;
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.warn(
-      `[contabilidad-integridad] Base de datos no disponible, se omiten las pruebas: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-    client = null;
+  if (cuentas.rows.length < 2) {
+    throw new Error('La base de datos no tiene el plan de cuentas sembrado.');
   }
+
+  idCuentaDeudora = Number(cuentas.rows[0].id_cuenta);
+  idCuentaAcreedora = Number(cuentas.rows[1].id_cuenta);
 });
 
 afterAll(async () => {
@@ -108,19 +95,7 @@ async function agregarMovimiento(
   );
 }
 
-const pruebaContable = (nombre: string, cuerpo: () => Promise<void>) =>
-  it(
-    nombre,
-    async () => {
-      if (!baseDatosDisponible) {
-        // eslint-disable-next-line no-console
-        console.warn(`[omitida] ${nombre}: requiere PostgreSQL migrado.`);
-        return;
-      }
-      await cuerpo();
-    },
-    30000,
-  );
+const pruebaContable = (nombre: string, cuerpo: () => Promise<void>) => it(nombre, cuerpo, 30000);
 
 describe('Partida doble', () => {
   pruebaContable('acepta un asiento cuadrado', async () => {

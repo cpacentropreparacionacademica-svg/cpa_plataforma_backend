@@ -48,7 +48,7 @@ function getTestUserFromEnv() {
   const email = firstEnv('TEST_USER_EMAIL') || 'admin.demo@cpa.test';
   const username = firstEnv('TEST_USER_USERNAME') || 'admin.demo';
   const password = firstEnv('TEST_USER_PASSWORD') || 'DemoAdmin123!';
-  const idPersona = Number(firstEnv('TEST_USER_ID') || 900001);
+  const idPersona = Number(firstEnv('TEST_USER_ID') || 990002);
   const firstName = firstEnv('TEST_USER_FIRST_NAME') || 'Admin';
   const lastName = firstEnv('TEST_USER_LAST_NAME') || 'Demo';
   const phone = firstEnv('TEST_USER_PHONE') || '70000000';
@@ -74,8 +74,8 @@ function createPgClient() {
  * TEST_USER_CLEAN_ID_FROM/TO se leía pero no se usaba en ninguna consulta.
  */
 async function cleanDemoData(client, testUser = getTestUserFromEnv()) {
-  const cleanIdFrom = Number(firstEnv('TEST_USER_CLEAN_ID_FROM') || 900001);
-  const cleanIdTo = Number(firstEnv('TEST_USER_CLEAN_ID_TO') || 900099);
+  const cleanIdFrom = Number(firstEnv('TEST_USER_CLEAN_ID_FROM') || 990001);
+  const cleanIdTo = Number(firstEnv('TEST_USER_CLEAN_ID_TO') || 990099);
 
   if (!Number.isInteger(cleanIdFrom) || !Number.isInteger(cleanIdTo) || cleanIdFrom > cleanIdTo) {
     throw new Error('TEST_USER_CLEAN_ID_FROM y TEST_USER_CLEAN_ID_TO deben ser enteros con FROM <= TO.');
