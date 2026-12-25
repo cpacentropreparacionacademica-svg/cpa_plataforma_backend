@@ -65,6 +65,8 @@ export interface LoteDisponible {
   idLote: number;
   costoUnitario: number;
   disponible: number;
+  /** Lo que el lote conserva en libros, en centavos. */
+  valor?: number;
 }
 
 /** Existencias de un producto durante una venta; se descuentan línea a línea. */

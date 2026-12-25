@@ -56,12 +56,19 @@ export class AnulacionRepository {
         ORDER BY id_bien FOR NO KEY UPDATE`,
       [id],
     );
+    // Lo devuelto debe poder verse y venderse: si el lote se dio de baja al agotarse, vuelve.
+    await manager.query(
+      `UPDATE inventario.bien_lote SET estado_registro = 'Activo', id_usuario_modificacion = $2
+        WHERE id_lote IN (SELECT id_lote FROM inventario.movimiento_detalle WHERE id_transaccion = $1)
+          AND NOT ${ACTIVO}`,
+      [id, user ?? null],
+    );
     return (await manager.query(
       `INSERT INTO inventario.movimiento_detalle
          (id_bien, id_lote, id_bien_instancia, cantidad, id_espacio_entrada, id_transaccion, costo_unitario,
           costo_total, fecha_movimiento, tipo_movimiento, id_movimiento_origen, id_usuario_creador)
        SELECT m.id_bien, m.id_lote, m.id_bien_instancia, m.cantidad, m.id_espacio_salida, $2, m.costo_unitario,
-              COALESCE(m.costo_total, round(m.cantidad * m.costo_unitario, 2)), 
+              COALESCE(m.costo_total, round(m.cantidad * m.costo_unitario, 2)),
               CASE WHEN $3::date = CURRENT_DATE THEN now() ELSE $3::date::timestamptz END, 'ENTRADA', m.id_movimiento, $4
          FROM inventario.movimiento_detalle m
         WHERE m.id_transaccion = $1

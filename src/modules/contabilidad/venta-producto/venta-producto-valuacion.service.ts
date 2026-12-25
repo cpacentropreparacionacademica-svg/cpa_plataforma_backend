@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
-import { redondear, toMoneyNumber } from '../../../common/utils/accounting.util';
+import { redondear } from '../../../common/utils/accounting.util';
 import { BienVendible, ConsumoLote, Existencias, LoteDisponible } from './venta-producto.types';
 
 /** Orden de consumo de lotes por método de valuación. */
@@ -20,6 +20,8 @@ const MILLONESIMAS = 6;
  * El costo de cada salida se calcula en bolivianos exactos y con redondeo acumulado: la
  * suma de lo que sale de un lote (o del promedio) es siempre lo que costó. El costo
  * unitario conserva seis decimales y es informativo.
+ *
+ * Los movimientos manuales siguen la misma regla en la base: inventario.fn_costo_movimiento.
  */
 @Injectable()
 export class VentaProductoValuacionService {
@@ -34,10 +36,10 @@ export class VentaProductoValuacionService {
     existencias?: Existencias,
   ): Promise<ConsumoLote[]> {
     if (!bien.controlaInventario) {
-      // Servicios y bienes sin control de existencias se valúan al costo de referencia.
-      return [
-        { cantidad, costoUnitario: bien.costoReferencia, costoTotal: toMoneyNumber(cantidad * bien.costoReferencia) },
-      ];
+      // Un servicio o un bien sin control de existencias nunca entró al inventario: abonar
+      // Existencias dejaría esa cuenta con saldo de algo que no existe. Su costo se
+      // contabiliza cuando se compra o se paga, no al venderlo.
+      return [];
     }
 
     const estado = existencias ?? (await this.cargarExistencias(manager, bien));
@@ -54,7 +56,7 @@ export class VentaProductoValuacionService {
     const consumos =
       bien.metodoValuacion === 'PROM' || estado.lotes.length === 0
         ? this.costearPromedio(estado, porLote, cantidad)
-        : this.costearPorLote(porLote);
+        : this.costearPorLote(estado, porLote, cantidad);
 
     this.descontar(estado, porLote, consumos, cantidad);
     return consumos;
@@ -63,7 +65,7 @@ export class VentaProductoValuacionService {
   async cargarExistencias(manager: EntityManager, bien: BienVendible): Promise<Existencias> {
     const direccion = ORDEN_POR_METODO[bien.metodoValuacion];
     const rows = (await manager.query(
-      `SELECT id_lote, fecha_compra, costo_unitario, cantidad_disponible
+      `SELECT id_lote, fecha_compra, costo_unitario, cantidad_disponible, valor_libros
          FROM inventario.v_stock_bien_lote
         WHERE id_bien = $1 AND cantidad_disponible > 0
         ORDER BY fecha_compra ${direccion}, id_lote ${direccion}`,
@@ -74,6 +76,7 @@ export class VentaProductoValuacionService {
       idLote: Number(row.id_lote),
       costoUnitario: Number(row.costo_unitario),
       disponible: Number(row.cantidad_disponible),
+      valor: Number(row.valor_libros ?? 0),
     }));
     const enLotes = redondear(
       lotes.reduce((total, lote) => total + lote.disponible, 0),
@@ -109,13 +112,28 @@ export class VentaProductoValuacionService {
     return partes;
   }
 
-  /** PEPS/UEPS: cada lote sale a su costo. */
-  private costearPorLote(partes: Array<{ lote?: LoteDisponible; cantidad: number }>): ConsumoLote[] {
-    return partes.map(({ lote, cantidad }) => {
-      const { idLote, costoUnitario, disponible } = lote as LoteDisponible;
+  /**
+   * PEPS/UEPS: cada lote sale a su costo. La salida que agota un lote se lleva lo que ese
+   * lote conserva en libros, y la que agota el producto, todo lo que quede: ni sobran
+   * centavos sin mercadería ni sale más valor del que hay.
+   */
+  private costearPorLote(
+    estado: Existencias,
+    partes: Array<{ lote?: LoteDisponible; cantidad: number }>,
+    cantidadTotal: number,
+  ): ConsumoLote[] {
+    let restante = redondear(estado.valor, CENTAVOS);
+    const agotaProducto = redondear(estado.cantidad - cantidadTotal, MILLONESIMAS) === 0;
+    return partes.map(({ lote, cantidad }, indice) => {
+      const { idLote, costoUnitario, disponible, valor } = lote as LoteDisponible;
       const antes = redondear(disponible * costoUnitario, CENTAVOS);
       const despues = redondear(redondear(disponible - cantidad, MILLONESIMAS) * costoUnitario, CENTAVOS);
-      return { idLote, cantidad, costoUnitario, costoTotal: redondear(antes - despues, CENTAVOS) };
+      const enLibros = valor && valor > 0 ? valor : antes;
+      const agotaLote = redondear(disponible - cantidad, MILLONESIMAS) === 0;
+      const propio = agotaLote ? enLibros : Math.min(redondear(antes - despues, CENTAVOS), enLibros);
+      const costoTotal = agotaProducto && indice === partes.length - 1 ? restante : Math.min(propio, restante);
+      restante = redondear(restante - costoTotal, CENTAVOS);
+      return { idLote, cantidad, costoUnitario, costoTotal };
     });
   }
 
@@ -148,9 +166,11 @@ export class VentaProductoValuacionService {
     consumos: ConsumoLote[],
     cantidad: number,
   ): void {
-    for (const parte of partes) {
-      if (parte.lote) parte.lote.disponible = redondear(parte.lote.disponible - parte.cantidad, MILLONESIMAS);
-    }
+    partes.forEach((parte, indice) => {
+      if (!parte.lote) return;
+      parte.lote.disponible = redondear(parte.lote.disponible - parte.cantidad, MILLONESIMAS);
+      if (parte.lote.valor) parte.lote.valor = redondear(parte.lote.valor - consumos[indice].costoTotal, CENTAVOS);
+    });
     estado.lotes = estado.lotes.filter((lote) => lote.disponible > 0);
     estado.cantidad = redondear(estado.cantidad - cantidad, MILLONESIMAS);
     estado.valor -= consumos.reduce((total, consumo) => total + consumo.costoTotal, 0);

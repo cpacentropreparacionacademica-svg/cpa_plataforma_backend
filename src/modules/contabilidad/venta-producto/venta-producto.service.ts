@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
+import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
 import { insertMovimiento, redondear, toMoneyNumber } from '../../../common/utils/accounting.util';
@@ -58,6 +59,13 @@ export class VentaProductoService {
     const lineas = await this.valuarLineas(manager, venta, bienes);
 
     const totales = this.calcularTotales(lineas);
+    if (totales.total <= 0) {
+      throw new ErrorNegocio(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'El total de la venta es 0: no hay nada que cobrar ni que contabilizar. Revisa cantidades, precios y descuentos.',
+        { code: 'REGLA_NO_CUMPLIDA', field: 'items' },
+      );
+    }
     this.assertPagoCuadra(venta, totales.total);
     const cobro = this.repartirCobro(venta, totales.total);
     venta.idTienda = await this.repository.resolveTiendaId(manager, venta.idTienda);

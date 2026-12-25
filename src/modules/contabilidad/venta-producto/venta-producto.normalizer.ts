@@ -5,7 +5,7 @@ import {
   toOptionalPositiveInt,
   toOptionalString,
 } from '../../../common/utils/accounting.util';
-import { exigirFecha, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
+import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { VentaProductoBody, VentaProductoItem, VentaProductoNormalized } from './venta-producto.types';
 
 /**
@@ -59,7 +59,7 @@ export class VentaProductoNormalizer {
       throw new BadRequestException(`La línea ${numeroLinea} debe indicar id_bien del producto vendido.`);
     }
 
-    const cantidad = redondear(Number(item.cantidad ?? 1), 6);
+    const cantidad = typeof item.cantidad === 'boolean' ? 0 : redondear(Number(item.cantidad ?? 1), 6);
     if (!(cantidad > 0)) {
       throw new BadRequestException(`La línea ${numeroLinea} debe tener cantidad mayor a cero.`);
     }
@@ -103,6 +103,6 @@ export class VentaProductoNormalizer {
 
   private readDate(source: Record<string, unknown>): string {
     const value = toOptionalString(source.fecha ?? source.fecha_transaccion ?? source.fecha_venta);
-    return value ? exigirFecha(value, 'fecha') : hoyLaPaz();
+    return value ? exigirFechaContable(value, 'fecha') : hoyLaPaz();
   }
 }
