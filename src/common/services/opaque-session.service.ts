@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isIP } from 'net';
 import { DataSource } from 'typeorm';
 import { AuthUser } from '../types/auth-user.type';
 import { generateOpaqueToken, sha256 } from '../utils/crypto.util';
@@ -46,7 +47,7 @@ export class OpaqueSessionService {
        INSERT INTO seguridad.sesion (id_persona, ip_acceso, user_agent, tipo_login, esta_activa, metadata)
        SELECT id_persona, $2, $3, 'PASSWORD', true, $4::jsonb FROM usuario
        RETURNING id_sesion, id_persona, ip_acceso, user_agent, tipo_login, timestamp_login, esta_activa`,
-      [params.idPersona, params.ip || null, params.userAgent || null, JSON.stringify(metadata), params.verifiedPasswordHash],
+      [params.idPersona, params.ip && isIP(params.ip) ? params.ip : null, params.userAgent || null, JSON.stringify(metadata), params.verifiedPasswordHash],
     ) as Record<string, unknown>[];
 
     return rows[0] ? { session: rows[0], token } : null;

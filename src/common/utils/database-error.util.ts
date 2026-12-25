@@ -58,6 +58,7 @@ export function toHttpDatabaseException(error: unknown): HttpException | null {
       const constraintMessage = constraint ? ` Restricción: ${constraint}.` : '';
       return new BadRequestException(`La solicitud no cumple una regla de validación de la base de datos.${constraintMessage}`);
     }
+    case '22003':
     case '22P02':
       return new BadRequestException('Uno o más identificadores tienen un formato inválido para la base de datos.');
     case '22001':

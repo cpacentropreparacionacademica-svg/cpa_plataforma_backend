@@ -174,16 +174,16 @@ describe('Acceso: permisos, sesiones y claves', () => {
 
     it.each(['patch', 'batch', 'import'])('no se aceptan por %s', async (path) => {
       const token = await tokenOf(users.general);
-      const before = await hashOf(IDS.admin);
-      const item = { id_persona: IDS.admin, contrasena_hash: 'a'.repeat(64) };
+      const before = await hashOf(IDS.contador);
+      const item = { id_persona: IDS.contador, contrasena_hash: 'a'.repeat(64) };
       const response =
         path === 'patch'
-          ? await send('patch', `/api/personas/usuario/${IDS.admin}`, token, item)
+          ? await send('patch', `/api/personas/usuario/${IDS.contador}`, token, item)
           : path === 'batch'
             ? await send('patch', '/api/personas/usuario/batch', token, { items: [item] })
             : await send('post', '/api/personas/usuario/batch/process', token, { mode: 'update', items: [item] });
       expect(response.status).toBe(400);
-      expect(await hashOf(IDS.admin)).toBe(before);
+      expect(await hashOf(IDS.contador)).toBe(before);
     });
 
     it('el alta de usuario guarda scrypt, no lo devuelve y exige una clave aceptable', async () => {

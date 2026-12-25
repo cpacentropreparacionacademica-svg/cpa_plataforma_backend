@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { readSpreadsheetRows } from '../../common/files/spreadsheet-file.util';
 import { CrudRepository } from '../../common/repositories/crud.repository';
 import { SENSITIVE_FIELDS } from '../../common/security/sensitive-fields';
+import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
 import { assertImportPermission } from './import-permission.util';
@@ -15,6 +16,7 @@ export class CrudService {
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
+    private readonly grants: GrantPolicyService,
   ) {}
 
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
@@ -482,6 +484,7 @@ export class CrudService {
     ids: Record<string, unknown> = {},
   ): Promise<void> {
     if (!authUserId) return;
+    await this.grants.assertCanWrite(authUserId, resource, payload, ids);
 
     if (this.isSecurityAdministrationResource(resource)) {
       await this.assertCanManageSecurity(authUserId);
