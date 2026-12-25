@@ -9,10 +9,20 @@
 --      y quien cierra uno exclusivo. El cierre espera a los asientos en curso y los
 --      asientos posteriores ven el periodo ya cerrado.
 --   6. Las transiciones de estado del periodo se validan en la base.
+--   7. A un asiento ya registrado no se le agregan líneas, ni se vacían las tablas del libro.
 --
 -- Datos: solo cambia reglas y vistas; no modifica filas.
 
 BEGIN;
+
+-- Las reglas de este archivo y de los siguientes preguntan «¿este asiento tiene líneas?» y
+-- «¿fue revertido?» en cada operación. Los índices que había son parciales con otra
+-- condición y no servían para eso: cada pregunta recorría el libro entero.
+CREATE INDEX IF NOT EXISTS ix_movimiento_cuenta_transaccion
+  ON contabilidad.transaccion_movimiento_cuenta (id_transaccion);
+CREATE INDEX IF NOT EXISTS ix_transaccion_revertida
+  ON contabilidad.transaccion (id_transaccion_revertida) WHERE id_transaccion_revertida IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_cuenta_asignacion_cuenta ON contabilidad.cuenta_asignacion (id_cuenta);
 
 -- ---------------------------------------------------------------------------
 -- 1. Vista de movimientos sin filtrar por el estado del catálogo
@@ -184,6 +194,25 @@ END $fn$;
 -- ---------------------------------------------------------------------------
 -- 5. Bloqueo de periodo
 -- ---------------------------------------------------------------------------
+-- Con periodos antiguos solapados manda el más restrictivo: antes respondía uno cualquiera.
+CREATE OR REPLACE FUNCTION contabilidad.fn_periodo_estado_en(fecha_contable date)
+RETURNS varchar LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'contabilidad' AS $fn$
+  SELECT p.estado
+    FROM contabilidad.periodo_contable p
+   WHERE fecha_contable BETWEEN p.fecha_inicio AND p.fecha_fin
+     AND lower(COALESCE(p.estado_registro, 'activo')) = 'activo'
+   ORDER BY CASE p.estado WHEN 'CERRADO' THEN 0 WHEN 'EN_CIERRE' THEN 1 ELSE 2 END, p.id_periodo
+   LIMIT 1;
+$fn$;
+
+-- El solape se revisa al fijar fechas, no al cerrar: dos periodos viejos solapados deben
+-- poder cerrarse.
+DROP TRIGGER IF EXISTS trg_periodo_contable_sin_solape ON contabilidad.periodo_contable;
+CREATE TRIGGER trg_periodo_contable_sin_solape
+  BEFORE INSERT OR UPDATE OF fecha_inicio, fecha_fin, estado_registro ON contabilidad.periodo_contable
+  FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_periodo_contable_sin_solape();
+
 -- Clave de bloqueo: (3701, año*100+mes). 3701 identifica «periodo contable».
 CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_periodo_abierto(p_fecha date)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
@@ -264,5 +293,55 @@ DROP TRIGGER IF EXISTS trg_periodo_contable_transicion ON contabilidad.periodo_c
 CREATE TRIGGER trg_periodo_contable_transicion
   BEFORE INSERT OR UPDATE OR DELETE ON contabilidad.periodo_contable
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_periodo_contable_transicion();
+
+-- ---------------------------------------------------------------------------
+-- 7. Un asiento registrado está completo
+-- ---------------------------------------------------------------------------
+-- Las líneas de un asiento nacen en la misma transacción, así que comparten now(). Si ya hay
+-- alguna con otra marca, el asiento se registró antes y lo nuevo lo estaría alterando.
+CREATE OR REPLACE FUNCTION contabilidad.fn_impedir_agregar_a_contabilizado()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'contabilidad' AS $fn$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.id_transaccion IS NOT DISTINCT FROM OLD.id_transaccion THEN RETURN NEW; END IF;
+  -- La devolución de inventario puede completar una reversión antigua; está ligada a su origen.
+  IF to_jsonb(NEW) ->> 'id_movimiento_origen' IS NOT NULL THEN RETURN NEW; END IF;
+  IF EXISTS (SELECT 1 FROM contabilidad.transaccion_movimiento_cuenta m
+              WHERE m.id_transaccion = NEW.id_transaccion AND m.fecha_registro IS DISTINCT FROM now()) THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_documento_contabilizado',
+      MESSAGE = format('El asiento %s ya está contabilizado y no admite más líneas. '
+        || 'Reviértelo y registra uno nuevo.', NEW.id_transaccion);
+  END IF;
+  RETURN NEW;
+END $fn$;
+
+CREATE OR REPLACE FUNCTION contabilidad.fn_impedir_vaciado()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+  RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_documento_contabilizado',
+    MESSAGE = format('La tabla %s.%s guarda documentos contabilizados y no se vacía.', TG_TABLE_SCHEMA, TG_TABLE_NAME);
+END $fn$;
+
+DO $$
+DECLARE
+  v_tabla text;
+BEGIN
+  FOREACH v_tabla IN ARRAY ARRAY['contabilidad.transaccion_movimiento_cuenta', 'contabilidad.transaccion_venta',
+    'contabilidad.transaccion_detalle_venta', 'contabilidad.transaccion_detalle_costo',
+    'contabilidad.venta_clase_registro', 'inventario.movimiento_detalle'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_asiento_completo ON %s', v_tabla);
+    EXECUTE format('CREATE TRIGGER trg_asiento_completo BEFORE INSERT OR UPDATE OF id_transaccion ON %s
+      FOR EACH ROW WHEN (NEW.id_transaccion IS NOT NULL)
+      EXECUTE FUNCTION contabilidad.fn_impedir_agregar_a_contabilizado()', v_tabla);
+  END LOOP;
+  FOREACH v_tabla IN ARRAY ARRAY['contabilidad.transaccion', 'contabilidad.transaccion_movimiento_cuenta',
+    'contabilidad.transaccion_venta', 'contabilidad.transaccion_detalle_venta', 'contabilidad.transaccion_detalle_costo',
+    'contabilidad.venta_clase_registro', 'contabilidad.periodo_contable', 'inventario.movimiento_detalle',
+    'administracion.empleado_registro_pago'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_impedir_vaciado ON %s', v_tabla);
+    EXECUTE format('CREATE TRIGGER trg_impedir_vaciado BEFORE TRUNCATE ON %s
+      FOR EACH STATEMENT EXECUTE FUNCTION contabilidad.fn_impedir_vaciado()', v_tabla);
+  END LOOP;
+END $$;
 
 COMMIT;

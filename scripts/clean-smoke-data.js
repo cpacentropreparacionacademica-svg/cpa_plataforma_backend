@@ -128,7 +128,7 @@ const STEPS = [
 ];
 
 /**
- * Los dos triggers que impiden borrar en el libro contable.
+ * Los triggers que impiden borrar en el libro contable.
  *
  * Son deliberados: un asiento no se borra, se corrige con un asiento reverso.
  * La regla es correcta para actividad contable real, pero estas 18 transacciones
@@ -147,6 +147,10 @@ const TRIGGERS_CONTABLES = [
   // Diferido: al borrar los movimientos, el asiento queda un instante sin ellos y
   // el balanceo lo rechaza antes de que se borre la cabecera.
   { table: 'contabilidad.transaccion_movimiento_cuenta', trigger: 'trg_validar_asiento_balanceado' },
+  // Desde la 039 la venta y su registro tampoco se borran mientras tengan asiento.
+  { table: 'contabilidad.transaccion_venta', trigger: 'trg_proteger_documento_contabilizado' },
+  { table: 'contabilidad.transaccion_detalle_venta', trigger: 'trg_proteger_documento_contabilizado' },
+  { table: 'contabilidad.venta_clase_registro', trigger: 'trg_proteger_documento_contabilizado' },
 ];
 
 /** ALTER TABLE es transaccional: un ROLLBACK deja los triggers como estaban. */

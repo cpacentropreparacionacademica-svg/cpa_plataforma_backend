@@ -4,7 +4,7 @@ import { DataSource } from 'typeorm';
  * Borra los asientos que generó el smoke.
  *
  * Desde la migración 014 un asiento no se borra: se corrige con un reverso, y
- * dos triggers lo imponen. Esa regla es la correcta para contabilidad real,
+ * los triggers lo imponen. Esa regla es la correcta para contabilidad real,
  * pero deja a esta suite sin forma de limpiar lo que crea, y cada corrida
  * rompía la siguiente (la limpieza de entrada fallaba por la FK de
  * `transaccion` hacia la clase). Revertir tampoco sirve: el reverso es otro
@@ -21,6 +21,10 @@ const ACCOUNTING_GUARD_TRIGGERS = [
   // Al quitar los movimientos, el asiento queda momentáneamente sin ellos y el
   // balanceo lo rechaza antes de que se borre la cabecera.
   ['contabilidad.transaccion_movimiento_cuenta', 'trg_validar_asiento_balanceado'],
+  // Desde la 039 la venta y su registro tampoco se borran mientras tengan asiento.
+  ['contabilidad.transaccion_venta', 'trg_proteger_documento_contabilizado'],
+  ['contabilidad.transaccion_detalle_venta', 'trg_proteger_documento_contabilizado'],
+  ['contabilidad.venta_clase_registro', 'trg_proteger_documento_contabilizado'],
 ] as const;
 
 export async function deleteSmokeAsientos(dataSource: DataSource, transaccionIds: number[]): Promise<void> {
@@ -32,8 +36,10 @@ export async function deleteSmokeAsientos(dataSource: DataSource, transaccionIds
       await queryRunner.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
     }
     for (const table of [
+      'contabilidad.venta_clase_registro',
       'contabilidad.transaccion_movimiento_cuenta',
       'contabilidad.transaccion_detalle_venta',
+      'contabilidad.transaccion_venta',
       'contabilidad.transaccion',
     ]) {
       await queryRunner.query(`DELETE FROM ${table} WHERE id_transaccion = ANY($1)`, [transaccionIds]);

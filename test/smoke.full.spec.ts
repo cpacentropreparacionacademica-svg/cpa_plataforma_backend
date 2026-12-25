@@ -219,6 +219,13 @@ async function cleanupSmokeFullData(dataSource: DataSource): Promise<void> {
   )) as Array<{ id_transaccion: number | null }>;
   const transaccionIds = ventaRows.map((row) => row.id_transaccion).filter((id): id is number => id !== null);
 
+  if (transaccionIds.length) {
+    await deleteSmokeAsientos(dataSource, transaccionIds).catch((error: unknown) => {
+      failures.push(`transaccion: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  // Con asiento ya lo borró `deleteSmokeAsientos`; aquí quedan los que nunca lo tuvieron.
   await run(
     'venta_clase_registro',
     `DELETE FROM contabilidad.venta_clase_registro
@@ -226,12 +233,6 @@ async function cleanupSmokeFullData(dataSource: DataSource): Promise<void> {
          OR estudiante_texto LIKE 'SMOKE FULL%'
          OR tutor_texto LIKE 'SMOKE FULL%'`,
   );
-
-  if (transaccionIds.length) {
-    await deleteSmokeAsientos(dataSource, transaccionIds).catch((error: unknown) => {
-      failures.push(`transaccion: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  }
 
   const personasSmoke = `SELECT id_persona FROM persona.persona WHERE nombres = 'SMOKE FULL'`;
   const tutoresSmoke = `
