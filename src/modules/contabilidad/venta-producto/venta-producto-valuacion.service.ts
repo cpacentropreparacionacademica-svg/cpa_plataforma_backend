@@ -76,7 +76,7 @@ export class VentaProductoValuacionService {
       idLote: Number(row.id_lote),
       costoUnitario: Number(row.costo_unitario),
       disponible: Number(row.cantidad_disponible),
-      valor: Number(row.valor_libros ?? 0),
+      valor: row.valor_libros == null ? undefined : Number(row.valor_libros),
     }));
     const enLotes = redondear(
       lotes.reduce((total, lote) => total + lote.disponible, 0),
