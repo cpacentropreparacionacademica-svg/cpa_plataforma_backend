@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException, HttpException } from '@nestjs/c
 
 type DatabaseErrorLike = {
   code?: string;
-  detail?: string;
   message?: string;
   table?: string;
   column?: string;
@@ -11,7 +10,6 @@ type DatabaseErrorLike = {
 
 type QueryFailedErrorLike = {
   code?: string;
-  detail?: string;
   message?: string;
   table?: string;
   column?: string;
@@ -41,7 +39,6 @@ export function toHttpDatabaseException(error: unknown): HttpException | null {
   const table = sanitize(driverError.table || queryError.table);
   const column = sanitize(driverError.column || queryError.column);
   const constraint = sanitize(driverError.constraint || queryError.constraint);
-  const detail = sanitize(driverError.detail || queryError.detail);
 
   switch (code) {
     case '23502': {
@@ -51,12 +48,11 @@ export function toHttpDatabaseException(error: unknown): HttpException | null {
     }
     case '23503': {
       const constraintMessage = constraint ? ` Restricción: ${constraint}.` : '';
-      const detailMessage = detail ? ` ${detail}` : '';
-      return new BadRequestException(`La solicitud referencia un registro relacionado inexistente.${constraintMessage}${detailMessage}`);
+      return new BadRequestException(`La solicitud referencia un registro relacionado inexistente.${constraintMessage}`);
     }
     case '23505': {
-      const detailMessage = detail ? ` ${detail}` : '';
-      return new ConflictException(`El registro ya existe o viola una restricción única.${detailMessage}`);
+      // El `detail` de PostgreSQL repite los valores guardados: no se devuelve al cliente.
+      return new ConflictException('El registro ya existe o viola una restricción única.');
     }
     case '23514': {
       const constraintMessage = constraint ? ` Restricción: ${constraint}.` : '';

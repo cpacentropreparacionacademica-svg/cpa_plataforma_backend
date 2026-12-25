@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { RequestContextMiddleware } from './middleware/request-context.middleware';
 import { CrudRepository } from './repositories/crud.repository';
+import { AttemptLimiterService } from './security/attempt-limiter.service';
 import { PasswordHasherService } from './security/password-hasher.service';
 import { OpaqueSessionService } from './services/opaque-session.service';
 import { PermissionService } from './services/permission.service';
@@ -15,6 +16,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     OpaqueSessionService,
     RedisService,
     PasswordHasherService,
+    AttemptLimiterService,
     RequestContextMiddleware,
   ],
   exports: [
@@ -24,6 +26,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     OpaqueSessionService,
     RedisService,
     PasswordHasherService,
+    AttemptLimiterService,
   ],
 })
 export class CommonModule {}

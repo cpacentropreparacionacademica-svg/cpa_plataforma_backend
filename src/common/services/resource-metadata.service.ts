@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { SENSITIVE_FIELDS } from '../security/sensitive-fields';
 import { ResourceConfig } from '../../modules/resource-registry';
 
 export interface TableColumnMetadata {
@@ -27,7 +28,8 @@ export class ResourceMetadataService {
       [resource.schema, resource.tableName],
     ) as Array<{ columnName: string; isNullable: string; dataType: string }>;
 
-    const columns = rows.map((row) => ({
+    // Una columna sensible no existe para el CRUD: ni se filtra, ni se ordena, ni se escribe.
+    const columns = rows.filter((row) => !SENSITIVE_FIELDS.has(row.columnName)).map((row) => ({
       columnName: row.columnName,
       isNullable: row.isNullable === 'YES',
       dataType: row.dataType,

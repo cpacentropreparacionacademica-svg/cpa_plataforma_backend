@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
 import { generateNumericToken, sha256 } from '../../common/utils/crypto.util';
 
@@ -10,6 +10,8 @@ export interface DbUser {
   contrasena_hash: string;
   tipo_usuario?: string | null;
   es_super_usuario: boolean;
+  estado_registro?: string | null;
+  debe_cambiar_contrasena?: boolean;
   email?: string | null;
   nombres?: string | null;
   apellidos?: string | null;
@@ -31,6 +33,11 @@ export interface DbPermission {
   fuente: 'SUPER_USUARIO' | 'ROL' | 'DIRECTO';
 }
 
+/** TypeORM devuelve `[filas, cantidad]` en un UPDATE ... RETURNING, no las filas. */
+function affectedRows(result: unknown): number {
+  return Array.isArray(result) && typeof result[1] === 'number' ? result[1] : 0;
+}
+
 @Injectable()
 export class AuthRepository {
   constructor(
@@ -50,6 +57,7 @@ export class AuthRepository {
   async getUserByIdPersona(personId: string): Promise<DbUser | null> {
     const rows = await this.dataSource.query(
       `SELECT u.id_persona, u.nombre_usuario, u.contrasena_hash, u.tipo_usuario, u.es_super_usuario,
+              u.estado_registro, u.debe_cambiar_contrasena,
               p.email, p.nombres, p.apellidos, p.telefono
        FROM persona.persona_usuario u
        LEFT JOIN persona.persona p ON p.id_persona = u.id_persona
@@ -121,6 +129,17 @@ export class AuthRepository {
     ) as Promise<DbPermission[]>;
   }
 
+  async hasAllPermissionsOf(actorId: string, targetId: string): Promise<boolean> {
+    const target = await this.getUserByIdPersona(targetId);
+    if (target?.es_super_usuario) return false;
+    const [actorPermissions, targetPermissions] = await Promise.all([
+      this.getEffectivePermissionsByIdPersona(actorId),
+      this.getEffectivePermissionsByIdPersona(targetId),
+    ]);
+    const owned = new Set(actorPermissions.map((permission) => permission.codigo));
+    return targetPermissions.every((permission) => owned.has(permission.codigo));
+  }
+
   async createUser(payload: { id_persona: string; nombre_usuario: string; password: string; tipo_usuario?: string }): Promise<DbUser | null> {
     const passwordHash = await this.passwords.hash(payload.password);
     await this.dataSource.query(
@@ -131,22 +150,48 @@ export class AuthRepository {
     return this.getUserByIdPersona(payload.id_persona);
   }
 
-  async updatePassword(personId: string, newPassword: string): Promise<void> {
-    const passwordHash = await this.passwords.hash(newPassword);
-    await this.dataSource.query(
-      `UPDATE persona.persona_usuario SET contrasena_hash = $2, fecha_modificacion = NOW() WHERE id_persona = $1`,
-      [personId, passwordHash],
-    );
+  /**
+   * Escribe una clave nueva. El trigger de la migración 029 cierra las sesiones del
+   * usuario; `keepSessionId` conserva la de quien cambia su propia clave.
+   * Devuelve false si la cuenta no existe o si `expectedHash` ya no es el vigente.
+   */
+  async setPassword(params: {
+    idPersona: string;
+    newPassword: string;
+    mustChange: boolean;
+    actorId?: string;
+    expectedHash?: string;
+    keepSessionId?: string;
+  }): Promise<boolean> {
+    const passwordHash = await this.passwords.hash(params.newPassword);
+    return this.writeHash(params.keepSessionId ?? '', (manager) => manager.query(
+      `UPDATE persona.persona_usuario
+          SET contrasena_hash = $2,
+              debe_cambiar_contrasena = $3,
+              id_usuario_modificacion = COALESCE($4::bigint, id_usuario_modificacion)
+        WHERE id_persona = $1 AND ($5::text IS NULL OR contrasena_hash = $5)
+        RETURNING id_persona`,
+      [params.idPersona, passwordHash, params.mustChange, params.actorId ?? null, params.expectedHash ?? null],
+    ));
   }
 
-  async upgradePasswordHash(personId: string, plainPassword: string, expectedLegacyHash: string): Promise<void> {
+  /** Misma clave, mejor algoritmo: las demás sesiones siguen abiertas. Devuelve el hash vigente. */
+  async upgradePasswordHash(personId: string, plainPassword: string, expectedHash: string): Promise<string> {
     const passwordHash = await this.passwords.hash(plainPassword);
-    await this.dataSource.query(
-      `UPDATE persona.persona_usuario
-       SET contrasena_hash = $2, fecha_modificacion = NOW()
-       WHERE id_persona = $1 AND contrasena_hash = $3`,
-      [personId, passwordHash, expectedLegacyHash],
-    );
+    const updated = await this.writeHash('todas', (manager) => manager.query(
+      `UPDATE persona.persona_usuario SET contrasena_hash = $2
+        WHERE id_persona = $1 AND contrasena_hash = $3
+        RETURNING id_persona`,
+      [personId, passwordHash, expectedHash],
+    ));
+    return updated ? passwordHash : expectedHash;
+  }
+
+  private writeHash(keepSession: string, update: (manager: EntityManager) => Promise<unknown>): Promise<boolean> {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`SELECT set_config('cpa.conservar_sesion', $1, true)`, [keepSession]);
+      return affectedRows(await update(manager)) === 1;
+    });
   }
 
   async activateUser(personId: string): Promise<void> {
@@ -157,7 +202,7 @@ export class AuthRepository {
   }
 
   async consumeActionToken(personId: string, action: string, plainToken: string): Promise<boolean> {
-    const rows = await this.dataSource.query(
+    const result: unknown = await this.dataSource.query(
       `UPDATE seguridad.usuario_token_accion token
        SET fecha_usado = NOW(), estado_registro = 'Usado'
        WHERE token.ctid = (
@@ -174,10 +219,10 @@ export class AuthRepository {
          LIMIT 1
          FOR UPDATE
        )
-       RETURNING token.token_hash`,
+       RETURNING token.id_token_accion`,
       [personId, action, sha256(plainToken)],
-    ) as Array<{ token_hash: string }>;
-    return rows.length === 1;
+    );
+    return affectedRows(result) === 1;
   }
 
   async generateActionToken(personId: string, action: string): Promise<{ token: string; fecha_expiracion: string }> {
@@ -206,6 +251,7 @@ export class AuthRepository {
   private async findUser(whereSql: string, identifier: string): Promise<DbUser | null> {
     const rows = await this.dataSource.query(
       `SELECT u.id_persona, u.nombre_usuario, u.contrasena_hash, u.tipo_usuario, u.es_super_usuario,
+              u.estado_registro, u.debe_cambiar_contrasena,
               p.email, p.nombres, p.apellidos, p.telefono
        FROM persona.persona_usuario u
        INNER JOIN persona.persona p ON p.id_persona = u.id_persona

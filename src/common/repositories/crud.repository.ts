@@ -4,6 +4,8 @@ import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
 import { toHttpDatabaseException } from '../utils/database-error.util';
+import { SENSITIVE_FIELDS, stripSensitiveFields } from '../security/sensitive-fields';
+import { readListNumber } from '../utils/list-query.util';
 
 const CONTROL_QUERY_FIELDS = new Set(['page', 'limit', 'offset', 'search', 'orderBy', 'orderDir']);
 const PROTECTED_SYSTEM_FIELDS = new Set([
@@ -17,6 +19,8 @@ const PROTECTED_SYSTEM_FIELDS = new Set([
   'created_at',
   'updated_at',
   'deleted_at',
+  // La gobierna el cambio de clave, no la edición del usuario.
+  'debe_cambiar_contrasena',
 ]);
 
 /**
@@ -34,9 +38,9 @@ const PROTECTED_SYSTEM_FIELDS = new Set([
 function toRows(result: unknown): Record<string, unknown>[] {
   if (!Array.isArray(result)) return [];
   if (result.length === 2 && Array.isArray(result[0]) && typeof result[1] === 'number') {
-    return result[0] as Record<string, unknown>[];
+    return stripSensitiveFields(result[0] as Record<string, unknown>[]);
   }
-  return result as Record<string, unknown>[];
+  return stripSensitiveFields(result as Record<string, unknown>[]);
 }
 
 /** Formas equivalentes de un mismo estado, ya sea en texto o en boolean. */
@@ -150,16 +154,16 @@ export class CrudRepository {
 
     if (resource.personaJoin) {
       const where = this.buildWhereSql(resource, idValues, 1, 'c');
-      const rows = await this.dataSource.query(
+      const rows = toRows(await this.dataSource.query(
         `SELECT c.*, ${this.personaSelectColumns()} FROM ${table} c ${this.personaJoinClause(resource)} WHERE ${where.sql} LIMIT 1`,
         where.values,
-      ) as Record<string, unknown>[];
+      ));
       if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
       return rows[0];
     }
 
     const where = this.buildWhereSql(resource, idValues, 1);
-    const rows = await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values) as Record<string, unknown>[];
+    const rows = toRows(await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
     if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
     return rows[0];
   }
@@ -175,9 +179,9 @@ export class CrudRepository {
     // Los aliases lógicos, por ejemplo infraestructura/aula, pueden imponer filtros
     // no editables por frontend. Esto evita exponer salas cuando la pantalla pide aulas.
     const effectiveQuery: Record<string, unknown> = { ...query, ...(resource.defaultFilters || {}) };
-    const limit = Math.min(Math.max(Number(effectiveQuery.limit || 20), 1), 100);
-    const page = Number(effectiveQuery.page || 1);
-    const offset = effectiveQuery.offset !== undefined ? Math.max(Number(effectiveQuery.offset), 0) : Math.max(page - 1, 0) * limit;
+    const limit = Math.min(Math.max(readListNumber(effectiveQuery.limit, 'limit', 20), 1), 100);
+    const page = readListNumber(effectiveQuery.page, 'page', 1);
+    const offset = readListNumber(effectiveQuery.offset, 'offset', Math.max(page - 1, 0) * limit);
     const filters: string[] = [];
     const values: unknown[] = [];
 
@@ -209,10 +213,10 @@ export class CrudRepository {
     const countFromSql = resource.personaJoin ? `${table} c` : `${table}`;
 
     const countRows = await this.dataSource.query(`SELECT COUNT(*)::int AS count FROM ${countFromSql} ${whereSql}`, values) as Array<{ count: number }>;
-    const rows = await this.dataSource.query(
+    const rows = toRows(await this.dataSource.query(
       `SELECT ${selectColumns} FROM ${fromSql} ${whereSql} ORDER BY ${qualify(orderBy)} ${orderDir} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, limit, offset],
-    ) as Record<string, unknown>[];
+    ));
 
     return { count: countRows[0]?.count || 0, rows, limit, offset };
   }
@@ -407,6 +411,7 @@ export class CrudRepository {
     }
 
     return Object.entries(payload).reduce<Record<string, unknown>>((acc, [key, value]) => {
+      if (SENSITIVE_FIELDS.has(key) && value) throw new BadRequestException(`El campo ${key} no se puede modificar desde aquí.`);
       if (!columnNames.has(key)) return acc;
       if (stripProtected && PROTECTED_SYSTEM_FIELDS.has(key)) return acc;
       if (value === undefined) return acc;

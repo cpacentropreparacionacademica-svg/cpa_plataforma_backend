@@ -50,29 +50,6 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  async getJson<T>(key: string): Promise<T | null> {
-    const client = await this.getClient();
-    if (!client) return null;
-    try {
-      const value = await client.get(this.buildKey(key));
-      return value ? JSON.parse(value) as T : null;
-    } catch {
-      this.isAvailable = false;
-      return null;
-    }
-  }
-
-  async setJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    if (ttlSeconds <= 0) return;
-    const client = await this.getClient();
-    if (!client) return;
-    try {
-      await client.set(this.buildKey(key), JSON.stringify(value), 'EX', ttlSeconds);
-    } catch {
-      this.isAvailable = false;
-    }
-  }
-
   async delete(key: string): Promise<void> {
     const client = await this.getClient();
     if (!client) return;
@@ -83,18 +60,36 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
-  async incrementWithTtl(key: string, ttlSeconds: number): Promise<number | null> {
+  /**
+   * Incrementa un contador de ventana fija. La clave nace con su vencimiento en la misma
+   * transacción: con INCR y EXPIRE por separado, un corte entre ambos dejaba un contador
+   * eterno y al usuario bloqueado para siempre.
+   */
+  async incrementWithTtl(key: string, ttlSeconds: number): Promise<{ count: number; ttlSeconds: number } | null> {
     if (ttlSeconds <= 0) return null;
     const client = await this.getClient();
     if (!client) return null;
     try {
       const redisKey = this.buildKey(key);
-      const count = await client.incr(redisKey);
-      if (count === 1) await client.expire(redisKey, ttlSeconds);
-      return count;
+      const results = await client.multi().set(redisKey, 0, 'EX', ttlSeconds, 'NX').incr(redisKey).ttl(redisKey).exec();
+      const count = Number(results?.[1]?.[1]);
+      const remaining = Number(results?.[2]?.[1]);
+      if (!Number.isSafeInteger(count)) return null;
+      return { count, ttlSeconds: remaining > 0 ? remaining : ttlSeconds };
     } catch {
       this.isAvailable = false;
       return null;
+    }
+  }
+
+  /** DECR sobre una clave vencida crearía un contador negativo sin vencimiento. */
+  async decrementIfPresent(key: string): Promise<void> {
+    const client = await this.getClient();
+    if (!client) return;
+    try {
+      await client.eval("if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('DECR', KEYS[1]) end return 0", 1, this.buildKey(key));
+    } catch {
+      this.isAvailable = false;
     }
   }
 

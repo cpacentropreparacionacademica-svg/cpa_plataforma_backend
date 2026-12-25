@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Put, Query, Req, UploadedFil
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ResourceModuleName } from '../../common/decorators/resource-module.decorator';
 import { CrudService } from '../shared-crud/crud.service';
 import { PersonasLifecycleService } from './personas-lifecycle.service';
@@ -18,21 +19,25 @@ export class PersonasController {
 
 
   @Post('estudiante/registrar')
+  @RequirePermission('PERSONAS.ESTUDIANTE.REGISTRAR')
   registrarEstudiante(@Body() body: Record<string, unknown>, @Req() request: Request) {
     return this.lifecycle.registrarEstudiante(body, request.user?.idPersona);
   }
 
   @Post('padre/registrar')
+  @RequirePermission('PERSONAS.PERSONA_PADRE.CREATE')
   registrarPadre(@Body() body: Record<string, unknown>, @Req() request: Request) {
     return this.lifecycle.registrarPadre(body, request.user?.idPersona);
   }
 
   @Post('tutor/registrar')
+  @RequirePermission('PERSONAS.TUTOR.REGISTRAR')
   registrarTutor(@Body() body: Record<string, unknown>, @Req() request: Request) {
     return this.lifecycle.registrarTutor(body, request.user?.idPersona);
   }
 
   @Post('usuario/registrar')
+  @RequirePermission('PERSONAS.USUARIO.REGISTRAR')
   registrarUsuario(@Body() body: Record<string, unknown>, @Req() request: Request) {
     return this.lifecycle.registrarUsuario(body, request.user?.idPersona);
   }
