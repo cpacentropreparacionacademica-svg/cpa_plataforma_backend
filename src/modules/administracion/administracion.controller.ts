@@ -4,7 +4,10 @@ import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { ResourceModuleName } from '../../common/decorators/resource-module.decorator';
 import { CrudService } from '../shared-crud/crud.service';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { Idempotente, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { AdministracionLifecycleService } from './administracion-lifecycle.service';
+import { PagoEmpleadoService } from './pago-empleado.service';
 
 @ApiTags('administracion')
 @ApiCookieAuth()
@@ -14,7 +17,14 @@ export class AdministracionController {
   constructor(
     private readonly crud: CrudService,
     private readonly lifecycle: AdministracionLifecycleService,
+    private readonly pagos: PagoEmpleadoService,
   ) {}
+
+  @Post('empleado-registro-pago/registrar')
+  @RequirePermission('ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE')
+  registrarPagoEmpleado(@Body() body: Record<string, unknown>, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.pagos.registrar(body, solicitud);
+  }
 
 
   @Post('empleado/registrar')
