@@ -1,11 +1,15 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { detalleDeError } from '../errors/error-negocio';
+import { toHttpDatabaseException } from '../utils/database-error.util';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(original: unknown, host: ArgumentsHost): void {
+    // Un error de base que nadie tradujo no debe llegar como «Error interno».
+    const exception = toHttpDatabaseException(original) ?? original;
     const context = host.switchToHttp();
     const request = context.getRequest<Request>();
     const response = context.getResponse<Response>();
@@ -25,6 +29,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       statusCode: status,
       requestId: request.requestId,
       timestamp: new Date().toISOString(),
+      error: detalleDeError(exception instanceof HttpException ? exception : null, status),
     });
   }
 

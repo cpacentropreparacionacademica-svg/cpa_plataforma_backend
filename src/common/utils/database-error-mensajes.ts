@@ -1,0 +1,132 @@
+/**
+ * Mensajes para las restricciones que una persona puede provocar desde la pantalla.
+ *
+ * Los que no están aquí reciben un mensaje general con el campo afectado. Nunca se
+ * muestra el nombre de la restricción.
+ */
+export interface MensajeRestriccion {
+  message?: string;
+  code?: string;
+  status?: 409 | 422;
+  field?: string;
+  fields?: string[];
+}
+
+export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
+  // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
+  ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
+  ck_documento_contabilizado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
+  ck_movimiento_cuenta_activa: { code: 'CUENTA_INACTIVA', status: 422, field: 'id_cuenta' },
+  ck_stock_no_negativo: { code: 'STOCK_INSUFICIENTE', status: 409, field: 'cantidad' },
+  ck_movimiento_sentido: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'tipo_movimiento' },
+  ck_lote_con_existencias: { code: 'EN_USO', status: 409, field: 'estado_registro' },
+  ux_venta_vigente_por_clase: { code: 'CLASE_YA_COBRADA', status: 409, field: 'id_clase_por_hora' },
+
+  // Clases
+  clase_por_hora_motivo_check: { message: 'El motivo de la clase no está en la lista permitida.', field: 'motivo' },
+  ck_cph_estado_vs_horas: {
+    message:
+      'Una clase abierta no lleva hora de salida; una clase cerrada o anulada sí la necesita. Revisa el estado y la hora de salida.',
+    fields: ['hora_salida', 'estado_operativo'],
+  },
+  ck_cph_horas_validas: {
+    message: 'La hora de salida debe ser posterior a la hora de llegada.',
+    fields: ['hora_salida', 'hora_llegada'],
+  },
+  ux_cph_tutor_abierta: {
+    message: 'El tutor ya tiene una clase abierta. Ciérrala antes de iniciar otra.',
+    field: 'id_tutor',
+    code: 'CONFLICTO',
+  },
+
+  // Productos y activos
+  ck_bien_activo_fijo_dep: {
+    message: 'Un activo fijo necesita valor de origen, vida útil en meses y método de depreciación.',
+    fields: ['valor_origen', 'vida_util_meses', 'metodo_depreciacion'],
+  },
+  ck_bien_flags_xor: {
+    message:
+      'La mercadería debe controlar inventario de una sola forma: con lotes o sin lotes. Los activos fijos y servicios no controlan inventario.',
+    fields: ['controla_inventario_loteable', 'controla_inventario_no_loteable'],
+  },
+  ck_bien_servicio_no_dep_no_inv: {
+    message: 'Un servicio no lleva inventario, depreciación, peso ni volumen. Deja vacíos esos campos.',
+    fields: ['valor_origen', 'vida_util_meses', 'valor_residual', 'metodo_depreciacion', 'peso_kg', 'volumen_m3'],
+  },
+  chk_lote_fechas: {
+    message: 'Las fechas del lote no tienen sentido: fabricación, compra y vencimiento deben ir en ese orden.',
+    fields: ['fecha_fabricacion', 'fecha_compra', 'fecha_vencimiento'],
+  },
+  ck_cantidad_pos: { message: 'La cantidad debe ser mayor que cero.', field: 'cantidad' },
+
+  // Deuda, espacios y personas
+  chk_capitalizacion_vs_tipo_tasa: {
+    message: 'La capitalización se indica solo cuando la tasa es COMPUESTA; con tasa SIMPLE debe quedar vacía.',
+    field: 'capitalizacion',
+  },
+  ck_espacio_coherencia_tipo: {
+    message: 'Un aula lleva tipo de aula y una sala lleva categoría de sala, no ambas.',
+    fields: ['tipo_aula', 'categoria_sala'],
+  },
+  chk_tipo_colegial: {
+    message: 'Un colegial lleva nivel, curso y turno; un universitario, carrera y año de ingreso. No se mezclan.',
+    fields: ['nivel_actual', 'curso_actual', 'turno_actual', 'carrera', 'anio_ingreso'],
+  },
+  chk_tipo_vs_nivel: {
+    message: 'El nivel de especialidad se indica solo para tutores de colegiales.',
+    field: 'nivel_estudiante_especialidad',
+  },
+
+  // Personal
+  ck_empleado_fechas: {
+    message: 'La fecha de salida no puede ser anterior a la fecha de ingreso.',
+    field: 'fecha_salida',
+  },
+  ck_esquema_pago_valores: {
+    message:
+      'Los importes no corresponden al esquema de pago: SUELDO usa sueldo mensual; POR_HORA, pago por hora; COMISION, porcentaje; MIXTO, sueldo o pago por hora más porcentaje.',
+    fields: ['sueldo_mensual', 'pago_por_hora', 'porcentaje_comision'],
+  },
+  ck_periodo_vigente: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  ck_empleado_registro_pago_importes: { message: 'Los importes del pago no pueden ser negativos.' },
+  empleado_id_persona_key: { message: 'Esa persona ya está registrada como empleado.', field: 'id_persona' },
+
+  // Contabilidad
+  ck_sub_tipo_por_tipo: {
+    message:
+      'El subtipo no corresponde al tipo: BALANCE admite ACTIVO, PASIVO o PATRIMONIO; RESULTADOS admite INGRESO o GASTO.',
+    fields: ['sub_tipo', 'tipo'],
+  },
+  ck_sub_grupo_por_clase: {
+    message:
+      'El subgrupo no corresponde: activo y pasivo usan CORRIENTE o NO_CORRIENTE; ingreso y gasto usan ORDINARIO o EXTRAORDINARIO; patrimonio no lleva.',
+    field: 'sub_grupo',
+  },
+  ux_periodo_contable_anio_mes: { message: 'Ese periodo contable ya existe.', field: 'mes' },
+  ux_periodo_contable_codigo: { message: 'Ese periodo contable ya existe.', field: 'mes' },
+  ux_transaccion_reversion_unica: { message: 'Ese asiento ya fue revertido.', code: 'DOCUMENTO_CONTABILIZADO' },
+  ck_transaccion_venta_referencia: { message: 'La venta debe indicar qué se vendió o en qué tienda.' },
+  ux_movimiento_detalle_devolucion: { message: 'Esa salida de inventario ya fue devuelta.' },
+};
+
+/** Nombre legible de los campos cuyo nombre técnico no se entiende solo. */
+const ETIQUETAS_CAMPO: Record<string, string> = {
+  id_aula: 'aula',
+  id_materia_tree: 'materia',
+  id_clase_por_hora: 'clase',
+  id_grupo_cuenta: 'grupo de cuenta',
+  id_bien: 'producto o activo',
+  descripcion: 'descripción',
+  codigo: 'código',
+  telefono: 'teléfono',
+  metodo_depreciacion: 'método de depreciación',
+  metodo_valuacion: 'método de valuación',
+  capitalizacion: 'capitalización',
+  tipo_calculo_cuotas: 'cálculo de cuotas',
+  vida_util_meses: 'vida útil en meses',
+  haber_basico_pagado: 'haber básico',
+};
+
+export function etiquetaCampo(campo: string): string {
+  return ETIQUETAS_CAMPO[campo] ?? campo.replace(/^id_/, '').replace(/_/g, ' ');
+}

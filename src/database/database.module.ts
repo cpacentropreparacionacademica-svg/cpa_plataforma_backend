@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ZONA_NEGOCIO } from '../common/utils/fecha-negocio.util';
 import { getPositiveInteger } from '../config/runtime-config.util';
+import './pg-tipos';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { getPositiveInteger } from '../config/runtime-config.util';
           statement_timeout: getPositiveInteger(config, 'DB_STATEMENT_TIMEOUT_MS', 15000),
           query_timeout: getPositiveInteger(config, 'DB_QUERY_TIMEOUT_MS', 20000),
           application_name: 'cpa-platform-backend',
+          // now(), CURRENT_DATE y los valores por defecto siguen el calendario del centro.
+          options: `-c timezone=${ZONA_NEGOCIO}`,
         },
       }),
     }),
