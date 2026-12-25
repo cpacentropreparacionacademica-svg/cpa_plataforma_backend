@@ -20,6 +20,8 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_stock_no_negativo: { code: 'STOCK_INSUFICIENTE', status: 409, field: 'cantidad' },
   ck_movimiento_sentido: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'tipo_movimiento' },
   ck_lote_con_existencias: { code: 'EN_USO', status: 409, field: 'estado_registro' },
+  ck_lote_de_otro_producto: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_lote' },
+  ck_lote_inactivo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_lote' },
   ck_bien_con_existencias: { code: 'EN_USO', status: 409, field: 'metodo_valuacion' },
   ck_clase_cobrada: { code: 'CLASE_YA_COBRADA', status: 409, field: 'estado_operativo' },
   ck_cuenta_operativa_tipo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_cuenta' },

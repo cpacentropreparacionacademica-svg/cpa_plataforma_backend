@@ -127,6 +127,76 @@ describe('Lo ya costeado no se revaloriza', () => {
   });
 });
 
+describe('Nada entra ni sale sin que se vea', () => {
+  it.each(['PROM', 'PEPS', 'UEPS'])('%s: lo que entró sin costo sale sin costo', async (metodo) => {
+    const bien = await crearProducto(e, { metodo_valuacion: metodo, costo_referencia: 9 });
+    const lote = await crearLote(e, bien, 1, 5);
+    await venderOk(bien, 1);
+    const donado = { id_bien: bien, id_lote: lote, cantidad: 4, costo_unitario: 0, tipo_movimiento: 'ENTRADA' };
+    expect((await mover(donado)).status).toBe(201);
+    expect((await venderOk(bien, 2)).costo_total).toBe(0);
+    const salida = await mover({ ...donado, cantidad: 1, costo_unitario: 7, tipo_movimiento: 'SALIDA' });
+    expect(Number(salida.body.data.costo_total)).toBe(0);
+    expect(await saldo(bien)).toEqual([1, 0]);
+  });
+
+  it('un lote dado de baja o de otro producto no recibe ni entrega', async () => {
+    const [bien, otro] = [await crearProducto(e), await crearProducto(e)];
+    const [lote, ajeno] = [await crearLote(e, bien, 5, 5), await crearLote(e, otro, 5, 5)];
+    for (const tipo_movimiento of ['ENTRADA', 'SALIDA']) {
+      const cruzado = await mover({ id_bien: bien, id_lote: ajeno, cantidad: 1, tipo_movimiento });
+      expect([cruzado.status, cruzado.body.error.field]).toEqual([422, 'id_lote']);
+    }
+    await venderOk(bien, 5);
+    await e.ok('put', `inventario/bien-lote/${lote}`, { estado_registro: 'Inactivo' });
+    const entrada = await mover({ id_bien: bien, id_lote: lote, cantidad: 2, tipo_movimiento: 'ENTRADA' });
+    expect([entrada.status, entrada.body.error.field]).toEqual([422, 'id_lote']);
+  });
+
+  it.each(['cantidad', 'costo_unitario'])('%s que no es un número se rechaza', async (campo) => {
+    const bien = await crearProducto(e);
+    const id_lote = await crearLote(e, bien, 5, 5);
+    for (const valor of ['NaN', 'nan', 'Infinity', '0x1', '1_0', true]) {
+      const datos = { id_bien: bien, id_lote, cantidad: 1, costo_unitario: 1, tipo_movimiento: 'ENTRADA' };
+      const respuesta = await mover({ ...datos, [campo]: valor });
+      expect([valor, respuesta.status, respuesta.body.error?.field]).toEqual([valor, 400, campo]);
+    }
+    await expect(
+      e.sql(
+        `INSERT INTO inventario.movimiento_detalle (id_bien, id_lote, cantidad, tipo_movimiento)
+             VALUES ($1, $2, 'NaN', 'ENTRADA')`,
+        [bien, id_lote],
+      ),
+    ).rejects.toThrow('ck_movimiento_detalle_numeros');
+    expect(await saldo(bien)).toEqual([5, 25]);
+  });
+
+  it('lo que ya costeó una salida manual no se cambia por detrás', async () => {
+    const bien = await crearProducto(e);
+    const id_lote = await crearLote(e, bien, 10, 2);
+    const mov = (cantidad: number, tipo_movimiento: string, costo_unitario?: number) =>
+      e.ok('post', 'inventario/movimiento-detalle', {
+        id_bien: bien,
+        id_lote,
+        cantidad,
+        tipo_movimiento,
+        costo_unitario,
+      });
+    const entrada = await mov(10, 'ENTRADA', 10);
+    const salida = await mov(10, 'SALIDA');
+    const quitar = (fila: Fila) =>
+      e.llamar('put', `inventario/movimiento-detalle/${fila.id_movimiento}`, { estado_registro: 'Inactivo' });
+    expect((await quitar(entrada)).status).toBe(409);
+    for (const cambio of [{ costo_compra_unitario: 1 }, { estado_registro: 'Inactivo' }]) {
+      expect((await e.llamar('put', `inventario/bien-lote/${id_lote}`, cambio)).status).toBe(409);
+    }
+    // Deshaciendo primero la salida, sí.
+    expect((await quitar(salida)).status).toBe(200);
+    expect((await quitar(entrada)).status).toBe(200);
+    expect(await saldo(bien)).toEqual([10, 20]);
+  });
+});
+
 it('anular una venta devuelve la mercadería aunque el lote se diera de baja', async () => {
   const bien = await crearProducto(e);
   const lote = await crearLote(e, bien, 5, 5);

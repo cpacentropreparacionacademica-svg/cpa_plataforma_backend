@@ -20,11 +20,14 @@ BEGIN
     IF (SELECT data_type FROM information_schema.columns
          WHERE table_schema = 'administracion' AND table_name = 'empleado_registro_pago'
            AND column_name = v_columna) <> 'double precision' THEN CONTINUE; END IF;
-    -- Dos decimales, salvo que ya exista un importe que no quepa: no se recorta ni aborta.
+    -- Dos decimales, salvo que ya exista un importe que no quepa o que tenga más: no se
+    -- recorta ni aborta, y se avisa.
     EXECUTE format('SELECT CASE
-        WHEN bool_or(%1$I <> ''NaN'' AND abs(%1$I) >= 1e11) THEN ''numeric''
-        WHEN bool_or(abs(%1$I::numeric - round(%1$I::numeric, 2)) > 0.000001) THEN ''numeric(18,6)''
+        WHEN bool_or(abs(%1$I) >= 1e11 OR %1$I::numeric <> round(%1$I::numeric, 2)) THEN ''numeric''
         ELSE ''numeric(18,2)'' END FROM administracion.empleado_registro_pago', v_columna) INTO v_tipo;
+    IF v_tipo = 'numeric' THEN
+      RAISE WARNING 'Pagos de sueldo: % tiene importes con más de dos decimales o imposibles. Se conservan sin cambios: ver la consulta 13 de docs/db/diagnostico-ventas-tienda-cuentas.sql.', v_columna;
+    END IF;
     EXECUTE format('ALTER TABLE administracion.empleado_registro_pago ALTER COLUMN %1$I TYPE %2$s USING %1$I::numeric',
                    v_columna, v_tipo);
   END LOOP;

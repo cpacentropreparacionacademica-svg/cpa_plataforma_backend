@@ -151,4 +151,14 @@ SELECT '12. cuenta operativa de otro tipo' AS consulta, cfg.codigo, c.codigo AS 
                           WHEN cfg.codigo LIKE 'CANAL%' OR cfg.codigo LIKE 'EXISTENCIAS%' THEN 'ACTIVO'
                           ELSE g.sub_tipo END;
 
+-- 13. Pagos de sueldo con importes imposibles (negativos, infinitos, desmedidos) o con más
+--     de dos decimales. La migración 041 los conserva como estaban.
+SELECT '13. sueldo con importe imposible' AS consulta, p.id_pago, p.fecha_pago, i.concepto, i.importe
+  FROM administracion.empleado_registro_pago p
+  CROSS JOIN LATERAL (VALUES ('haber básico', p.haber_basico_pagado::numeric), ('comisiones', p.comisiones_totales_pagadas::numeric),
+    ('aguinaldos', p.aguinaldos_totales_pagados::numeric), ('indemnización', p.indemnizacion_total_pagada::numeric),
+    ('otros cargos', p.otros_cargos_pagados::numeric)) AS i(concepto, importe)
+ WHERE i.importe < 0 OR i.importe >= 1e11 OR i.importe <> round(i.importe, 2)
+ ORDER BY p.id_pago;
+
 ROLLBACK;

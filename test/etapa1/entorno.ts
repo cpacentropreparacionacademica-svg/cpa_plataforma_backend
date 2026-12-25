@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { execFileSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import path from 'path';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -18,6 +18,8 @@ export interface Entorno {
   llamar(metodo: Metodo, ruta: string, cuerpo?: unknown, opciones?: OpcionesLlamada): Promise<Response>;
   /** `llamar` que exige un 2xx y devuelve `data`. */
   ok(metodo: Metodo, ruta: string, cuerpo?: unknown, opciones?: OpcionesLlamada): Promise<Fila>;
+  /** Lo que imprimió la migración, avisos incluidos. */
+  migracion: string;
   sql(consulta: string, parametros?: unknown[]): Promise<Fila[]>;
   cerrar(): Promise<void>;
 }
@@ -93,7 +95,9 @@ async function levantar(base: string, opcionesEntorno: OpcionesEntorno): Promise
     PUBLIC_RATE_LIMIT_MAX: '100000',
     SMOKE_DRY_RUN_CRUD_WRITES: String(opcionesEntorno.sinEscribir ?? false),
   });
-  execFileSync('node', ['scripts/migrate-prod.js'], { cwd: RAIZ, env: process.env, stdio: 'pipe' });
+  const migrado = spawnSync('node', ['scripts/migrate-prod.js'], { cwd: RAIZ, env: process.env, encoding: 'utf8' });
+  const migracion = `${migrado.stdout}${migrado.stderr}`;
+  if (migrado.status !== 0) throw new Error(`La migración falló:\n${migracion}`);
 
   // Se importan aquí para que lean la configuración ya apuntada a la base desechable.
   const { AppModule } = await import('../../src/app.module');
@@ -145,6 +149,7 @@ async function levantar(base: string, opcionesEntorno: OpcionesEntorno): Promise
       }
       return respuesta.body.data;
     },
+    migracion,
     sql: (consulta, parametros) => db.query(consulta, parametros),
     cerrar: async () => {
       await app.close();

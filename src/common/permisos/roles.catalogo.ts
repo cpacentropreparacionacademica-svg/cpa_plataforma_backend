@@ -1,4 +1,5 @@
 import { esPermisoPropio, PERMISOS } from './permisos.catalogo';
+import { SOLO_DIRECCION } from './solo-direccion';
 
 export type ClaseRol = 'OPERATIVO' | 'HEREDADO';
 
@@ -33,7 +34,6 @@ const sin = (lista: string[], ...quitar: string[]) => lista.filter((codigo) => !
 
 const AMPLIOS = [...PERMISOS.keys()].filter((codigo) => !esPermisoPropio(codigo));
 const LECTURA = AMPLIOS.filter((codigo) => /\.(READ|VER)$/.test(codigo));
-const SOLO_DIRECCION = ['CONTABILIDAD.PERIODO.REABRIR', 'AUDITORIA.VER'];
 
 const REPORTES_CONTABLES = [
   ...['BALANCE_COMPROBACION', 'BALANCE_GENERAL', 'DASHBOARD', 'ESTADO_RESULTADOS', 'LIBRO_DIARIO', 'LIBRO_MAYOR'].map(
@@ -137,7 +137,7 @@ export const ROLES: readonly RolCatalogo[] = [
     'DIRECCION',
     'Dirección',
     'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo. No registra asientos.',
-    [...LECTURA, ...ADMINISTRACION, ...SOLO_DIRECCION],
+    [...LECTURA, ...ADMINISTRACION, ...SOLO_DIRECCION, 'AUDITORIA.VER'],
   ),
   operativo(
     'ADMINISTRACION',
@@ -165,10 +165,10 @@ export const ROLES: readonly RolCatalogo[] = [
   ]),
 
   heredado('SUPER_ADMIN', 'Super administrador', 'Acceso total de la versión anterior.', [
-    ...sin(AMPLIOS, 'CONTABILIDAD.PERIODO.REABRIR'),
+    ...sin(AMPLIOS, ...SOLO_DIRECCION),
   ]),
   heredado('ADMIN_GENERAL', 'Administrador general', 'Acceso total de la versión anterior, sin auditoría.', [
-    ...sin(AMPLIOS, ...SOLO_DIRECCION),
+    ...sin(AMPLIOS, ...SOLO_DIRECCION, 'AUDITORIA.VER'),
   ]),
   heredado('CONTADOR_GENERAL', 'Contador general', 'Contador que además vende en tienda.', [...CONTADOR, ...CAJA]),
   heredado('AUXILIAR_CONTABLE', 'Auxiliar contable', 'Consulta contable y registro de asientos.', [

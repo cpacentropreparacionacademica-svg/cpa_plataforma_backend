@@ -59,7 +59,8 @@ export class VentaProductoNormalizer {
       throw new BadRequestException(`La línea ${numeroLinea} debe indicar id_bien del producto vendido.`);
     }
 
-    const cantidad = typeof item.cantidad === 'boolean' ? 0 : redondear(Number(item.cantidad ?? 1), 6);
+    const recibida = item.cantidad ?? 1;
+    const cantidad = ['number', 'string'].includes(typeof recibida) ? redondear(Number(recibida), 6) : 0;
     if (!(cantidad > 0)) {
       throw new BadRequestException(`La línea ${numeroLinea} debe tener cantidad mayor a cero.`);
     }

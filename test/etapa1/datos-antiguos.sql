@@ -58,7 +58,13 @@ VALUES (810001, 810001, 810001, 5, 5.5555, NULL, NULL, 'VENTA', 810010), (810002
        (810003, 810002, 810002, 1, NULL, 777777, NULL, NULL, NULL), (810004, 810002, NULL, 9, NULL, NULL, NULL, NULL, NULL);
 
 INSERT INTO administracion.empleado_registro_pago (id_pago, fecha_pago, haber_basico_pagado, comisiones_totales_pagadas, otros_cargos_pagados, indemnizacion_total_pagada)
-VALUES (810001, '2026-05-31', 2750.1, 10.555, 0, 0), (810002, '2026-05-31', -5, 'NaN', 1e18, 'Infinity');
+VALUES (810001, '2026-05-31', 2750.1, 10.555, 0, 0), (810002, '2026-05-31', -5, 'NaN', 1e18, 'Infinity'),
+       (810003, '2026-05-31', 1.0 / 3, 0.1 + 0.2, 0, 0);
+
+-- Permiso de reabrir dado directamente a una persona que no es de dirección.
+INSERT INTO persona.persona_usuario (id_persona, nombre_usuario, contrasena_hash, es_super_usuario) VALUES (810050, 'antiguo', 'x', false);
+INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
+SELECT 810050, id_permiso, true FROM seguridad.permiso WHERE codigo = 'CONTABILIDAD.PERIODO.REABRIR';
 
 -- Los primeros códigos que buscan las cuentas de tienda ya están ocupados.
 INSERT INTO contabilidad.grupo_cuenta (codigo, nombre, tipo, sub_tipo, sub_grupo)
