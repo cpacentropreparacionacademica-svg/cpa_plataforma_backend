@@ -42,7 +42,7 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM contabilidad.cuenta c WHERE c.codigo LIKE candidato || '.%')
    ORDER BY orden LIMIT 1;
   IF v_codigo IS NULL THEN
-    RAISE EXCEPTION 'No hay un código libre para «%» entre %.', p_nombre_grupo, p_codigos_grupo;
+    RAISE EXCEPTION 'No hay un código libre para «%» bajo el grupo %.', p_nombre_grupo, p_codigo_padre;
   END IF;
 
   INSERT INTO contabilidad.grupo_cuenta (codigo, nombre, id_parent, tipo, sub_tipo, sub_grupo, orden_reporte)
@@ -63,10 +63,10 @@ DECLARE
   v_costo bigint;
 BEGIN
   v_ingreso := pg_temp.fn_cuenta_tienda(
-    ARRAY['4.1.07', '4.1.08', '4.1.09', '4.1.17'], '4.1',
+    ARRAY(SELECT '4.1.' || lpad(n::text, 2, '0') FROM generate_series(7, 99) n), '4.1',
     'Ingresos por venta de productos de tienda', 'Ingresos por venta de productos de tienda', 'INGRESO', 57);
   v_costo := pg_temp.fn_cuenta_tienda(
-    ARRAY['5.16', '5.17', '5.18', '5.19'], '5',
+    ARRAY(SELECT '5.' || n FROM generate_series(16, 99) n), '5',
     'Costo de venta de mercadería', 'Costo de venta de mercadería de tienda', 'GASTO', 90);
 
   UPDATE contabilidad.configuracion_cuenta_operativa cfg

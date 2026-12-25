@@ -22,7 +22,22 @@ ALTER TABLE servicios_educativos.clase_por_hora
   ADD CONSTRAINT clase_por_hora_motivo_check CHECK (motivo = ANY (ARRAY[
     'NIVELACIÓN', 'APOYO', 'REFORZAMIENTO', 'AVANCE',
     'RECUPERACIÓN', 'EXAMEN', 'PRÁCTICO', 'OTRO'
-  ]::text[]));
+  ]::text[])) NOT VALID;
+
+-- Si quedó una clase antigua con otro motivo, la regla se exige a lo nuevo y se avisa: un
+-- dato viejo no puede detener el despliegue ni se reclasifica por su cuenta.
+DO $$
+BEGIN
+  ALTER TABLE servicios_educativos.clase_por_hora VALIDATE CONSTRAINT clase_por_hora_motivo_check;
+EXCEPTION WHEN check_violation THEN
+  RAISE WARNING 'Hay clases con un motivo fuera de la lista: ver docs/db/diagnostico-ventas-tienda-cuentas.sql.';
+END $$;
+
+-- La vista se recrea porque depende del tipo de la columna; sus permisos se conservan.
+CREATE TEMP TABLE tmp_permisos_vista ON COMMIT DROP AS
+SELECT a.grantee, a.privilege_type
+  FROM pg_class c, aclexplode(c.relacl) a
+ WHERE c.oid = to_regclass('contabilidad.v_pendientes_pago_tutor') AND a.grantee <> c.relowner;
 
 DO $$
 BEGIN
@@ -54,5 +69,15 @@ SELECT cph.id_clase,
   LEFT JOIN contabilidad.pago_tutor_detalle d ON d.id_clase = cph.id_clase
  WHERE cph.estado_operativo = 'CERRADA'
    AND d.id_pago_tutor_detalle IS NULL;
+
+DO $$
+DECLARE
+  v record;
+BEGIN
+  FOR v IN SELECT * FROM tmp_permisos_vista LOOP
+    EXECUTE format('GRANT %s ON contabilidad.v_pendientes_pago_tutor TO %s', v.privilege_type,
+                   CASE WHEN v.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(v.grantee)) END);
+  END LOOP;
+END $$;
 
 COMMIT;

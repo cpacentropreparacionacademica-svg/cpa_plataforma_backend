@@ -13,18 +13,20 @@ BEGIN;
 DO $$
 DECLARE
   v_columna text;
-  v_con_fraccion boolean;
+  v_tipo text;
 BEGIN
   FOREACH v_columna IN ARRAY ARRAY['haber_basico_pagado', 'comisiones_totales_pagadas',
     'aguinaldos_totales_pagados', 'indemnizacion_total_pagada', 'otros_cargos_pagados'] LOOP
     IF (SELECT data_type FROM information_schema.columns
          WHERE table_schema = 'administracion' AND table_name = 'empleado_registro_pago'
            AND column_name = v_columna) <> 'double precision' THEN CONTINUE; END IF;
-    -- Dos decimales, salvo que ya exista un importe con más: en ese caso no se recorta.
-    EXECUTE format('SELECT EXISTS (SELECT 1 FROM administracion.empleado_registro_pago
-                     WHERE abs(%1$I::numeric - round(%1$I::numeric, 2)) > 0.000001)', v_columna) INTO v_con_fraccion;
+    -- Dos decimales, salvo que ya exista un importe que no quepa: no se recorta ni aborta.
+    EXECUTE format('SELECT CASE
+        WHEN bool_or(%1$I <> ''NaN'' AND abs(%1$I) >= 1e11) THEN ''numeric''
+        WHEN bool_or(abs(%1$I::numeric - round(%1$I::numeric, 2)) > 0.000001) THEN ''numeric(18,6)''
+        ELSE ''numeric(18,2)'' END FROM administracion.empleado_registro_pago', v_columna) INTO v_tipo;
     EXECUTE format('ALTER TABLE administracion.empleado_registro_pago ALTER COLUMN %1$I TYPE %2$s USING %1$I::numeric',
-                   v_columna, CASE WHEN v_con_fraccion THEN 'numeric(18,6)' ELSE 'numeric(18,2)' END);
+                   v_columna, v_tipo);
   END LOOP;
 END $$;
 

@@ -119,4 +119,36 @@ SELECT '8. pago sin asiento' AS consulta, id_pago, fecha_pago, haber_basico_paga
   FROM administracion.empleado_registro_pago WHERE id_transaccion IS NULL
  ORDER BY id_pago;
 
+-- 9. Clases con un motivo que no está en la lista actual: elegir uno al corregirlas.
+SELECT '9. motivo fuera de lista' AS consulta, c.id_clase, c.hora_llegada, c.motivo
+  FROM servicios_educativos.clase_por_hora c
+ WHERE c.motivo NOT IN ('NIVELACIÓN', 'APOYO', 'REFORZAMIENTO', 'AVANCE', 'RECUPERACIÓN', 'EXAMEN', 'PRÁCTICO', 'OTRO')
+ ORDER BY c.id_clase;
+
+-- 10. Productos sin unidades pero con valor, o con valor negativo: diferencia de costo
+--     anterior a la migración 040. El contador decide el asiento de ajuste.
+SELECT '10. valor sin existencias' AS consulta, s.id_bien, s.sku, s.nombre, s.cantidad_disponible, s.valor_total
+  FROM inventario.v_stock_bien s
+ WHERE (s.cantidad_disponible = 0 AND s.valor_total <> 0) OR (s.cantidad_disponible > 0 AND s.valor_total < 0)
+ ORDER BY s.id_bien;
+
+-- 11. Saldos de paquete ya negativos: se consumió más de lo que consta como pagado.
+SELECT '11. paquete negativo' AS consulta, a.id_persona_estudiante, c.codigo, SUM(m.haber - m.debe) AS saldo
+  FROM contabilidad.cuenta_asignacion a
+  JOIN contabilidad.cuenta c ON c.id_cuenta = a.id_cuenta
+  JOIN contabilidad.v_movimiento_contable m ON m.id_cuenta = c.id_cuenta
+ WHERE a.entidad_tipo = 'ESTUDIANTE_PAQUETE_DIFERIDO'
+ GROUP BY 2, 3 HAVING SUM(m.haber - m.debe) < 0
+ ORDER BY 2;
+
+-- 12. Cuentas operativas cuyo tipo no corresponde a su uso.
+SELECT '12. cuenta operativa de otro tipo' AS consulta, cfg.codigo, c.codigo AS cuenta, c.nombre_cuenta, g.sub_tipo
+  FROM contabilidad.configuracion_cuenta_operativa cfg
+  JOIN contabilidad.cuenta c ON c.id_cuenta = cfg.id_cuenta
+  JOIN contabilidad.grupo_cuenta g ON g.id_grupo_cuenta = c.id_grupo_cuenta
+ WHERE g.sub_tipo <> CASE WHEN cfg.codigo LIKE 'INGRESO%' THEN 'INGRESO'
+                          WHEN cfg.codigo LIKE 'GASTO%' OR cfg.codigo LIKE 'COSTO%' THEN 'GASTO'
+                          WHEN cfg.codigo LIKE 'CANAL%' OR cfg.codigo LIKE 'EXISTENCIAS%' THEN 'ACTIVO'
+                          ELSE g.sub_tipo END;
+
 ROLLBACK;
