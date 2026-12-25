@@ -18,6 +18,11 @@ const DOCUMENTOS: Record<string, string> = {
 const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
   'inventario.movimiento_detalle': ['id_transaccion', 'id_movimiento_origen', 'costo_total'],
   'administracion.empleado_registro_pago': ['id_transaccion', 'estado_pago'],
+  // Una ficha no cambia de dueño: con ella cambiarían de manos el acceso y los pagos.
+  'administracion.empleado': ['id_persona'],
+  'persona.persona_padre': ['id_persona'],
+  'persona.persona_tutor': ['id_persona'],
+  'seguridad.rol': ['clase'],
 };
 
 /**

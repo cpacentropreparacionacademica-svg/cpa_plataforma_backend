@@ -1,6 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
+import { cubre } from '../permisos/permisos.catalogo';
+import { CuentaDeAcceso, leerCuentaDeAcceso } from '../permisos/permisos-efectivos';
 
 type Values = Record<string, unknown>;
 
@@ -11,12 +13,14 @@ interface Grant {
 }
 
 /**
- * Nadie entrega más acceso del que tiene.
+ * Nadie entrega más acceso del que tiene, ni toca la cuenta de quien tiene más.
  *
  * Tener permiso para administrar usuarios, roles o permisos dice QUÉ pantalla se puede
- * usar; esta regla limita HASTA DÓNDE: la marca de superusuario y las cuentas que la
- * tienen son solo de otro superusuario, y un rol o permiso solo lo asigna quien ya posee
- * todo lo que ese rol o permiso concede.
+ * usar; esta regla limita HASTA DÓNDE:
+ *   - la marca de superusuario y las cuentas que la tienen son solo de otro superusuario;
+ *   - un rol o permiso solo lo asigna quien ya posee todo lo que concede (el permiso amplio
+ *     cubre al que solo alcanza lo propio);
+ *   - quitar acceso, desactivar o cambiar el correo de alguien exige tener al menos lo suyo.
  */
 @Injectable()
 export class GrantPolicyService {
@@ -24,9 +28,18 @@ export class GrantPolicyService {
 
   /** Alta de usuario con marca de superusuario o con roles iniciales. */
   async assertCanCreateUser(actorId: string | undefined, superUser: unknown, roleCodes: string[]): Promise<void> {
-    if (!actorId || (await this.isSuperUser(actorId))) return;
+    if (!actorId) return;
+    const actor = await this.account(actorId);
+    if (actor.superUsuario) return;
     if (!isExplicitlyFalse(superUser)) this.denySuperUser();
-    if (roleCodes.length) await this.assertOwnsAll(actorId, { roleCodes });
+    if (roleCodes.length) await this.assertOwnsAll(actor, { roleCodes });
+  }
+
+  /** Desactivar, renombrar, dar clave temporal o quitar roles a otra persona. */
+  async assertCanManageAccount(actorId: string | undefined, targetId: unknown): Promise<void> {
+    if (!actorId || String(targetId) === actorId) return;
+    const actor = await this.account(actorId);
+    if (!actor.superUsuario) await this.assertCoversAccount(actor, targetId);
   }
 
   /** Alta, edición, lote o importación por el CRUD genérico. */
@@ -37,59 +50,118 @@ export class GrantPolicyService {
     ids: Values,
   ): Promise<void> {
     const table = `${resource.schema}.${resource.tableName}`;
-    if (!actorId || !GOVERNED_TABLES.has(table) || (await this.isSuperUser(actorId))) return;
+    if (!actorId || !GOVERNED_TABLES.has(table)) return;
+    const actor = await this.account(actorId);
+    if (actor.superUsuario) return;
     const field = (name: string): unknown => assertPlainIdentifier(ids[name] ?? payload[name]);
 
     switch (table) {
       case 'persona.persona_usuario':
         if (!isExplicitlyFalse(payload.es_super_usuario)) this.denySuperUser();
-        if (await this.isSuperUser(field('id_persona'))) {
-          throw new ForbiddenException('Solo un superusuario puede modificar la cuenta de otro superusuario.');
-        }
-        return;
+        if (String(field('id_persona')) !== actorId) await this.assertCoversAccount(actor, field('id_persona'));
+        return this.assertPersonChange(actor, actorId, field('id_persona'), payload, true);
       case 'seguridad.usuario_rol':
-        return this.assertOwnsAll(actorId, { roleIds: [field('id_rol')] });
+        await this.assertOwnsAll(actor, { roleIds: [field('id_rol')] });
+        return this.assertTarget(actor, actorId, field('id_persona'), isActive(payload.estado_registro));
       case 'seguridad.rol':
         // Editar un rol incluye reactivarlo; crearlo vacío no concede nada.
-        return ids.id_rol === undefined ? undefined : this.assertOwnsAll(actorId, { roleIds: [field('id_rol')] });
+        return ids.id_rol === undefined ? undefined : this.assertOwnsAll(actor, { roleIds: [field('id_rol')] });
       case 'seguridad.rol_permiso':
+        return this.assertOwnsAll(actor, { permissionIds: [field('id_permiso')] });
       case 'seguridad.usuario_permiso':
-        return this.assertOwnsAll(actorId, { permissionIds: [field('id_permiso')] });
+        await this.assertOwnsAll(actor, { permissionIds: [field('id_permiso')] });
+        return this.assertTarget(
+          actor,
+          actorId,
+          field('id_persona'),
+          payload.permitido === undefined || isExplicitlyTrue(payload.permitido),
+        );
+      case 'seguridad.permiso':
+        // El catálogo sale del código: aquí solo se corrige una descripción.
+        field('id_permiso');
+        throw new ForbiddenException('Solo un superusuario puede modificar el catálogo de permisos.');
+      case 'persona.persona':
+        return this.assertPersonChange(actor, actorId, field('id_persona'), payload, false);
       default:
-        // seguridad.permiso: cambiar el código de un permiso propio lo convierte en otro.
-        if (ids.id_permiso !== undefined && payload.codigo !== undefined) {
-          await this.assertSamePermissionCode(field('id_permiso'), payload.codigo);
-        }
+        return this.assertPersonChange(actor, actorId, await this.personOf(resource, field), payload, true);
     }
   }
 
-  private async isSuperUser(idPersona: unknown): Promise<boolean> {
-    if (!isIdentifier(idPersona)) return false;
-    const rows = (await this.dataSource.query(
-      'SELECT 1 FROM persona.persona_usuario WHERE id_persona = $1 AND es_super_usuario',
+  private account(idPersona: unknown): Promise<CuentaDeAcceso> {
+    return leerCuentaDeAcceso(this.dataSource, idPersona);
+  }
+
+  /** Sumar un acceso propio a cualquiera es inofensivo; quitarlo exige alcanzar a esa cuenta. */
+  private async assertTarget(actor: CuentaDeAcceso, actorId: string, targetId: unknown, adds: boolean): Promise<void> {
+    if (!isIdentifier(targetId) || String(targetId) === actorId) return;
+    if (adds && !(await this.account(targetId)).superUsuario) return;
+    await this.assertCoversAccount(actor, targetId);
+  }
+
+  private async assertCoversAccount(actor: CuentaDeAcceso, targetId: unknown): Promise<void> {
+    if (!isIdentifier(targetId)) return;
+    const target = await this.account(targetId);
+    if (target.superUsuario) {
+      throw new ForbiddenException('Solo un superusuario puede modificar la cuenta de otro superusuario.');
+    }
+    if (target.tieneUsuario && !coversAll(actor, target)) {
+      throw new ForbiddenException('No puedes modificar la cuenta de alguien con más permisos que tú.');
+    }
+  }
+
+  /**
+   * El correo sirve para entrar, así que cambiarlo es tocar la cuenta aunque se haga desde la
+   * ficha de la persona, del estudiante o del tutor. Los formularios devuelven la ficha
+   * completa: solo cuenta lo que de verdad cambia.
+   */
+  private async assertPersonChange(
+    actor: CuentaDeAcceso,
+    actorId: string,
+    idPersona: unknown,
+    payload: Values,
+    fromChild: boolean,
+  ): Promise<void> {
+    if (!isIdentifier(idPersona) || String(idPersona) === actorId) return;
+    // En una ficha hija, `estado_registro` es el de la ficha y no el de la persona.
+    const fields = PERSON_FIELDS.filter((name) => payload[name] !== undefined && !(fromChild && name === STATUS));
+    if (!fields.length) return;
+    const target = await this.account(idPersona);
+    if (!target.tieneUsuario || (!target.superUsuario && coversAll(actor, target))) return;
+
+    const [current] = (await this.dataSource.query(
+      `SELECT nombres, apellidos, telefono, email, fecha_nacimiento::text, estado_registro
+         FROM persona.persona WHERE id_persona = $1`,
       [idPersona],
-    )) as unknown[];
-    return rows.length > 0;
+    )) as Values[];
+    const changes = (name: string) => normalize(name, payload[name]) !== normalize(name, current?.[name]);
+    if (!fields.some((name) => (target.superUsuario || ACCOUNT_FIELDS.has(name)) && changes(name))) return;
+    throw new ForbiddenException(
+      target.superUsuario
+        ? 'Solo un superusuario puede modificar los datos de otro superusuario.'
+        : 'No puedes cambiar el correo ni el estado de alguien con más permisos que tú.',
+    );
   }
 
-  private async assertSamePermissionCode(idPermiso: unknown, code: unknown): Promise<void> {
-    if (!isIdentifier(idPermiso)) return;
-    const rows = (await this.dataSource.query('SELECT codigo FROM seguridad.permiso WHERE id_permiso = $1', [
-      idPermiso,
-    ])) as Array<{ codigo: string }>;
-    if (rows[0] && rows[0].codigo !== code) {
-      throw new ForbiddenException('Solo un superusuario puede cambiar el código de un permiso.');
-    }
+  private async personOf(resource: ResourceConfig, field: (name: string) => unknown): Promise<unknown> {
+    const [key] = resource.primaryKeys;
+    const id = field(key);
+    if (key === 'id_persona' || !isIdentifier(id)) return id;
+    const table = `${resource.schema}.${resource.tableName}`;
+    const rows = (await this.dataSource.query(`SELECT id_persona FROM ${table} WHERE ${key} = $1`, [id])) as Array<{
+      id_persona: string;
+    }>;
+    return rows[0]?.id_persona;
   }
 
-  private async assertOwnsAll(actorId: string, grant: Grant): Promise<void> {
-    const rows = (await this.dataSource.query(MISSING_PERMISSION_SQL, [
-      actorId,
+  private async assertOwnsAll(actor: CuentaDeAcceso, grant: Grant): Promise<void> {
+    const rows = (await this.dataSource.query(GRANTED_SQL, [
       (grant.roleIds ?? []).filter(isIdentifier).map(String),
       grant.roleCodes ?? [],
       (grant.permissionIds ?? []).filter(isIdentifier).map(String),
-    ])) as unknown[];
-    if (rows.length > 0) throw new ForbiddenException('No puedes asignar un acceso que tú no tienes.');
+    ])) as Array<{ codigo: string }>;
+    if (rows.some(({ codigo }) => !cubre(actor.permisos, codigo))) {
+      throw new ForbiddenException('No puedes asignar un acceso que tú no tienes.');
+    }
   }
 
   private denySuperUser(): never {
@@ -97,7 +169,15 @@ export class GrantPolicyService {
   }
 }
 
+const STATUS = 'estado_registro';
+const PERSON_FIELDS = ['nombres', 'apellidos', 'telefono', 'email', 'fecha_nacimiento', STATUS];
+const ACCOUNT_FIELDS = new Set(['email', STATUS]);
+
 const GOVERNED_TABLES = new Set([
+  'persona.persona',
+  'persona.persona_estudiante',
+  'persona.persona_padre',
+  'persona.persona_tutor',
   'persona.persona_usuario',
   'seguridad.usuario_rol',
   'seguridad.rol',
@@ -106,33 +186,28 @@ const GOVERNED_TABLES = new Set([
   'seguridad.permiso',
 ]);
 
-/** Primer permiso de lo que se quiere otorgar que el actor no tiene en vigor. */
-const MISSING_PERMISSION_SQL = `
-  WITH otorgado AS (
-    SELECT rp.id_permiso
-      FROM seguridad.rol_permiso rp
-      JOIN seguridad.rol r ON r.id_rol = rp.id_rol
-     WHERE r.id_rol = ANY($2::bigint[]) OR r.codigo = ANY($3::text[])
-    UNION
-    SELECT unnest($4::bigint[])
-  ), propio AS (
-    SELECT up.id_permiso FROM seguridad.usuario_permiso up WHERE up.id_persona = $1 AND up.permitido
-    UNION
-    SELECT rp.id_permiso
-      FROM seguridad.usuario_rol ur
-      JOIN seguridad.rol r ON r.id_rol = ur.id_rol
-      JOIN seguridad.rol_permiso rp ON rp.id_rol = r.id_rol
-     WHERE ur.id_persona = $1
-       AND LOWER(COALESCE(ur.estado_registro, 'activo')) = 'activo'
-       AND LOWER(COALESCE(r.estado_registro, 'activo')) = 'activo'
-  )
-  SELECT 1
-    FROM otorgado o
-    JOIN seguridad.permiso p ON p.id_permiso = o.id_permiso
-   WHERE NOT EXISTS (SELECT 1 FROM propio WHERE propio.id_permiso = o.id_permiso)
-      OR EXISTS (SELECT 1 FROM seguridad.usuario_permiso n
-                  WHERE n.id_persona = $1 AND n.id_permiso = o.id_permiso AND NOT n.permitido)
-   LIMIT 1`;
+/** Lo que se quiere otorgar. Un código retirado dentro de un rol no concede nada. */
+const GRANTED_SQL = `
+  SELECT p.codigo
+    FROM seguridad.rol r
+    JOIN seguridad.rol_permiso rp ON rp.id_rol = r.id_rol
+    JOIN seguridad.permiso p ON p.id_permiso = rp.id_permiso
+   WHERE (r.id_rol = ANY($1::bigint[]) OR r.codigo = ANY($2::text[]))
+     AND LOWER(COALESCE(p.estado_registro, 'activo')) = 'activo'
+  UNION
+  SELECT codigo FROM seguridad.permiso WHERE id_permiso = ANY($3::bigint[])`;
+
+const coversAll = (actor: CuentaDeAcceso, target: CuentaDeAcceso): boolean =>
+  [...target.permisos].every((codigo) => cubre(actor.permisos, codigo));
+
+function normalize(name: string, value: unknown): string {
+  const text = String(value ?? '').trim();
+  if (name === 'fecha_nacimiento') return text.slice(0, 10);
+  return name === 'email' || name === STATUS ? text.toLowerCase() : text;
+}
+
+const isActive = (value: unknown): boolean => ['', 'activo'].includes(String(value ?? '').trim().toLowerCase());
+const isExplicitlyTrue = (value: unknown): boolean => ['true', '1'].includes(String(value).trim().toLowerCase());
 
 /** PostgreSQL acepta muchas formas de «verdadero» ('t', 'yes', 'on'...): solo pasa lo que es falso. */
 function isExplicitlyFalse(value: unknown): boolean {
