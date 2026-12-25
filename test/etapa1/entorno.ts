@@ -28,6 +28,13 @@ interface OpcionesLlamada {
   usuario?: number | null;
 }
 
+interface OpcionesEntorno {
+  /** Consulta los permisos sembrados en la base en vez de concederlos todos. */
+  permisosReales?: boolean;
+  /** Se ejecuta sobre la base vacía, antes de migrar: sirve para partir de una versión anterior. */
+  preparar?: (cliente: Client) => Promise<void>;
+}
+
 const RAIZ = path.resolve(__dirname, '../..');
 
 function conexion(database: string) {
@@ -57,20 +64,25 @@ async function administrar(sentencia: string): Promise<void> {
  * ninguna. La sesión se simula (el token es el id de persona) porque aquí se prueba
  * contabilidad, no el inicio de sesión.
  */
-export async function crearEntorno(nombre: string): Promise<Entorno> {
+export async function crearEntorno(nombre: string, opciones: OpcionesEntorno = {}): Promise<Entorno> {
   const base = `cpa_desechable_${nombre}_${process.pid}`;
   assertDisposableDatabase({ ...process.env, PGDATABASE: base });
   await administrar(`DROP DATABASE IF EXISTS ${base} WITH (FORCE)`);
   await administrar(`CREATE DATABASE ${base}`);
   try {
-    return await levantar(base);
+    if (opciones.preparar) {
+      const cliente = new Client({ ...conexion(base), application_name: 'preparar' });
+      await cliente.connect();
+      await opciones.preparar(cliente).finally(() => cliente.end());
+    }
+    return await levantar(base, opciones);
   } catch (error) {
     await administrar(`DROP DATABASE IF EXISTS ${base} WITH (FORCE)`);
     throw error;
   }
 }
 
-async function levantar(base: string): Promise<Entorno> {
+async function levantar(base: string, opcionesEntorno: OpcionesEntorno): Promise<Entorno> {
   Object.assign(process.env, {
     PGDATABASE: base,
     DATABASE_URL: '',
@@ -87,16 +99,18 @@ async function levantar(base: string): Promise<Entorno> {
   const { PermissionService } = await import('../../src/common/services/permission.service');
   const { OpaqueSessionService } = await import('../../src/common/services/opaque-session.service');
 
-  const modulo = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(PermissionService)
-    .useValue({ hasPermission: async () => true })
+  const constructor = Test.createTestingModule({ imports: [AppModule] });
+  if (!opcionesEntorno.permisosReales) {
+    constructor.overrideProvider(PermissionService).useValue({ hasPermission: async () => true });
+  }
+  const modulo = await constructor
     .overrideProvider(OpaqueSessionService)
     .useValue({
       getUserFromSessionToken: async (token: string) => ({
         id_persona: token,
         idPersona: token,
         nombre_usuario: `prueba-${token}`,
-        es_super_usuario: true,
+        es_super_usuario: !opcionesEntorno.permisosReales,
       }),
     })
     .compile();
