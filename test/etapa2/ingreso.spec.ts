@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { createTestApp } from '../support/test-app';
@@ -68,7 +69,10 @@ it('quien recibe acceso entra con la clave temporal, la cambia y recién entonce
   const cambio = await request(app.getHttpServer())
     .post('/api/auth/privateAuth/change-password')
     .set(con(sessionToken))
-    .send({ current_password: alta.body.data.clave_temporal, new_password: 'Una-clave-propia-789' });
+    .send({
+      current_password: alta.body.data.clave_temporal,
+      new_password: `Prueba-${randomBytes(12).toString('base64url')}`,
+    });
   expect(cambio.status).toBeLessThan(300);
   const despues = await menu();
   expect([despues.status, despues.body.data.inicio]).toEqual([200, 'caja']);
