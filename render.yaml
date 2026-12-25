@@ -18,8 +18,6 @@ services:
         sync: false
       - key: REDIS_KEY_PREFIX
         value: cpa:backend
-      - key: SESSION_CACHE_TTL_SECONDS
-        value: "300"
       - key: MIGRATE_ON_START
         value: "true"
       - key: SEED_ON_START

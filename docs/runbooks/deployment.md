@@ -6,6 +6,8 @@
 - The Gitleaks history scan is green after repository-history cleanup.
 - All credentials exposed before hardening have been rotated and verified invalid.
 - Migration 014 has been rehearsed against a recent production-like restore.
+- No account in use still has an initial password (`docs/runbooks/cuentas-y-claves.md`).
+- Proxies forward the real client IP (`docs/runbooks/proxy-e-ip-real.md`).
 - Accounting and security owners have approved the residual-risk register.
 
 ## Deployment sequence

@@ -2,12 +2,11 @@
 
 ## Objetivo
 
-Redis se usa de forma opcional y segura para dos responsabilidades concretas:
+Redis se usa de forma opcional y segura para una responsabilidad concreta:
 
 1. **Rate limit distribuido**: evita que el límite de solicitudes dependa de la memoria de una sola instancia Node.
-2. **Cache corto de sesiones opacas**: reduce lecturas repetitivas a PostgreSQL durante requests autenticados.
 
-La sesión sigue guardándose en PostgreSQL (`seguridad.sesion`). Redis no reemplaza la fuente de verdad.
+La sesión se guarda y se valida siempre en PostgreSQL (`seguridad.sesion`): desactivar a un usuario o cambiar su clave vale en la siguiente petición, sin esperar a que venza una caché.
 
 ## Variables de entorno
 
@@ -15,9 +14,8 @@ La sesión sigue guardándose en PostgreSQL (`seguridad.sesion`). Redis no reemp
 REDIS_URL=redis://usuario:password@host:puerto
 REDIS_KEY_PREFIX=cpa:backend
 REDIS_CONNECT_TIMEOUT_MS=2000
-SESSION_CACHE_TTL_SECONDS=300
 RATE_LIMIT_WINDOW_MS=900000
-RATE_LIMIT_MAX=100
+RATE_LIMIT_MAX=600
 ```
 
 ## Comportamiento sin Redis
@@ -34,8 +32,6 @@ Si `REDIS_URL` está vacío:
 Si `REDIS_URL` está configurado:
 
 - El rate limit usa contadores Redis con TTL.
-- La validación de sesión consulta Redis antes de PostgreSQL.
-- Al cerrar sesión, el cache de esa sesión se elimina.
 - Si Redis falla temporalmente, el backend continúa usando PostgreSQL y fallback en memoria para no tumbar producción.
 
 ## Render
@@ -49,8 +45,6 @@ El archivo `render.yaml` ya declara:
   sync: false
 - key: REDIS_KEY_PREFIX
   value: cpa:backend
-- key: SESSION_CACHE_TTL_SECONDS
-  value: "300"
 ```
 
 ## Validación rápida

@@ -8,11 +8,11 @@ El seed toma las credenciales desde `.env`:
 ```env
 TEST_USER_EMAIL=pablo.admin@cpa.com
 TEST_USER_USERNAME=pablo.admin
-TEST_USER_PASSWORD=PabloAdmin2026!
+TEST_USER_PASSWORD=<tu-clave>
 # También acepta los alias del prompt:
 Email=pablo.admin@cpa.com
 Usuario=pablo.admin
-Password=PabloAdmin2026!
+Password=<tu-clave>
 ```
 Login:
 ```http
@@ -21,7 +21,7 @@ Content-Type: application/json
 
 {
   "email": "pablo.admin@cpa.com",
-  "password": "PabloAdmin2026!"
+  "password": "<tu-clave>"
 }
 ```
 Usa `data.sessionToken` en el header:

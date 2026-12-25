@@ -166,7 +166,7 @@
       },
       "persona_usuario": {
         "nombre_usuario": "pablo.admin",
-        "password_plain_temporal_para_seed": "PabloAdmin2026!",
+        "password_plain_temporal_para_seed": "<tu-clave>",
         "contrasena_hash_recomendada": "GENERAR_EN_POSTGRES_CON_crypt(password, gen_salt('bf', 12))",
         "tipo_usuario": "SUPER_ADMIN",
         "es_super_usuario": true,
@@ -196,7 +196,7 @@
       },
       "persona_usuario": {
         "nombre_usuario": "maria.contador",
-        "password_plain_temporal_para_seed": "MariaContador2026!",
+        "password_plain_temporal_para_seed": "<tu-clave>",
         "contrasena_hash_recomendada": "GENERAR_EN_POSTGRES_CON_crypt(password, gen_salt('bf', 12))",
         "tipo_usuario": "CONTADOR",
         "es_super_usuario": false,
