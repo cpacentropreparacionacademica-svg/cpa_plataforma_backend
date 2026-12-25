@@ -79,7 +79,7 @@ describe('Qué se guarda', () => {
     }
   });
 
-  it('nadie se hace pasar por otro al crear', async () => {
+  it('nadie se hace pasar por otro al crear ni al editar', async () => {
     const cuerpo = { codigo: unico('F'), nombre: 'Falsa', id_usuario_creador: direccion, fecha_registro: '2001-01-01' };
     const fila = await e.ok('post', 'infraestructura/sucursal', cuerpo, { usuario: admin });
     expect(Number(fila.id_usuario_creador)).toBe(admin);
@@ -87,6 +87,9 @@ describe('Qué se guarda', () => {
     const escuela = { nombre: unico('Colegio'), categoria: 'privada', id_usuario: direccion };
     const unidad = await e.ok('post', 'personas/unidad-educativa', escuela, { usuario: admin });
     expect(Number(unidad.id_usuario)).toBe(admin);
+    const ruta = `personas/unidad-educativa/${unidad.id_unidad_educativa}`;
+    const editada = await e.ok('patch', ruta, { nombre: unico('Colegio'), id_usuario: direccion }, { usuario: admin });
+    expect(Number(editada.id_usuario)).toBe(admin);
   });
 
   it('el SQL directo queda anotado como tal', async () => {
