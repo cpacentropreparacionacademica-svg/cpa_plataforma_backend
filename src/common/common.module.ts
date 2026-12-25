@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IdempotenciaService } from './idempotencia/idempotencia.service';
 import { RequestContextMiddleware } from './middleware/request-context.middleware';
 import { CrudRepository } from './repositories/crud.repository';
 import { PasswordHasherService } from './security/password-hasher.service';
@@ -10,6 +11,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
 @Module({
   providers: [
     CrudRepository,
+    IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
     OpaqueSessionService,
@@ -19,6 +21,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
   ],
   exports: [
     CrudRepository,
+    IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
     OpaqueSessionService,
