@@ -19,7 +19,9 @@ export function assertZipExpandsWithin(buffer: Buffer, maximumBytes: number): vo
   const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   if (end < 0 || end + 22 > buffer.length || buffer.readUInt32LE(end) !== END_OF_DIRECTORY) throw invalid;
 
-  const entries = buffer.readUInt16LE(end + 10);
+  // El archivo repite estos datos en dos sitios; se usan los mismos que usa el lector de
+  // planillas, porque si difieren se mediría algo distinto de lo que se va a abrir.
+  const entries = buffer.readUInt16LE(end + 8);
   let position = buffer.readUInt32LE(end + 16);
   let remaining = maximumBytes;
   if (entries > MAX_ENTRIES) throw invalid;
@@ -30,7 +32,7 @@ export function assertZipExpandsWithin(buffer: Buffer, maximumBytes: number): vo
     const local = buffer.readUInt32LE(position + 42);
     if (local + 30 > buffer.length || buffer.readUInt32LE(local) !== LOCAL_ENTRY) throw invalid;
     const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-    const deflated = buffer.readUInt16LE(position + 10) === DEFLATE;
+    const deflated = buffer.readUInt16LE(local + 8) === DEFLATE;
 
     remaining -= deflated ? inflatedSize(buffer.subarray(start), remaining, invalid) : compressedSize;
     if (remaining < 0) throw tooLarge();
