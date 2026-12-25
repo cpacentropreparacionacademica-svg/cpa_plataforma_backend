@@ -47,7 +47,7 @@ Estas columnas salen directamente del formulario físico de la foto.
 | Tutor | `nombre_tutor` | string | Recomendado | Texto visible aunque no exista ID. |
 | Tutor ID | `id_tutor` | number | No | Si existe, permite vincular a `persona.persona_tutor`. |
 | Aula / Espacio | `id_aula` | number | No | Requerido para crear `clase_por_hora`. |
-| Motivo clase | `motivo_clase` | string | Recomendado | Motivo o descripción breve de la clase. |
+| Motivo clase | `motivo_clase` | string | Sí, si se crea la clase | Uno de los ocho de `GET /api/catalogos/opciones`. |
 | Materia / Producto | `materia` | string | Recomendado | Texto libre visible del parte. |
 | Producto educativo | `id_producto_educativo` | number | No | Si existe, vincula con producto educativo. |
 | Materia tree | `id_materia_tree` | number | No | Requerido para crear `clase_por_hora`. |
@@ -105,7 +105,7 @@ POST /api/contabilidad/venta-clase/registrar-batch
       "materia": "Física",
       "tema": "Cinemática",
       "subtema": "MRUV",
-      "motivo_clase": "Repaso para examen",
+      "motivo_clase": "Examen",
       "qr": 80,
       "situacion_base": "CLASE_PASADA"
     }

@@ -1,7 +1,7 @@
-import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Body, Controller, Post } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { Request } from 'express';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { Idempotente, SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { VentaProductoService } from './venta-producto.service';
 import { VentaProductoBody } from './venta-producto.types';
 
@@ -17,7 +17,7 @@ export class VentaProductoController {
 
   @Post('registrar')
   @RequirePermission('CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR')
-  registrar(@Body() body: VentaProductoBody, @Req() request: Request) {
-    return this.ventaProducto.registrar(body, request.user?.idPersona);
+  registrar(@Body() body: VentaProductoBody, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.ventaProducto.registrar(body, solicitud);
   }
 }

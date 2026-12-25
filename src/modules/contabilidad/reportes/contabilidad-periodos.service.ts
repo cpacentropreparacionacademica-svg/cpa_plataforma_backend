@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { parseEnteroPositivoOpcional, toImporte } from './reportes-query.util';
 
@@ -41,8 +41,8 @@ export class ContabilidadPeriodosService {
     const anio = parseEnteroPositivoOpcional(body.anio, 'anio');
     const mes = parseEnteroPositivoOpcional(body.mes, 'mes');
 
-    if (!anio || !mes || mes > 12) {
-      throw new BadRequestException('anio y mes (1-12) son obligatorios para crear un periodo contable.');
+    if (!anio || !mes || mes > 12 || anio < 2000 || anio > 2200) {
+      throw new BadRequestException('anio (2000-2200) y mes (1-12) son obligatorios para crear un periodo contable.');
     }
 
     const codigo = `${anio}-${String(mes).padStart(2, '0')}`;
@@ -51,9 +51,9 @@ export class ContabilidadPeriodosService {
       const [periodo] = (await this.dataSource.query(
         `INSERT INTO contabilidad.periodo_contable
            (codigo, anio, mes, fecha_inicio, fecha_fin, estado, id_usuario_creador)
-         VALUES ($1, $2, $3,
-                 make_date($2, $3, 1),
-                 (make_date($2, $3, 1) + INTERVAL '1 month' - INTERVAL '1 day')::date,
+         VALUES ($1, $2::smallint, $3::smallint,
+                 make_date($2::int, $3::int, 1),
+                 (make_date($2::int, $3::int, 1) + INTERVAL '1 month' - INTERVAL '1 day')::date,
                  'ABIERTO', $4)
          RETURNING id_periodo, codigo, fecha_inicio, fecha_fin, estado`,
         [codigo, anio, mes, authUserId || null],
@@ -71,27 +71,102 @@ export class ContabilidadPeriodosService {
     }
   }
 
-  /** Cierra un periodo tras verificar que su contenido contable es consistente. */
-  async cerrar(idPeriodo: string, body: Record<string, unknown>, authUserId?: string) {
-    const periodo = await this.buscarPeriodo(idPeriodo);
+  /**
+   * Cierra un periodo tras verificar que su contenido contable es consistente.
+   *
+   * Todo ocurre en una transacción. El paso a EN_CIERRE toma el bloqueo exclusivo del mes
+   * (trigger de la migración 037): espera a los asientos en curso y detiene a los nuevos.
+   * Solo entonces se verifica, sobre datos que ya no pueden cambiar.
+   */
+  async cerrar(idPeriodo: string, _body: Record<string, unknown>, authUserId?: string) {
+    return this.enTransaccion(async (manager) => {
+      const periodo = await this.bloquearPeriodo(manager, idPeriodo);
+      if (periodo.estado === 'CERRADO') {
+        throw new ConflictException(`El periodo ${periodo.codigo} ya está cerrado.`);
+      }
+      if (periodo.estado !== 'EN_CIERRE') {
+        await manager.query(`UPDATE contabilidad.periodo_contable SET estado = 'EN_CIERRE' WHERE id_periodo = $1`, [
+          periodo.id_periodo,
+        ]);
+      }
 
-    if (periodo.estado === 'CERRADO') {
-      throw new ConflictException(`El periodo ${periodo.codigo} ya está cerrado.`);
+      const verificacion = await this.verificar(manager, periodo);
+      const cerrado = primeraFila(
+        await manager.query(
+          `UPDATE contabilidad.periodo_contable
+              SET estado = 'CERRADO',
+                  fecha_cierre = now(),
+                  id_usuario_cierre = $2,
+                  fecha_modificacion = now(),
+                  id_usuario_modificacion = $2,
+                  version_registro = COALESCE(version_registro, 1) + 1
+            WHERE id_periodo = $1
+            RETURNING id_periodo, codigo, estado, fecha_cierre`,
+          [periodo.id_periodo, authUserId || null],
+        ),
+      );
+
+      return {
+        success: true,
+        message: `Periodo ${periodo.codigo} cerrado correctamente.`,
+        data: { periodo: cerrado, verificacion },
+      };
+    });
+  }
+
+  /** La reapertura exige motivo y queda auditada; es la operación más restringida. */
+  async reabrir(idPeriodo: string, body: Record<string, unknown>, authUserId?: string) {
+    const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : '';
+    if (!motivo) {
+      throw new BadRequestException('motivo es obligatorio para reabrir un periodo contable.');
     }
 
-    const [pendientes] = (await this.dataSource.query(
+    return this.enTransaccion(async (manager) => {
+      const periodo = await this.bloquearPeriodo(manager, idPeriodo);
+      if (periodo.estado !== 'CERRADO') {
+        throw new ConflictException(
+          `Solo se reabren periodos cerrados. El periodo ${periodo.codigo} está ${periodo.estado}.`,
+        );
+      }
+
+      const reabierto = primeraFila(
+        await manager.query(
+          `UPDATE contabilidad.periodo_contable
+              SET estado = 'REABIERTO',
+                  motivo_reapertura = $2,
+                  fecha_reapertura = now(),
+                  id_usuario_reapertura = $3,
+                  fecha_modificacion = now(),
+                  id_usuario_modificacion = $3,
+                  version_registro = COALESCE(version_registro, 1) + 1
+            WHERE id_periodo = $1
+            RETURNING id_periodo, codigo, estado, motivo_reapertura, fecha_reapertura`,
+          [periodo.id_periodo, motivo, authUserId || null],
+        ),
+      );
+
+      return { success: true, message: `Periodo ${periodo.codigo} reabierto.`, data: reabierto };
+    });
+  }
+
+  /** Cada asiento cuadra, y el libro que se imprime suma lo mismo que los asientos. */
+  private async verificar(manager: EntityManager, periodo: Record<string, unknown>) {
+    const [fila] = (await manager.query(
       `SELECT COUNT(*) FILTER (WHERE NOT balanceado)::int AS descuadrados,
               COUNT(*) FILTER (WHERE lineas = 0)::int     AS sin_movimientos,
               COALESCE(SUM(total_debe), 0)  AS total_debe,
-              COALESCE(SUM(total_haber), 0) AS total_haber
+              COALESCE(SUM(total_haber), 0) AS total_haber,
+              (SELECT COALESCE(SUM(debe), 0) FROM contabilidad.v_movimiento_contable
+                WHERE fecha_transaccion BETWEEN $1::date AND $2::date) AS libro_debe,
+              (SELECT COALESCE(SUM(haber), 0) FROM contabilidad.v_movimiento_contable
+                WHERE fecha_transaccion BETWEEN $1::date AND $2::date) AS libro_haber
          FROM contabilidad.v_asiento_integridad
         WHERE fecha_transaccion BETWEEN $1::date AND $2::date`,
       [periodo.fecha_inicio, periodo.fecha_fin],
     )) as Array<Record<string, unknown>>;
 
-    const descuadrados = Number(pendientes?.descuadrados ?? 0);
-    const sinMovimientos = Number(pendientes?.sin_movimientos ?? 0);
-
+    const descuadrados = Number(fila.descuadrados);
+    const sinMovimientos = Number(fila.sin_movimientos);
     if (descuadrados > 0 || sinMovimientos > 0) {
       throw new ConflictException(
         `No se puede cerrar el periodo ${periodo.codigo}: hay ${descuadrados} asiento(s) descuadrado(s) ` +
@@ -99,85 +174,50 @@ export class ContabilidadPeriodosService {
       );
     }
 
-    const [cerrado] = (await this.dataSource.query(
-      `UPDATE contabilidad.periodo_contable
-          SET estado = 'CERRADO',
-              fecha_cierre = now(),
-              id_usuario_cierre = $2,
-              fecha_modificacion = now(),
-              id_usuario_modificacion = $2,
-              version_registro = COALESCE(version_registro, 1) + 1
-        WHERE id_periodo = $1
-        RETURNING id_periodo, codigo, estado, fecha_cierre`,
-      [periodo.id_periodo, authUserId || null],
-    )) as Array<Record<string, unknown>>;
-
-    return {
-      success: true,
-      message: `Periodo ${periodo.codigo} cerrado correctamente.`,
-      data: {
-        periodo: cerrado,
-        verificacion: {
-          totalDebe: toImporte(pendientes?.total_debe),
-          totalHaber: toImporte(pendientes?.total_haber),
-          cuadrado: toImporte(pendientes?.total_debe) === toImporte(pendientes?.total_haber),
-        },
-      },
-    };
-  }
-
-  /** La reapertura exige motivo y queda auditada; es la operación más restringida. */
-  async reabrir(idPeriodo: string, body: Record<string, unknown>, authUserId?: string) {
-    const periodo = await this.buscarPeriodo(idPeriodo);
-    const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : '';
-
-    if (!motivo) {
-      throw new BadRequestException('motivo es obligatorio para reabrir un periodo contable.');
-    }
-
-    if (periodo.estado !== 'CERRADO') {
+    const [debe, haber] = [toImporte(fila.total_debe), toImporte(fila.total_haber)];
+    const [libroDebe, libroHaber] = [toImporte(fila.libro_debe), toImporte(fila.libro_haber)];
+    if (debe !== haber || libroDebe !== debe || libroHaber !== haber) {
       throw new ConflictException(
-        `Solo se reabren periodos cerrados. El periodo ${periodo.codigo} está ${periodo.estado}.`,
+        `No se puede cerrar el periodo ${periodo.codigo}: el libro diario (debe ${libroDebe}, haber ${libroHaber}) ` +
+          `no coincide con los asientos (debe ${debe}, haber ${haber}).`,
       );
     }
-
-    const [reabierto] = (await this.dataSource.query(
-      `UPDATE contabilidad.periodo_contable
-          SET estado = 'REABIERTO',
-              motivo_reapertura = $2,
-              fecha_reapertura = now(),
-              id_usuario_reapertura = $3,
-              fecha_modificacion = now(),
-              id_usuario_modificacion = $3,
-              version_registro = COALESCE(version_registro, 1) + 1
-        WHERE id_periodo = $1
-        RETURNING id_periodo, codigo, estado, motivo_reapertura, fecha_reapertura`,
-      [periodo.id_periodo, motivo, authUserId || null],
-    )) as Array<Record<string, unknown>>;
-
-    return {
-      success: true,
-      message: `Periodo ${periodo.codigo} reabierto.`,
-      data: reabierto,
-    };
+    return { totalDebe: debe, totalHaber: haber, cuadrado: true };
   }
 
-  private async buscarPeriodo(idPeriodo: string): Promise<Record<string, any>> {
+  private async enTransaccion<T>(trabajo: (manager: EntityManager) => Promise<T>): Promise<T> {
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        // Si alguien deja un asiento a medias, el cierre avisa en vez de quedarse esperando.
+        await manager.query(`SET LOCAL lock_timeout = '10s'`);
+        return trabajo(manager);
+      });
+    } catch (error) {
+      throw toHttpDatabaseException(error) ?? error;
+    }
+  }
+
+  private async bloquearPeriodo(manager: EntityManager, idPeriodo: string): Promise<Record<string, unknown>> {
     const id = Number(idPeriodo);
-    if (!Number.isInteger(id) || id <= 0) {
+    if (!Number.isSafeInteger(id) || id <= 0) {
       throw new BadRequestException('id_periodo debe ser un entero positivo.');
     }
-
-    const [periodo] = (await this.dataSource.query(
+    const [periodo] = (await manager.query(
       `SELECT id_periodo, codigo, estado, fecha_inicio, fecha_fin
          FROM contabilidad.periodo_contable
         WHERE id_periodo = $1
           AND LOWER(COALESCE(estado_registro, 'Activo')) = 'activo'
-        LIMIT 1`,
+          FOR UPDATE`,
       [id],
     )) as Array<Record<string, unknown>>;
 
     if (!periodo) throw new NotFoundException(`No existe el periodo contable ${id}.`);
     return periodo;
   }
+}
+
+/** TypeORM devuelve `[filas, cantidad]` en un UPDATE … RETURNING, no las filas. */
+function primeraFila(resultado: unknown): Record<string, unknown> {
+  const lista = resultado as unknown[];
+  return (Array.isArray(lista[0]) ? lista[0][0] : lista[0]) as Record<string, unknown>;
 }

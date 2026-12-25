@@ -74,7 +74,7 @@ Permiso: `CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR`.
 
 | Campo | Obligatorio | Comentario |
 |---|---|---|
-| `fecha` | No | `YYYY-MM-DD`. Por defecto, hoy. |
+| `fecha` | No | `YYYY-MM-DD`. Por defecto, hoy en La Paz. |
 | `monto_efectivo` / `monto_qr` | Al menos uno > 0 | Alias aceptados: `efectivo`, `qr`. |
 | `items[].id_bien` | Sí | Alias: `id_producto_tienda`, `id_producto`. |
 | `items[].cantidad` | Sí | Mayor a cero. |
@@ -139,7 +139,16 @@ cuentas ganan sobre la configuración global.
 | Pago incompleto | `El pago no cubre la venta: recibido=30, total=40. Faltan 10.` |
 | QR de más | `El cobro por QR (50) supera el total de la venta (40).` |
 | Producto ajeno a tienda | `... no está marcado como producto de tienda y no puede venderse en caja.` |
-| Periodo cerrado | Lo bloquea el trigger `trg_transaccion_periodo_cerrado`. |
+| Periodo cerrado | 409 `PERIODO_CERRADO`. |
+
+Las líneas repetidas del mismo producto se suman antes de comprobar existencias. Las
+cuentas contables que envíe el cliente se ignoran. Para no registrar dos veces un doble
+envío, manda la cabecera `Idempotency-Key`.
+
+### Anular
+
+`POST /api/contabilidad/venta/:id_transaccion/anular` con `{ "motivo": "..." }` revierte el
+asiento, devuelve el inventario al mismo costo y deja la venta como `ANULADO`.
 
 ## Valuación del costo
 

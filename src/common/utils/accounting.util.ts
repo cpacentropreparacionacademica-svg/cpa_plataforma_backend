@@ -9,13 +9,26 @@ export interface AsientoMovimiento {
 
 const ESTADOS_ACTIVOS = "('Activo', 'ACTIVO', 'activo')";
 
+/**
+ * Redondeo decimal «mitad hacia arriba». `Math.round(1.005 * 100) / 100` da 1 porque
+ * 1.005 no es exacto en binario; desplazar el exponente sobre el texto lo evita.
+ */
+export function redondear(valor: number, decimales = 2): number {
+  const absoluto = Math.abs(valor);
+  const desplazado = Number(`${absoluto}e${decimales}`);
+  if (!Number.isFinite(desplazado)) return Number(valor.toFixed(decimales));
+  return Math.sign(valor) * Number(`${Math.round(desplazado)}e-${decimales}`) || 0;
+}
+
 /** Redondea a dos decimales y rechaza importes no numéricos. */
 export function toMoneyNumber(value: unknown): number {
   const numberValue = Number(value ?? 0);
-  if (!Number.isFinite(numberValue)) {
+  // `Number(true)` es 1 y `Number([10])` es 10: un importe solo puede ser número o texto.
+  const esImporte = value === undefined || value === null || ['number', 'string'].includes(typeof value);
+  if (!esImporte || !Number.isFinite(numberValue)) {
     throw new BadRequestException('Los importes deben ser numéricos.');
   }
-  return Math.round(numberValue * 100) / 100;
+  return redondear(numberValue);
 }
 
 export function sumMovimientos(
@@ -23,7 +36,7 @@ export function sumMovimientos(
 ): { debe: number; haber: number } {
   const debe = movimientos.reduce((total, movement) => total + toMoneyNumber(movement.debe), 0);
   const haber = movimientos.reduce((total, movement) => total + toMoneyNumber(movement.haber), 0);
-  return { debe: Math.round(debe * 100) / 100, haber: Math.round(haber * 100) / 100 };
+  return { debe: redondear(debe), haber: redondear(haber) };
 }
 
 /**
@@ -66,26 +79,9 @@ export async function insertMovimiento(
   return rows[0];
 }
 
-/**
- * Resuelve una cuenta operativa configurable. La prioridad es: id explícito del
- * payload, código explícito, configuración activa y, como último recurso, el
- * código por defecto del plan de cuentas.
- */
-export async function resolveCuentaOperativaId(
-  manager: EntityManager,
-  codigoConfiguracion: string,
-  defaultCode: string,
-  label: string,
-  explicitId?: unknown,
-  explicitCode?: unknown,
-): Promise<number> {
-  const id = toOptionalPositiveInt(explicitId);
-  if (id) return id;
-
-  const code = toOptionalString(explicitCode);
-  if (code) return resolveCuentaIdByCode(manager, code, label);
-
-  const configRows = (await manager.query(
+/** Cuenta activa asignada a una configuración operativa, si existe. */
+export async function buscarCuentaOperativa(manager: EntityManager, configuracion: string): Promise<number | undefined> {
+  const rows = (await manager.query(
     `SELECT cco.id_cuenta
        FROM contabilidad.configuracion_cuenta_operativa cco
        JOIN contabilidad.cuenta c ON c.id_cuenta = cco.id_cuenta
@@ -93,13 +89,25 @@ export async function resolveCuentaOperativaId(
         AND COALESCE(cco.estado_registro, 'Activo') IN ${ESTADOS_ACTIVOS}
         AND COALESCE(c.estado_registro, 'Activo') IN ${ESTADOS_ACTIVOS}
       LIMIT 1`,
-    [codigoConfiguracion],
+    [configuracion],
   )) as Array<{ id_cuenta: unknown }>;
+  return toOptionalPositiveInt(rows[0]?.id_cuenta);
+}
 
-  const configuredId = toOptionalPositiveInt(configRows[0]?.id_cuenta);
-  if (configuredId) return configuredId;
-
-  return resolveCuentaIdByCode(manager, defaultCode, `${label} (configuración ${codigoConfiguracion} ausente)`);
+/**
+ * Resuelve una cuenta operativa: primero la configurada por el contador y, si falta, el
+ * código por defecto del plan de cuentas. El cliente HTTP no puede elegirla.
+ */
+export async function resolveCuentaOperativaId(
+  manager: EntityManager,
+  codigoConfiguracion: string,
+  defaultCode: string,
+  label: string,
+): Promise<number> {
+  return (
+    (await buscarCuentaOperativa(manager, codigoConfiguracion)) ??
+    resolveCuentaIdByCode(manager, defaultCode, `${label} (configuración ${codigoConfiguracion} ausente)`)
+  );
 }
 
 export async function resolveCuentaIdByCode(
@@ -117,7 +125,7 @@ export async function resolveCuentaIdByCode(
   const id = toOptionalPositiveInt(rows[0]?.id_cuenta);
   if (!id) {
     throw new BadRequestException(
-      `No se encontró ${label}. Código buscado: ${codigo}. Configúralo en cuentas operativas o envía id_cuenta explícito.`,
+      `No se encontró ${label}. Código buscado: ${codigo}. El contador debe configurarla en Cuentas operativas.`,
     );
   }
   return id;

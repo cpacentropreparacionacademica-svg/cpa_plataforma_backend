@@ -1,8 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { toMoneyNumber, toOptionalPositiveInt, toOptionalString } from '../../../common/utils/accounting.util';
+import {
+  redondear,
+  toMoneyNumber,
+  toOptionalPositiveInt,
+  toOptionalString,
+} from '../../../common/utils/accounting.util';
+import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { VentaProductoBody, VentaProductoItem, VentaProductoNormalized } from './venta-producto.types';
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Traduce el payload del frontend al modelo interno de la venta.
@@ -41,7 +45,6 @@ export class VentaProductoNormalizer {
       montoEfectivo,
       montoQr,
       items,
-      source: source as Record<string, unknown>,
     };
   }
 
@@ -56,8 +59,9 @@ export class VentaProductoNormalizer {
       throw new BadRequestException(`La línea ${numeroLinea} debe indicar id_bien del producto vendido.`);
     }
 
-    const cantidad = toMoneyNumber(item.cantidad ?? 1);
-    if (cantidad <= 0) {
+    const recibida = item.cantidad ?? 1;
+    const cantidad = ['number', 'string'].includes(typeof recibida) ? redondear(Number(recibida), 6) : 0;
+    if (!(cantidad > 0)) {
       throw new BadRequestException(`La línea ${numeroLinea} debe tener cantidad mayor a cero.`);
     }
 
@@ -100,10 +104,6 @@ export class VentaProductoNormalizer {
 
   private readDate(source: Record<string, unknown>): string {
     const value = toOptionalString(source.fecha ?? source.fecha_transaccion ?? source.fecha_venta);
-    if (!value) return new Date().toISOString().slice(0, 10);
-    if (!DATE_PATTERN.test(value)) {
-      throw new BadRequestException(`La fecha '${value}' debe tener formato YYYY-MM-DD.`);
-    }
-    return value;
+    return value ? exigirFechaContable(value, 'fecha') : hoyLaPaz();
   }
 }

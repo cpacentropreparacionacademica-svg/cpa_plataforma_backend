@@ -95,8 +95,8 @@ describe('VentaProductoValuacionService', () => {
     const consumos = await valuacion.resolverConsumos(managerConLotes(lotes), crearBien(), 4);
 
     expect(consumos).toEqual([
-      { idLote: 1, cantidad: 3, costoUnitario: 4 },
-      { idLote: 2, cantidad: 1, costoUnitario: 6 },
+      { idLote: 1, cantidad: 3, costoUnitario: 4, costoTotal: 12 },
+      { idLote: 2, cantidad: 1, costoUnitario: 6, costoTotal: 6 },
     ]);
   });
 
@@ -108,7 +108,7 @@ describe('VentaProductoValuacionService', () => {
       2,
     );
 
-    expect(consumos).toEqual([{ idLote: 2, cantidad: 2, costoUnitario: 6 }]);
+    expect(consumos).toEqual([{ idLote: 2, cantidad: 2, costoUnitario: 6, costoTotal: 12 }]);
   });
 
   it('PROM aplica el mismo costo promedio ponderado a todos los lotes consumidos', async () => {
@@ -129,14 +129,14 @@ describe('VentaProductoValuacionService', () => {
     ).rejects.toThrow(/Stock insuficiente/);
   });
 
-  it('valúa al costo de referencia los bienes que no controlan inventario', async () => {
+  it('un bien sin control de inventario no descarga existencias ni costo', async () => {
     const consumos = await valuacion.resolverConsumos(
       managerConLotes([]),
       crearBien({ controlaInventario: false, costoReferencia: 7 }),
       3,
     );
 
-    expect(consumos).toEqual([{ cantidad: 3, costoUnitario: 7 }]);
+    expect(consumos).toEqual([]);
   });
 
   it('usa el costo promedio del bien cuando la mercadería no es loteable', async () => {
@@ -146,7 +146,7 @@ describe('VentaProductoValuacionService', () => {
       2,
     );
 
-    expect(consumos).toEqual([{ cantidad: 2, costoUnitario: 9 }]);
+    expect(consumos).toEqual([{ cantidad: 2, costoUnitario: 9, costoTotal: 18 }]);
   });
 });
 

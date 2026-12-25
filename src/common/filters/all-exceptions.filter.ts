@@ -1,14 +1,16 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { TooManyAttemptsException } from '../security/attempt-limiter.service';
+import { detalleDeError } from '../errors/error-negocio';
 import { toHttpDatabaseException } from '../utils/database-error.util';
+import { TooManyAttemptsException } from '../security/attempt-limiter.service';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  catch(thrown: unknown, host: ArgumentsHost): void {
-    const exception = isInvalidInput(thrown) ? (toHttpDatabaseException(thrown) ?? thrown) : thrown;
+  catch(original: unknown, host: ArgumentsHost): void {
+    // Un error de base que nadie tradujo no debe llegar como «Error interno».
+    const exception = toHttpDatabaseException(original) ?? original;
     const context = host.switchToHttp();
     const request = context.getRequest<Request>();
     const response = context.getResponse<Response>();
@@ -34,6 +36,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       ...(code ? { code } : {}),
       requestId: request.requestId,
       timestamp: new Date().toISOString(),
+      error: detalleDeError(exception instanceof HttpException ? exception : null, status),
     });
   }
 
@@ -66,12 +69,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const message = (payload as { message?: string | string[] }).message;
     return Array.isArray(message) ? message.join(', ') : message || 'La solicitud no pudo ser procesada.';
   }
-}
-
-/** Un identificador o filtro con formato imposible (`/usuario/abc`) es un 400, no una falla del servidor. */
-function isInvalidInput(exception: unknown): boolean {
-  const code = (exception as { driverError?: { code?: string } } | null)?.driverError?.code;
-  return ['22P02', '22003', '22007', '22008'].includes(code ?? '');
 }
 
 function isExposedClientError(exception: unknown): exception is Error & { status: number } {

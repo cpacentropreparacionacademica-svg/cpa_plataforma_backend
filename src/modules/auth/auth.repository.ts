@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
+import { ROLES_DIRECCION, SOLO_DIRECCION } from '../../common/services/permission.service';
 import { generateNumericToken, sha256 } from '../../common/utils/crypto.util';
 
 export interface DbUser {
@@ -104,6 +105,7 @@ export class AuthRepository {
           FROM seguridad.usuario_permiso up
           INNER JOIN seguridad.permiso p ON p.id_permiso = up.id_permiso
           WHERE up.id_persona = $1 AND up.permitido = true
+            AND p.codigo::text <> ALL($2::text[])
             AND LOWER(COALESCE(p.estado_registro, 'activo')) = 'activo'
         ), role_allowed AS (
           SELECT p.id_permiso, p.codigo, p.descripcion, p.modulo, 'ROL'::text AS fuente
@@ -112,6 +114,7 @@ export class AuthRepository {
           INNER JOIN seguridad.rol_permiso rp ON rp.id_rol = r.id_rol
           INNER JOIN seguridad.permiso p ON p.id_permiso = rp.id_permiso
           WHERE ur.id_persona = $1
+            AND (p.codigo::text <> ALL($2::text[]) OR r.codigo::text = ANY($3::text[]))
             AND LOWER(COALESCE(ur.estado_registro, 'activo')) = 'activo'
             AND LOWER(COALESCE(r.estado_registro, 'activo')) = 'activo'
             AND LOWER(COALESCE(p.estado_registro, 'activo')) = 'activo'
@@ -125,7 +128,7 @@ export class AuthRepository {
         )
         SELECT id_permiso, codigo, descripcion, modulo, fuente
         FROM ranked ORDER BY COALESCE(modulo, ''), codigo ASC`,
-      [personId],
+      [personId, SOLO_DIRECCION, ROLES_DIRECCION],
     ) as Promise<DbPermission[]>;
   }
 

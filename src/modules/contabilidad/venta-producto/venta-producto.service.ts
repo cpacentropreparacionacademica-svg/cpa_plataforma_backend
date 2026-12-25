@@ -1,12 +1,20 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
-import { insertMovimiento, toMoneyNumber } from '../../../common/utils/accounting.util';
-import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
+import { EntityManager } from 'typeorm';
+import { ErrorNegocio } from '../../../common/errors/error-negocio';
+import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
+import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
+import { insertMovimiento, redondear, toMoneyNumber } from '../../../common/utils/accounting.util';
 import { VentaProductoAsientoService } from './venta-producto-asiento.service';
 import { VentaProductoNormalizer } from './venta-producto.normalizer';
 import { VentaProductoRepository } from './venta-producto.repository';
 import { VentaProductoValuacionService } from './venta-producto-valuacion.service';
-import { BienVendible, LineaValuada, VentaProductoBody, VentaProductoNormalized } from './venta-producto.types';
+import {
+  BienVendible,
+  Existencias,
+  LineaValuada,
+  VentaProductoBody,
+  VentaProductoNormalized,
+} from './venta-producto.types';
 
 const TOLERANCIA_PAGO = 0.009;
 
@@ -26,28 +34,23 @@ const TOLERANCIA_PAGO = 0.009;
 @Injectable()
 export class VentaProductoService {
   constructor(
-    private readonly dataSource: DataSource,
+    private readonly idempotencia: IdempotenciaService,
     private readonly normalizer: VentaProductoNormalizer,
     private readonly repository: VentaProductoRepository,
     private readonly valuacion: VentaProductoValuacionService,
     private readonly asiento: VentaProductoAsientoService,
   ) {}
 
-  async registrar(payload: VentaProductoBody, authUserId?: string) {
-    try {
-      const venta = this.normalizer.normalize(payload);
-      const data = await this.dataSource.transaction((manager) => this.procesar(manager, venta, authUserId));
-
-      return {
-        success: true,
-        message: `Venta registrada correctamente por ${data.monto_total} ${venta.moneda}.`,
-        data,
-      };
-    } catch (error) {
-      const httpException = toHttpDatabaseException(error);
-      if (httpException) throw httpException;
-      throw error;
-    }
+  async registrar(payload: VentaProductoBody, solicitud?: SolicitudIdempotente) {
+    const venta = this.normalizer.normalize(payload);
+    const data = await this.idempotencia.ejecutar('venta-producto.registrar', solicitud, payload, (manager) =>
+      this.procesar(manager, venta, solicitud?.idUsuario),
+    );
+    return {
+      success: true,
+      message: `Venta registrada correctamente por ${data.monto_total} ${venta.moneda}.`,
+      data,
+    };
   }
 
   private async procesar(manager: EntityManager, venta: VentaProductoNormalized, authUserId?: string) {
@@ -56,6 +59,13 @@ export class VentaProductoService {
     const lineas = await this.valuarLineas(manager, venta, bienes);
 
     const totales = this.calcularTotales(lineas);
+    if (totales.total <= 0) {
+      throw new ErrorNegocio(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'El total de la venta es 0: no hay nada que cobrar ni que contabilizar. Revisa cantidades, precios y descuentos.',
+        { code: 'REGLA_NO_CUMPLIDA', field: 'items' },
+      );
+    }
     this.assertPagoCuadra(venta, totales.total);
     const cobro = this.repartirCobro(venta, totales.total);
     venta.idTienda = await this.repository.resolveTiendaId(manager, venta.idTienda);
@@ -99,7 +109,7 @@ export class VentaProductoService {
       authUserId,
     );
 
-    const asiento = await this.asiento.construir(manager, venta, lineas, cobro);
+    const asiento = await this.asiento.construir(manager, lineas, cobro);
     const movimientosContables: Record<string, unknown>[] = [];
     for (const movimiento of asiento) {
       movimientosContables.push(await insertMovimiento(manager, idTransaccion, movimiento, authUserId));
@@ -138,6 +148,7 @@ export class VentaProductoService {
     bienes: Map<number, BienVendible>,
   ): Promise<LineaValuada[]> {
     const lineas: LineaValuada[] = [];
+    const existencias = new Map<number, Existencias>();
 
     for (let index = 0; index < venta.items.length; index += 1) {
       const item = venta.items[index];
@@ -159,16 +170,24 @@ export class VentaProductoService {
       }
 
       const montoTotal = toMoneyNumber(bruto - descuento);
-      const consumos = await this.valuacion.resolverConsumos(manager, bien, item.cantidad);
-      const costoTotal = toMoneyNumber(
-        consumos.reduce((total, consumo) => total + consumo.cantidad * consumo.costoUnitario, 0),
+      // El mismo producto en dos líneas consume de las mismas existencias.
+      if (bien.controlaInventario && !existencias.has(item.idBien)) {
+        existencias.set(item.idBien, await this.valuacion.cargarExistencias(manager, bien));
+      }
+      const consumos = await this.valuacion.resolverConsumos(
+        manager,
+        bien,
+        item.cantidad,
+        existencias.get(item.idBien),
       );
+      const costoTotal = toMoneyNumber(consumos.reduce((total, consumo) => total + consumo.costoTotal, 0));
 
       lineas.push({
         item: { ...item, precioUnitario },
         bien,
         numeroLinea: index + 1,
         montoSubtotal: bruto,
+        montoDescuento: descuento,
         montoTotal,
         costoTotal,
         consumos,
@@ -180,7 +199,10 @@ export class VentaProductoService {
 
   private calcularTotales(lineas: LineaValuada[]) {
     return {
-      cantidad: toMoneyNumber(lineas.reduce((total, linea) => total + linea.item.cantidad, 0)),
+      cantidad: redondear(
+        lineas.reduce((total, linea) => total + linea.item.cantidad, 0),
+        6,
+      ),
       subtotal: toMoneyNumber(lineas.reduce((total, linea) => total + linea.montoSubtotal, 0)),
       descuento: toMoneyNumber(lineas.reduce((total, linea) => total + (linea.montoSubtotal - linea.montoTotal), 0)),
       total: toMoneyNumber(lineas.reduce((total, linea) => total + linea.montoTotal, 0)),

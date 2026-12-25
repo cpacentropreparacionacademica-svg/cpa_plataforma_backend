@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { IdempotenciaService } from './idempotencia/idempotencia.service';
 import { RequestContextMiddleware } from './middleware/request-context.middleware';
 import { CrudRepository } from './repositories/crud.repository';
 import { AttemptLimiterService } from './security/attempt-limiter.service';
@@ -12,6 +13,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
 @Module({
   providers: [
     CrudRepository,
+    IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
     GrantPolicyService,
@@ -23,6 +25,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
   ],
   exports: [
     CrudRepository,
+    IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
     GrantPolicyService,

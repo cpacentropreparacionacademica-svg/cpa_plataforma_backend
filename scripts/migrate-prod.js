@@ -156,6 +156,11 @@ async function main() {
   if (!filenames.length) return console.log('No hay migraciones SQL para ejecutar.');
 
   const client = createPgClient();
+  // Las migraciones avisan (RAISE WARNING, código 01000) de los datos antiguos que conservan o
+  // retiran: sin esto nadie lo lee.
+  client.on('notice', (notice) => {
+    if (notice.code === '01000') console.warn(`AVISO ${notice.message}`);
+  });
   await client.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);

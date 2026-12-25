@@ -66,14 +66,29 @@ los lotes disponibles, con `costo_referencia` como respaldo cuando no hay lotes.
 
 | Código | Nombre | Grupo nuevo |
 |---|---|---|
-| `4.1.05.001` | Ingresos por venta de productos de tienda | `4.1.05` |
-| `5.7.001` | Costo de venta de productos de tienda | `5.7` |
+| `4.1.07.001` | Ingresos por venta de productos de tienda | `4.1.07` (migración 036) |
+| `5.16.001` | Costo de venta de mercadería de tienda | `5.16` (migración 036) |
 | `1.1.08.001` | Materiales educativos e inventario | ya existía |
 
 Y tres cuentas operativas configurables desde
 `/api/contabilidad/configuracion-cuenta-operativa`:
 `INGRESO_VENTA_PRODUCTO_TIENDA`, `COSTO_VENTA_PRODUCTO_TIENDA` y
 `EXISTENCIAS_PRODUCTO_TIENDA`.
+
+La 025 quiso usar `4.1.05.001` y `5.7.001`, que ya eran «Ingresos capacitación
+empresas» y «Hosting y servidores». La 036 creó las cuentas correctas sin tocar lo ya
+contabilizado; `diagnostico-ventas-tienda-cuentas.sql` lista esas ventas y propone el
+asiento de reclasificación para el contador.
+
+## Control de existencias (migración 040)
+
+- La base rechaza cualquier salida que deje un lote o un producto en negativo.
+- Un movimiento debe decir si entra o sale; uno ambiguo se rechaza.
+- `costo_total` guarda los bolivianos exactos de cada salida; `costo_unitario` es
+  informativo. `v_stock_bien.valor_total` es lo comprado menos lo salido a su costo, y el
+  promedio es `valor_total / cantidad`.
+- Al anular una venta se crea una `ENTRADA` por cada salida (`id_movimiento_origen`), al
+  mismo costo y una sola vez.
 
 ## `ck_transaccion_venta_referencia`
 

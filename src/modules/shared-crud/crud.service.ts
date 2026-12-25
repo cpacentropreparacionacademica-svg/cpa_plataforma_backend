@@ -7,6 +7,7 @@ import { SENSITIVE_FIELDS } from '../../common/security/sensitive-fields';
 import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
+import { assertDocumentoEditable, assertSinCamposDelSistema } from './documentos-protegidos.util';
 import { assertImportPermission } from './import-permission.util';
 
 @Injectable()
@@ -32,6 +33,7 @@ export class CrudService {
     this.assertNoFragmentedCreate(resource);
     this.assertWriteAllowedForSmoke('POST', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId);
+    assertSinCamposDelSistema(resource, payload, 'crear');
     const data = await this.repository.create(resource, payload, authUserId);
     await this.provisionAccountingAccountsAfterCreate(resource, data, authUserId);
     return { success: true, message: `${resource.entity} creado correctamente.`, data };
@@ -44,6 +46,7 @@ export class CrudService {
     const items = this.normalizeCreateBatchPayload(payload);
     for (const item of items) {
       await this.assertSecurityWriteAllowed(resource, item, authUserId);
+      assertSinCamposDelSistema(resource, item, 'crear');
     }
     const data = await this.repository.createMany(resource, items, authUserId);
     for (const row of data) {
@@ -66,20 +69,22 @@ export class CrudService {
   ) {
     const resource = this.findResource(moduleName, resourcePath);
     const idValues = this.mapIds(resource, ids);
-    this.assertNoLedgerUpdate(resource);
+    assertDocumentoEditable(resource);
     this.assertWriteAllowedForSmoke('UPDATE', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId, idValues);
+    assertSinCamposDelSistema(resource, payload, 'actualizar');
     const data = await this.repository.update(resource, idValues, payload, authUserId);
     return { success: true, message: `${resource.entity} actualizado correctamente.`, data };
   }
 
   async updateBatch(moduleName: string, resourcePath: string, payload: unknown, authUserId?: string) {
     const resource = this.findResource(moduleName, resourcePath);
-    this.assertNoLedgerUpdate(resource);
+    assertDocumentoEditable(resource);
     this.assertWriteAllowedForSmoke('UPDATE', resource);
     const items = this.normalizeUpdateBatchPayload(resource, payload);
     for (const item of items) {
       await this.assertSecurityWriteAllowed(resource, item.data, authUserId, item.ids);
+      assertSinCamposDelSistema(resource, item.data, 'actualizar');
     }
     const data = await this.repository.updateMany(resource, items, authUserId);
     return {
@@ -245,24 +250,6 @@ export class CrudService {
     };
   }
 
-  /**
-   * El libro diario no se edita: se corrige con un asiento de reversión.
-   *
-   * Los triggers de la migración 014 ya impiden alterar el contenido económico de un
-   * movimiento, pero dejan mutable `estado_registro`. Como el trigger de balanceo solo
-   * suma los movimientos activos, desactivar un subconjunto balanceado (por ejemplo 2 de
-   * 4 líneas) anulaba parte del asiento sin dejar reversión ni rastro contable.
-   */
-  private assertNoLedgerUpdate(resource: ResourceConfig): void {
-    const ledgerTables = ['transaccion', 'transaccion_movimiento_cuenta'];
-    if (resource.schema !== 'contabilidad' || !ledgerTables.includes(resource.tableName)) return;
-
-    throw new BadRequestException(
-      `Los asientos contabilizados no se editan. Para corregir ${resource.entity} usa ` +
-        'POST /api/contabilidad/transaccion/:id/revert y registra el asiento correcto.',
-    );
-  }
-
   private assertNoFragmentedCreate(resource: ResourceConfig): void {
     const key = `${resource.routeModule}/${resource.routePath}`;
     const lifecycleEndpoints: Record<string, string> = {
@@ -284,6 +271,8 @@ export class CrudService {
       // doble del servicio contable: bastaba un lote de movimientos que netease a cero.
       'contabilidad/transaccion': '/api/contabilidad/transaccion/con-movimientos',
       'contabilidad/transaccion-movimiento-cuenta': '/api/contabilidad/transaccion/con-movimientos',
+      // Un pago sin asiento no aparece en los libros.
+      'administracion/empleado-registro-pago': '/api/administracion/empleado-registro-pago/registrar',
     };
 
     const endpoint = lifecycleEndpoints[key];
@@ -704,19 +693,14 @@ export class CrudService {
 
     if (rows[0]) return;
 
-    try {
-      await manager.query(
-        `INSERT INTO contabilidad.cuenta_asignacion
-          (entidad_tipo, id_persona_estudiante, id_persona_tutor, id_cuenta, prioridad, vigente_desde, estado_registro, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, 1, CURRENT_DATE, 'Activo', $5)`,
-        [entidadTipo, ids.id_persona_estudiante || null, ids.id_persona_tutor || null, idCuenta, authUserId || null],
-      );
-    } catch (error) {
-      // Entre la comprobación anterior y este INSERT, otra transacción pudo crear la misma
-      // asignación. El índice único ux_cuenta_asignacion_entidad_cuenta lo detecta; que
-      // exista ya es exactamente el resultado buscado.
-      if ((error as { code?: string })?.code !== '23505') throw error;
-    }
+    // DO NOTHING y no un catch: un error dentro de la transacción la deja inservible.
+    await manager.query(
+      `INSERT INTO contabilidad.cuenta_asignacion
+        (entidad_tipo, id_persona_estudiante, id_persona_tutor, id_cuenta, prioridad, vigente_desde, estado_registro, id_usuario_creador)
+       VALUES ($1, $2, $3, $4, 1, CURRENT_DATE, 'Activo', $5)
+       ON CONFLICT DO NOTHING`,
+      [entidadTipo, ids.id_persona_estudiante || null, ids.id_persona_tutor || null, idCuenta, authUserId || null],
+    );
   }
 
   private toOptionalString(value: unknown): string | undefined {

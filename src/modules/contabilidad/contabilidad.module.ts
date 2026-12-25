@@ -1,8 +1,16 @@
 import { Module } from '@nestjs/common';
+import { CommonModule } from '../../common/common.module';
 import { SharedCrudModule } from '../shared-crud/shared-crud.module';
 import { ContabilidadController } from './contabilidad.controller';
-import { ContabilidadAccountingService } from './contabilidad-accounting.service';
+import { AnulacionController } from './asiento/anulacion.controller';
+import { AnulacionRepository } from './asiento/anulacion.repository';
+import { AnulacionService } from './asiento/anulacion.service';
+import { AsientoService } from './asiento/asiento.service';
 import { ContabilidadArchivoService } from './contabilidad-archivo.service';
+import { CuentasEstudianteService } from './parte-clases/cuentas-estudiante.service';
+import { VentaClaseNormalizer } from './parte-clases/venta-clase.normalizer';
+import { VentaClaseRepository } from './parte-clases/venta-clase.repository';
+import { VentaClaseService } from './parte-clases/venta-clase.service';
 import { ContabilidadEstadosFinancierosService } from './reportes/contabilidad-estados-financieros.service';
 import { ContabilidadLibrosService } from './reportes/contabilidad-libros.service';
 import { ContabilidadPeriodosService } from './reportes/contabilidad-periodos.service';
@@ -16,16 +24,22 @@ import { VentaProductoService } from './venta-producto/venta-producto.service';
 import { VentaProductoValuacionService } from './venta-producto/venta-producto-valuacion.service';
 
 @Module({
-  imports: [SharedCrudModule],
+  imports: [CommonModule, SharedCrudModule],
   /**
    * ContabilidadReportesController va PRIMERO a propósito.
    * ContabilidadController declara rutas comodín `:resourcePath/:id`, que capturarían
    * `GET /api/contabilidad/reportes/libro-diario` y responderían «recurso no encontrado».
    * Nest resuelve las rutas en el orden en que se registran los controladores.
    */
-  controllers: [ContabilidadReportesController, VentaProductoController, ContabilidadController],
+  controllers: [ContabilidadReportesController, VentaProductoController, AnulacionController, ContabilidadController],
   providers: [
-    ContabilidadAccountingService,
+    AsientoService,
+    AnulacionService,
+    AnulacionRepository,
+    CuentasEstudianteService,
+    VentaClaseNormalizer,
+    VentaClaseRepository,
+    VentaClaseService,
     ContabilidadArchivoService,
     ContabilidadLibrosService,
     ContabilidadEstadosFinancierosService,
@@ -37,5 +51,6 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
     VentaProductoAsientoService,
     VentaProductoService,
   ],
+  exports: [AsientoService],
 })
 export class ContabilidadModule {}

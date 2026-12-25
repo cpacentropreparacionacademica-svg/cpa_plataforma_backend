@@ -51,8 +51,8 @@ npm run test:smoke
 | PUT/PATCH | `/api/administracion/empleado-posicion-pago/:id_empleado_posicion` | `administracion.empleado_posicion_pago` | `id_empleado_posicion` | create: ADMINISTRACION.EMPLEADO_POSICION_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_POSICION_PAGO.READ, update: ADMINISTRACION.EMPLEADO_POSICION_PAGO.UPDATE |
 | GET | `/api/administracion/empleado-registro-pago` | `administracion.empleado_registro_pago` | `-` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | GET | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
-| POST | `/api/administracion/empleado-registro-pago` | `administracion.empleado_registro_pago` | `-` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
-| PUT/PATCH | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
+| POST | `/api/administracion/empleado-registro-pago/registrar` | pago + asiento contable | `-` | ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE |
+| GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
 | GET | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | GET | `/api/administracion/kpi/:id_kpi` | `administracion.kpi` | `id_kpi` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | POST | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |

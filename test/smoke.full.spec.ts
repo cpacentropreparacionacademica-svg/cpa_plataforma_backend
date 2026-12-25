@@ -46,6 +46,7 @@ const EXPECTED_OFFICIAL_GROUP_CODES = [
   '4.1.04',
   // Activada por la migración 027 para las ventas del punto de venta.
   '4.1.05',
+  '4.1.07',
   '4.2',
   '4.2.01',
   '4.2.02',
@@ -55,6 +56,7 @@ const EXPECTED_OFFICIAL_GROUP_CODES = [
   '5.3',
   '5.4',
   '5.5',
+  '5.16',
   '5.6',
   // Activada por la migración 027 para el costo de lo vendido en tienda.
   '5.7',
@@ -97,6 +99,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '4.1.03.001',
   '4.1.04.001',
   '4.1.05.001',
+  '4.1.07.001',
   '4.2.01.001',
   '4.2.02.001',
   '5.1.001',
@@ -117,6 +120,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '5.4.004',
   '5.5.001',
   '5.5.002',
+  '5.16.001',
   '5.6.001',
   '5.6.002',
   '5.7.001',
@@ -215,6 +219,13 @@ async function cleanupSmokeFullData(dataSource: DataSource): Promise<void> {
   )) as Array<{ id_transaccion: number | null }>;
   const transaccionIds = ventaRows.map((row) => row.id_transaccion).filter((id): id is number => id !== null);
 
+  if (transaccionIds.length) {
+    await deleteSmokeAsientos(dataSource, transaccionIds).catch((error: unknown) => {
+      failures.push(`transaccion: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  // Con asiento ya lo borró `deleteSmokeAsientos`; aquí quedan los que nunca lo tuvieron.
   await run(
     'venta_clase_registro',
     `DELETE FROM contabilidad.venta_clase_registro
@@ -222,12 +233,6 @@ async function cleanupSmokeFullData(dataSource: DataSource): Promise<void> {
          OR estudiante_texto LIKE 'SMOKE FULL%'
          OR tutor_texto LIKE 'SMOKE FULL%'`,
   );
-
-  if (transaccionIds.length) {
-    await deleteSmokeAsientos(dataSource, transaccionIds).catch((error: unknown) => {
-      failures.push(`transaccion: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  }
 
   const personasSmoke = `SELECT id_persona FROM persona.persona WHERE nombres = 'SMOKE FULL'`;
   const tutoresSmoke = `

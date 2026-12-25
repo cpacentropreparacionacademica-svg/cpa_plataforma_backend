@@ -1,21 +1,43 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
+import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt } from '../../../common/utils/accounting.util';
 import { BienVendible, ConsumoLote, LineaValuada, VentaProductoNormalized } from './venta-producto.types';
 
 const METODOS_VALIDOS = new Set(['PEPS', 'UEPS', 'PROM']);
 
+const CUENTAS_PROPIAS = [
+  ['id_cuenta_ingreso', 'INGRESO', 'ingreso'],
+  ['id_cuenta_costo_venta', 'GASTO', 'costo de venta'],
+  ['id_cuenta_existencias', 'ACTIVO', 'existencias'],
+] as const;
+
+const tipoDeCuenta = (columna: string) =>
+  `(SELECT g.sub_tipo FROM contabilidad.cuenta c JOIN contabilidad.grupo_cuenta g USING (id_grupo_cuenta)
+     WHERE c.id_cuenta = b.${columna}) AS tipo_${columna}`;
+
 /** Acceso SQL del punto de venta. Mantiene el orquestador libre de consultas. */
 @Injectable()
 export class VentaProductoRepository {
-  /** Carga los bienes vendibles con su existencia consolidada en una sola consulta. */
+  /**
+   * Bloquea los productos y carga su existencia consolidada.
+   *
+   * El bloqueo va antes de leer y siempre en orden de `id_bien`: dos cajas que venden lo
+   * mismo se atienden una tras otra, y con varios productos no se bloquean mutuamente.
+   */
   async cargarBienes(manager: EntityManager, idsBien: number[]): Promise<Map<number, BienVendible>> {
+    await manager.query(
+      `SELECT id_bien FROM inventario.bien WHERE id_bien = ANY($1::bigint[]) ORDER BY id_bien FOR NO KEY UPDATE`,
+      [idsBien],
+    );
     const rows = (await manager.query(
       `SELECT s.id_bien, s.sku, s.nombre, s.tipo, s.es_producto_tienda, s.estado_registro,
               s.metodo_valuacion, s.costo_referencia, s.precio_referencia,
-              s.cantidad_disponible, s.costo_promedio,
+              s.cantidad_disponible, s.costo_promedio, s.valor_total,
               s.controla_inventario_loteable, s.controla_inventario_no_loteable,
-              b.id_cuenta_ingreso, b.id_cuenta_costo_venta, b.id_cuenta_existencias
+              b.id_cuenta_ingreso, b.id_cuenta_costo_venta, b.id_cuenta_existencias,
+              ${tipoDeCuenta('id_cuenta_ingreso')}, ${tipoDeCuenta('id_cuenta_costo_venta')},
+              ${tipoDeCuenta('id_cuenta_existencias')}
          FROM inventario.v_stock_bien s
          JOIN inventario.bien b ON b.id_bien = s.id_bien
         WHERE s.id_bien = ANY($1::bigint[])`,
@@ -33,10 +55,11 @@ export class VentaProductoRepository {
         esProductoTienda: Boolean(row.es_producto_tienda),
         controlaInventario: Boolean(row.controla_inventario_loteable) || Boolean(row.controla_inventario_no_loteable),
         metodoValuacion: (METODOS_VALIDOS.has(metodo) ? metodo : 'PROM') as BienVendible['metodoValuacion'],
-        costoReferencia: toMoneyNumber(row.costo_referencia),
+        costoReferencia: Number(row.costo_referencia ?? 0),
         precioReferencia: toMoneyNumber(row.precio_referencia),
         cantidadDisponible: Number(row.cantidad_disponible ?? 0),
-        costoPromedio: toMoneyNumber(row.costo_promedio),
+        costoPromedio: Number(row.costo_promedio ?? 0),
+        valorTotal: Number(row.valor_total ?? 0),
         idCuentaIngreso: toOptionalPositiveInt(row.id_cuenta_ingreso),
         idCuentaCostoVenta: toOptionalPositiveInt(row.id_cuenta_costo_venta),
         idCuentaExistencias: toOptionalPositiveInt(row.id_cuenta_existencias),
@@ -60,7 +83,23 @@ export class VentaProductoRepository {
       throw new BadRequestException(`El producto ${String(inactivo.nombre)} está inactivo y no puede venderse.`);
     }
 
+    rows.forEach((row) => this.assertCuentasPropias(row));
     return bienes;
+  }
+
+  /** Un producto puede llevar cuentas propias, pero de la naturaleza que corresponde. */
+  private assertCuentasPropias(row: Record<string, unknown>): void {
+    for (const [columna, esperado, nombre] of CUENTAS_PROPIAS) {
+      const tipo = row[`tipo_${columna}`];
+      if (tipo && tipo !== esperado) {
+        throw new ErrorNegocio(
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          `La cuenta de ${nombre} del producto ${String(row.nombre)} es de ${String(tipo)} y debe ser de ${esperado}. ` +
+            'Pide al contador que la corrija en la ficha del producto.',
+          { code: 'REGLA_NO_CUMPLIDA', field: columna },
+        );
+      }
+    }
   }
 
   /**
@@ -142,7 +181,7 @@ export class VentaProductoRepository {
         linea.item.cantidad,
         linea.item.precioUnitario,
         linea.item.porcentajeDescuento,
-        linea.item.montoDescuento,
+        linea.montoDescuento,
         venta.moneda,
         linea.item.observaciones || null,
         authUserId || null,
@@ -199,9 +238,11 @@ export class VentaProductoRepository {
   ): Promise<Record<string, unknown>> {
     const rows = (await manager.query(
       `INSERT INTO inventario.movimiento_detalle
-        (id_bien, id_lote, cantidad, id_espacio_salida, id_transaccion, costo_unitario,
+        (id_bien, id_lote, cantidad, id_espacio_salida, id_transaccion, costo_unitario, costo_total,
          fecha_movimiento, tipo_movimiento, estado_registro, id_usuario_creador)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'VENTA', 'Activo', $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7,
+               CASE WHEN $8::date = CURRENT_DATE THEN now() ELSE $8::date::timestamptz END,
+               'VENTA', 'Activo', $9)
        RETURNING *`,
       [
         linea.bien.idBien,
@@ -210,7 +251,8 @@ export class VentaProductoRepository {
         venta.idEspacioSalida || null,
         idTransaccion,
         consumo.costoUnitario,
-        `${venta.fecha}T00:00:00Z`,
+        consumo.costoTotal,
+        venta.fecha,
         authUserId || null,
       ],
     )) as Record<string, unknown>[];
