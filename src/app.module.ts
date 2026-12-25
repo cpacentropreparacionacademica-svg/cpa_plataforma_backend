@@ -12,6 +12,7 @@ import { validateEnvironment } from './config/environment.schema';
 import { DatabaseModule } from './database/database.module';
 import { AdministracionModule } from './modules/administracion/administracion.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CatalogosModule } from './modules/catalogos/catalogos.module';
 import { ContabilidadModule } from './modules/contabilidad/contabilidad.module';
 import { DeudaModule } from './modules/deuda/deuda.module';
 import { HealthModule } from './modules/health/health.module';
@@ -32,6 +33,7 @@ import { SocietarioModule } from './modules/societario/societario.module';
     HealthModule,
     AuthModule,
     AdministracionModule,
+    CatalogosModule,
     ContabilidadModule,
     DeudaModule,
     InfraestructuraModule,
