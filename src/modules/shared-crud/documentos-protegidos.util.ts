@@ -1,0 +1,67 @@
+import { HttpStatus } from '@nestjs/common';
+import { ErrorNegocio } from '../../common/errors/error-negocio';
+import { ResourceConfig } from '../resource-registry';
+
+const REVERTIR = 'POST /api/contabilidad/transaccion/:id/revert';
+const ANULAR_VENTA = 'POST /api/contabilidad/venta/:id/anular';
+
+/** Tablas que solo escribe un proceso contable: nunca se editan por el CRUD genérico. */
+const DOCUMENTOS: Record<string, string> = {
+  'contabilidad.transaccion': REVERTIR,
+  'contabilidad.transaccion_movimiento_cuenta': REVERTIR,
+  'contabilidad.transaccion_venta': ANULAR_VENTA,
+  'contabilidad.transaccion_detalle_venta': ANULAR_VENTA,
+  'contabilidad.venta_clase_registro': ANULAR_VENTA,
+};
+
+/** Campos que solo fija el proceso que genera el documento. */
+const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
+  'inventario.movimiento_detalle': ['id_transaccion', 'id_movimiento_origen', 'costo_total'],
+  'administracion.empleado_registro_pago': ['id_transaccion', 'estado_pago'],
+};
+
+/**
+ * Lo contabilizado se corrige con un documento inverso. Los triggers de las migraciones
+ * 014, 037, 039 y 041 lo garantizan en la base; aquí se responde antes y se dice cómo
+ * hacerlo bien.
+ */
+export function assertDocumentoEditable(resource: ResourceConfig): void {
+  const alternativa = DOCUMENTOS[`${resource.schema}.${resource.tableName}`];
+  if (!alternativa) return;
+  throw new ErrorNegocio(
+    HttpStatus.CONFLICT,
+    `Los documentos contabilizados no se editan. Para corregir ${resource.entity} usa ${alternativa} y registra uno nuevo.`,
+    { code: 'DOCUMENTO_CONTABILIZADO' },
+  );
+}
+
+/**
+ * Al crear, enviar un campo del sistema es un error. Al editar, el formulario suele
+ * devolver el registro completo tal como lo leyó: esos campos se descartan, igual que los
+ * de auditoría.
+ */
+export function assertSinCamposDelSistema(
+  resource: ResourceConfig,
+  payload: Record<string, unknown>,
+  modo: 'crear' | 'actualizar',
+): void {
+  const tabla = `${resource.schema}.${resource.tableName}`;
+  if (tabla === 'inventario.movimiento_detalle' && String(payload?.tipo_movimiento ?? '').toUpperCase() === 'VENTA') {
+    throw new ErrorNegocio(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'Las ventas se registran desde Caja. Aquí usa ENTRADA, SALIDA, TRASPASO o AJUSTE.',
+      { code: 'OPCION_NO_VALIDA', field: 'tipo_movimiento' },
+    );
+  }
+  for (const campo of CAMPOS_DEL_SISTEMA[tabla] ?? []) {
+    const valor = payload?.[campo];
+    if (modo === 'actualizar' || valor === undefined || valor === null || valor === '') {
+      if (payload && campo in payload) delete payload[campo];
+      continue;
+    }
+    throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, `El campo ${campo} lo asigna el sistema y no se envía.`, {
+      code: 'REGLA_NO_CUMPLIDA',
+      field: campo,
+    });
+  }
+}

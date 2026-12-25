@@ -3,21 +3,10 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
+import { leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
 
 const CONTROL_QUERY_FIELDS = new Set(['page', 'limit', 'offset', 'search', 'orderBy', 'orderDir']);
-const PROTECTED_SYSTEM_FIELDS = new Set([
-  'fecha_registro',
-  'fecha_modificacion',
-  'version_registro',
-  'id_usuario_creador',
-  'id_usuario_modificacion',
-  'user_id_creacion',
-  'user_id_modificacion',
-  'created_at',
-  'updated_at',
-  'deleted_at',
-]);
 
 /**
  * Normaliza lo que devuelve `manager.query`.
@@ -175,9 +164,7 @@ export class CrudRepository {
     // Los aliases lógicos, por ejemplo infraestructura/aula, pueden imponer filtros
     // no editables por frontend. Esto evita exponer salas cuando la pantalla pide aulas.
     const effectiveQuery: Record<string, unknown> = { ...query, ...(resource.defaultFilters || {}) };
-    const limit = Math.min(Math.max(Number(effectiveQuery.limit || 20), 1), 100);
-    const page = Number(effectiveQuery.page || 1);
-    const offset = effectiveQuery.offset !== undefined ? Math.max(Number(effectiveQuery.offset), 0) : Math.max(page - 1, 0) * limit;
+    const { limit, offset } = leerPaginacion(effectiveQuery);
     const filters: string[] = [];
     const values: unknown[] = [];
 
@@ -223,8 +210,9 @@ export class CrudRepository {
     payload: Record<string, unknown>,
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
+    const columns = await this.metadata.getColumns(resource);
     const columnNames = await this.metadata.getColumnNames(resource);
-    const cleanPayload = this.cleanPayload({ ...payload, ...(resource.defaultCreateValues || {}) }, columnNames, false);
+    const cleanPayload = prepararPayload(resource, { ...payload, ...(resource.defaultCreateValues || {}) }, columns, 'crear');
 
     if (authUserId && columnNames.has('id_usuario_creador') && cleanPayload.id_usuario_creador === undefined) {
       cleanPayload.id_usuario_creador = authUserId;
@@ -236,12 +224,12 @@ export class CrudRepository {
 
     const fields = Object.keys(cleanPayload);
     const table = quoteTable(resource.schema, resource.tableName);
-    const columns = fields.map(quoteIdentifier).join(', ');
+    const columnsSql = fields.map(quoteIdentifier).join(', ');
     const placeholders = fields.map((_, index) => `$${index + 1}`).join(', ');
     const values = fields.map((field) => cleanPayload[field]);
 
     const rows = toRows(await manager.query(
-      `INSERT INTO ${table} (${columns}) VALUES (${placeholders}) RETURNING *`,
+      `INSERT INTO ${table} (${columnsSql}) VALUES (${placeholders}) RETURNING *`,
       values,
     ));
 
@@ -260,7 +248,7 @@ export class CrudRepository {
     }
 
     const columnNames = await this.metadata.getColumnNames(resource);
-    const cleanPayload = this.cleanPayload(payload, columnNames, true);
+    const cleanPayload = prepararPayload(resource, payload, await this.metadata.getColumns(resource), 'actualizar');
 
     for (const primaryKey of resource.primaryKeys) {
       delete cleanPayload[primaryKey];
@@ -307,17 +295,21 @@ export class CrudRepository {
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
     const childColumns = await this.metadata.getColumnNames(resource);
-    const childClean = this.cleanPayload(payload, childColumns, true);
+    const childClean = prepararPayload(resource, payload, await this.metadata.getColumns(resource), 'actualizar');
     for (const primaryKey of resource.primaryKeys) {
       delete childClean[primaryKey];
     }
 
     // Campos de persona presentes en el payload. No se solapan con columnas del hijo.
-    const personaClean: Record<string, unknown> = {};
-    for (const column of PERSONA_JOIN_COLUMNS) {
-      const value = payload[column];
-      if (value !== undefined && !childColumns.has(column)) personaClean[column] = value;
-    }
+    const personaPayload = Object.fromEntries(
+      PERSONA_JOIN_COLUMNS.filter((column) => !childColumns.has(column)).map((column) => [column, payload[column]]),
+    );
+    const personaClean = prepararPayload(
+      PERSONA_METADATA_RESOURCE,
+      personaPayload,
+      await this.metadata.getColumns(PERSONA_METADATA_RESOURCE),
+      'actualizar',
+    );
 
     const hasChildChanges = Object.keys(childClean).length > 0;
     const hasPersonaChanges = Object.keys(personaClean).length > 0;
@@ -399,20 +391,6 @@ export class CrudRepository {
     const personaTable = quoteTable(PERSONA_JOIN_SCHEMA, PERSONA_JOIN_TABLE);
     const fkColumn = quoteIdentifier(resource.personaJoin!.personaFkColumn);
     return `LEFT JOIN ${personaTable} p ON p.${quoteIdentifier('id_persona')} = c.${fkColumn}`;
-  }
-
-  private cleanPayload(payload: Record<string, unknown>, columnNames: Set<string>, stripProtected: boolean): Record<string, unknown> {
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      throw new BadRequestException('El cuerpo de la solicitud debe ser un objeto JSON válido.');
-    }
-
-    return Object.entries(payload).reduce<Record<string, unknown>>((acc, [key, value]) => {
-      if (!columnNames.has(key)) return acc;
-      if (stripProtected && PROTECTED_SYSTEM_FIELDS.has(key)) return acc;
-      if (value === undefined) return acc;
-      acc[key] = value;
-      return acc;
-    }, {});
   }
 
   private buildWhereSql(resource: ResourceConfig, idValues: Record<string, unknown>, startIndex: number, alias?: string): { sql: string; values: unknown[] } {
