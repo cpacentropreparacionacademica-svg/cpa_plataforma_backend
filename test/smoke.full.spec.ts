@@ -57,6 +57,7 @@ const EXPECTED_OFFICIAL_GROUP_CODES = [
   '4.1.04',
   // Activada por la migración 027 para las ventas del punto de venta.
   '4.1.05',
+  '4.1.07',
   '4.2',
   '4.2.01',
   '4.2.02',
@@ -66,6 +67,7 @@ const EXPECTED_OFFICIAL_GROUP_CODES = [
   '5.3',
   '5.4',
   '5.5',
+  '5.16',
   '5.6',
   // Activada por la migración 027 para el costo de lo vendido en tienda.
   '5.7',
@@ -108,6 +110,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '4.1.03.001',
   '4.1.04.001',
   '4.1.05.001',
+  '4.1.07.001',
   '4.2.01.001',
   '4.2.02.001',
   '5.1.001',
@@ -128,6 +131,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '5.4.004',
   '5.5.001',
   '5.5.002',
+  '5.16.001',
   '5.6.001',
   '5.6.002',
   '5.7.001',
