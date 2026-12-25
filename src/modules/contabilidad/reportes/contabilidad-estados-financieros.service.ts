@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { parseFechaObligatoria, parseRangoFechas, toImporte } from './reportes-query.util';
 
 type LineaEstado = {
@@ -109,10 +110,7 @@ export class ContabilidadEstadosFinancierosService {
    * Evita que el navegador cargue tablas completas para calcular tarjetas.
    */
   async getDashboard(query: Record<string, unknown>) {
-    const fechaCorte = parseFechaObligatoria(
-      query.fechaCorte ?? query.fecha_corte ?? new Date().toISOString().slice(0, 10),
-      'fechaCorte',
-    );
+    const fechaCorte = parseFechaObligatoria(query.fechaCorte ?? query.fecha_corte ?? hoyLaPaz(), 'fechaCorte');
     const inicioMes = `${fechaCorte.slice(0, 7)}-01`;
 
     const [metricas] = (await this.dataSource.query(
