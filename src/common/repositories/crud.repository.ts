@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
-import { leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
+import { columnaDeAutor, leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
 import { stripSensitiveFields } from '../security/sensitive-fields';
 
@@ -212,12 +212,9 @@ export class CrudRepository {
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
     const columns = await this.metadata.getColumns(resource);
-    const columnNames = await this.metadata.getColumnNames(resource);
     const cleanPayload = prepararPayload(resource, { ...payload, ...(resource.defaultCreateValues || {}) }, columns, 'crear');
-
-    if (authUserId && columnNames.has('id_usuario_creador') && cleanPayload.id_usuario_creador === undefined) {
-      cleanPayload.id_usuario_creador = authUserId;
-    }
+    const autor = columnaDeAutor(columns);
+    if (authUserId && autor) cleanPayload[autor] = authUserId;
 
     if (Object.keys(cleanPayload).length === 0) {
       throw new BadRequestException('No existen campos válidos para crear el registro.');
