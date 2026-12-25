@@ -5,6 +5,7 @@ import { CrudRepository } from './repositories/crud.repository';
 import { AttemptLimiterService } from './security/attempt-limiter.service';
 import { PasswordHasherService } from './security/password-hasher.service';
 import { OpaqueSessionService } from './services/opaque-session.service';
+import { GrantPolicyService } from './services/grant-policy.service';
 import { PermissionService } from './services/permission.service';
 import { RedisService } from './services/redis.service';
 import { ResourceMetadataService } from './services/resource-metadata.service';
@@ -15,6 +16,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
+    GrantPolicyService,
     OpaqueSessionService,
     RedisService,
     PasswordHasherService,
@@ -26,6 +28,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
+    GrantPolicyService,
     OpaqueSessionService,
     RedisService,
     PasswordHasherService,

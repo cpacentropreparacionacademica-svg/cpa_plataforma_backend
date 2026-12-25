@@ -175,7 +175,11 @@ export class AuthRepository {
     ));
   }
 
-  /** Misma clave, mejor algoritmo: las demás sesiones siguen abiertas. Devuelve el hash vigente. */
+  /**
+   * Misma clave, mejor algoritmo: las demás sesiones siguen abiertas. Devuelve el hash con
+   * el que queda la cuenta. Si otro ingreso simultáneo ya la actualizó, el hash vigente es
+   * el suyo, y solo vale si corresponde a la misma clave.
+   */
   async upgradePasswordHash(personId: string, plainPassword: string, expectedHash: string): Promise<string> {
     const passwordHash = await this.passwords.hash(plainPassword);
     const updated = await this.writeHash('todas', (manager) => manager.query(
@@ -184,7 +188,9 @@ export class AuthRepository {
         RETURNING id_persona`,
       [personId, passwordHash, expectedHash],
     ));
-    return updated ? passwordHash : expectedHash;
+    if (updated) return passwordHash;
+    const current = (await this.getUserByIdPersona(personId))?.contrasena_hash ?? expectedHash;
+    return (await this.passwords.verify(plainPassword, current)).valid ? current : expectedHash;
   }
 
   private writeHash(keepSession: string, update: (manager: EntityManager) => Promise<unknown>): Promise<boolean> {
@@ -256,6 +262,7 @@ export class AuthRepository {
        FROM persona.persona_usuario u
        INNER JOIN persona.persona p ON p.id_persona = u.id_persona
        WHERE ${whereSql}
+       ORDER BY (LOWER(u.nombre_usuario) = LOWER($1)) DESC, u.id_persona
        LIMIT 1`,
       [identifier],
     ) as DbUser[];

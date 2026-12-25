@@ -11,7 +11,7 @@ export function rateLimitIp(ip: string | null | undefined): string {
   const value = String(ip ?? '').trim().toLowerCase().replace(/%.*$/, '');
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(value);
   if (mapped) return mapped[1];
-  if (isIP(value) !== 6) return value || 'unknown';
+  if (isIP(value) !== 6) return isIP(value) ? value : 'unknown';
 
   const [head, tail] = value.split('::');
   const left = head ? head.split(':') : [];

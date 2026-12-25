@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
 import { assertPasswordPolicy } from '../../common/security/password-policy';
@@ -11,6 +12,7 @@ export class PersonasLifecycleService {
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
     private readonly passwords: PasswordHasherService,
+    private readonly grants: GrantPolicyService,
   ) {}
 
   async registrarEstudiante(payload: Record<string, unknown>, authUserId?: string) {
@@ -222,7 +224,7 @@ export class PersonasLifecycleService {
     const tipoUsuario = this.optionalString(payload.tipo_usuario) || 'USUARIO_INTERNO';
     const esSuperUsuario = payload.es_super_usuario === true || String(payload.es_super_usuario).toLowerCase() === 'true';
 
-    if (esSuperUsuario) await this.assertPermission(authUserId, 'SISTEMA.PERMISOS.GESTIONAR');
+    await this.grants.assertCanCreateUser(authUserId, esSuperUsuario, []);
 
     const rows = await manager.query(
       `INSERT INTO persona.persona_usuario
@@ -240,6 +242,7 @@ export class PersonasLifecycleService {
     if (roles.length === 0) return;
 
     await this.assertPermission(authUserId, 'SISTEMA.USUARIOS.ASIGNAR_ROL');
+    await this.grants.assertCanCreateUser(authUserId, false, roles);
 
     await manager.query(
       `INSERT INTO seguridad.usuario_rol (id_persona, id_rol, estado_registro, id_usuario_creador)

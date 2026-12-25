@@ -7,25 +7,32 @@ Las cuentas que siembran las migraciones nacen bloqueadas: no tienen ninguna cla
 1. Definir `BOOTSTRAP_ADMIN_USERNAME` (una cuenta con marca de superusuario) y `BOOTSTRAP_ADMIN_PASSWORD` (12 caracteres o más) en el gestor de variables del despliegue.
 2. Arrancar. El registro dice «Primer acceso habilitado».
 3. Entrar. El sistema obliga a cambiar la clave.
-4. Quitar las dos variables. Si quedan puestas no hacen nada: solo actúan cuando ningún superusuario activo tiene clave.
+4. Quitar las dos variables. Si quedan puestas no hacen nada: solo actúan cuando ningún superusuario activo tiene una clave que sirva para entrar (una clave inicial publicada no sirve).
 
 ## Asignar una clave temporal
 
 `POST /api/auth/usuarios/:idPersona/clave-temporal`, con el permiso `SISTEMA.USUARIOS.RESET_PASSWORD`. La respuesta muestra la clave una sola vez, cierra las sesiones de esa persona y la obliga a cambiarla. No se puede asignar a la propia cuenta, a un superusuario sin serlo, ni a quien tenga permisos que uno no tiene.
 
+Necesita un frontend con pantalla de cambio de clave: sin ella, quien recibe una clave temporal entra pero no puede usar nada. Hasta entonces, usar `scripts/rotate-legacy-credentials.js`.
+
 ## Antes de aplicar la migración 029 en un entorno en marcha
 
-La migración bloquea solo las cuentas que **aún** usan una clave inicial publicada en el repositorio; compara el hash exacto. Para saber si hay alguna con hash antiguo:
+La migración bloquea las cuentas que **aún** tienen el hash de una clave inicial publicada en el repositorio. La API, además, rechaza esas claves al entrar, también en las cuentas que ya las usaron alguna vez y cuyo hash cambió. Esta lista incluye los dos casos:
 
 ```bash
 node scripts/rotate-legacy-credentials.js --list
 ```
 
-Si aparece una cuenta en uso, rotarla antes. Si ya quedó bloqueada, el mismo script la recupera:
+Si aparece una cuenta en uso, rotarla **antes** de desplegar: después no podrá entrar. Se puede ejecutar con esta versión del código contra la base anterior. Si ya quedó bloqueada, el mismo script la recupera:
 
 ```bash
 ROTATE_USERNAME=<usuario> ROTATE_PASSWORD='<clave nueva>' node scripts/rotate-legacy-credentials.js
 ```
+
+## Quién puede dar acceso
+
+- La marca de superusuario, y cualquier cambio en una cuenta que la tiene, son solo de otro superusuario.
+- Un rol o un permiso solo lo asigna quien ya posee todo lo que concede. Administración general puede asignar todos los roles operativos, no `SUPER_ADMIN`.
 
 ## Qué cierra una sesión
 

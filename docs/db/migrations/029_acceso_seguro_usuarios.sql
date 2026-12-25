@@ -16,16 +16,19 @@
 --
 -- Idempotente.
 
+-- La sesión se busca por este valor en cada petición.
+-- Va antes que el ALTER a propósito: un ingreso toma primero `sesion` y después
+-- `persona_usuario`. Con el orden inverso, migrar con la API en marcha y alguien
+-- entrando terminaba en interbloqueo.
+CREATE INDEX IF NOT EXISTS ix_sesion_token_hash
+  ON seguridad.sesion ((metadata->>'sessionTokenHash'))
+  WHERE esta_activa;
+
 ALTER TABLE persona.persona_usuario
   ADD COLUMN IF NOT EXISTS debe_cambiar_contrasena boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN persona.persona_usuario.debe_cambiar_contrasena IS
   'La clave actual es temporal: la API solo permite cambiarla o cerrar sesión.';
-
--- La sesión se busca por este valor en cada petición.
-CREATE INDEX IF NOT EXISTS ix_sesion_token_hash
-  ON seguridad.sesion ((metadata->>'sessionTokenHash'))
-  WHERE esta_activa;
 
 -- `cpa.conservar_sesion` es local a la transacción y admite dos valores:
 --   'todas'       el hash se reescribe pero la clave es la misma (mejora de algoritmo);

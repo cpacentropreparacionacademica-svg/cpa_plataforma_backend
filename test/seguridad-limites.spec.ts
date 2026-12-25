@@ -73,6 +73,26 @@ describe('Límites de uso', () => {
     expect((await login('203.0.113.20', users.otro.username, 'incorrecta', { device })).status).toBe(429);
   });
 
+  it('quien copia el token de un dispositivo no deja fuera a su dueño', async () => {
+    const first = await login('203.0.113.80', users.otro.username, users.otro.password);
+    const device = first.body.data.deviceToken as string;
+    for (let index = 0; index < 5; index += 1)
+      await login('203.0.113.81', users.otro.username, 'incorrecta', { device });
+    expect((await login('203.0.113.80', users.otro.username, users.otro.password, { device })).status).toBe(201);
+  });
+
+  it('los intentos rechazados no llenan el cupo de quienes comparten la IP', async () => {
+    // 12 personas a la vez con cupo de 8 por IP: alguna espera, pero nadie falló su clave.
+    for (let round = 0; round < 3; round += 1) {
+      await Promise.all(
+        Object.values(users)
+          .flatMap((user) => [user, user, user, user])
+          .map((user) => login('203.0.113.90', user.username, user.password)),
+      );
+    }
+    expect((await login('203.0.113.90', users.victima.username, users.victima.password)).status).toBe(201);
+  });
+
   it('una cabecera inventada no estrena cupo ni culpa a otra IP', async () => {
     const statuses = await fail('203.0.113.30', users.otro.username, 5, (index) => `198.51.100.${index}, `);
     expect(statuses[4]).toBe(429);
