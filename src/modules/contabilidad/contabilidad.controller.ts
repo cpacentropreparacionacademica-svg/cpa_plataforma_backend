@@ -17,9 +17,12 @@ import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { Request } from 'express';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { ResourceModuleName } from '../../common/decorators/resource-module.decorator';
+import { Idempotente, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { CrudService } from '../shared-crud/crud.service';
-import { ContabilidadAccountingService } from './contabilidad-accounting.service';
+import { AnulacionService } from './asiento/anulacion.service';
+import { AsientoService } from './asiento/asiento.service';
 import { ContabilidadArchivoService } from './contabilidad-archivo.service';
+import { VentaClaseService } from './parte-clases/venta-clase.service';
 
 @ApiTags('contabilidad')
 @ApiCookieAuth()
@@ -28,7 +31,9 @@ import { ContabilidadArchivoService } from './contabilidad-archivo.service';
 export class ContabilidadController {
   constructor(
     private readonly crud: CrudService,
-    private readonly accounting: ContabilidadAccountingService,
+    private readonly asientos: AsientoService,
+    private readonly anulacion: AnulacionService,
+    private readonly ventaClase: VentaClaseService,
     private readonly archivoService: ContabilidadArchivoService,
   ) {}
 
@@ -46,14 +51,14 @@ export class ContabilidadController {
 
   @Post('venta-clase/registrar')
   @RequirePermission('CONTABILIDAD.VENTA_CLASE.REGISTRAR')
-  registrarVentaClase(@Body() body: Record<string, unknown>, @Req() request: Request) {
-    return this.accounting.registrarVentaClase(body, request.user?.idPersona);
+  registrarVentaClase(@Body() body: Record<string, unknown>, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.ventaClase.registrar(body, solicitud);
   }
 
   @Post('venta-clase/registrar-batch')
   @RequirePermission('CONTABILIDAD.VENTA_CLASE.REGISTRAR')
-  registrarVentaClaseBatch(@Body() body: Record<string, unknown>, @Req() request: Request) {
-    return this.accounting.registrarVentaClaseBatch(body, request.user?.idPersona);
+  registrarVentaClaseBatch(@Body() body: Record<string, unknown>, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.ventaClase.registrarLote(body, solicitud);
   }
 
   @Post(':resourcePath/con-movimientos')
@@ -61,10 +66,10 @@ export class ContabilidadController {
   createTransaccionConMovimientos(
     @Param('resourcePath') resourcePath: string,
     @Body() body: Record<string, unknown>,
-    @Req() request: Request,
+    @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     this.assertTransaccionResource(resourcePath, 'con-movimientos');
-    return this.accounting.crearTransaccionConMovimientos(body, request.user?.idPersona);
+    return this.asientos.registrar(body, solicitud);
   }
 
   @Post(':resourcePath/:id/revert')
@@ -73,10 +78,10 @@ export class ContabilidadController {
     @Param('resourcePath') resourcePath: string,
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
-    @Req() request: Request,
+    @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     this.assertTransaccionResource(resourcePath, 'revert');
-    return this.accounting.revertirAsiento(id, body, request.user?.idPersona);
+    return this.anulacion.revertir(id, body, solicitud);
   }
 
   /**
