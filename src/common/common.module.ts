@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
+import { RegistroAuditoriaService } from './auditoria/registro-auditoria.service';
 import { IdempotenciaService } from './idempotencia/idempotencia.service';
 import { RequestContextMiddleware } from './middleware/request-context.middleware';
+import { AlcanceTutorService } from './propiedad/alcance-tutor';
+import { RecursoPropioService } from './propiedad/recurso-propio.service';
 import { CrudRepository } from './repositories/crud.repository';
 import { AttemptLimiterService } from './security/attempt-limiter.service';
 import { PasswordHasherService } from './security/password-hasher.service';
@@ -21,6 +24,9 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     RedisService,
     PasswordHasherService,
     AttemptLimiterService,
+    RegistroAuditoriaService,
+    AlcanceTutorService,
+    RecursoPropioService,
     RequestContextMiddleware,
   ],
   exports: [
@@ -33,6 +39,9 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     RedisService,
     PasswordHasherService,
     AttemptLimiterService,
+    RegistroAuditoriaService,
+    AlcanceTutorService,
+    RecursoPropioService,
   ],
 })
 export class CommonModule {}

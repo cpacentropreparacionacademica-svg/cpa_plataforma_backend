@@ -11,6 +11,7 @@ import { RequestContextMiddleware } from './common/middleware/request-context.mi
 import { validateEnvironment } from './config/environment.schema';
 import { DatabaseModule } from './database/database.module';
 import { AdministracionModule } from './modules/administracion/administracion.module';
+import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CatalogosModule } from './modules/catalogos/catalogos.module';
 import { ContabilidadModule } from './modules/contabilidad/contabilidad.module';
@@ -23,6 +24,7 @@ import { ReporteriaModule } from './modules/reporteria/reporteria.module';
 import { SeguridadModule } from './modules/seguridad/seguridad.module';
 import { ServiciosEducativosModule } from './modules/servicios_educativos/servicios_educativos.module';
 import { SocietarioModule } from './modules/societario/societario.module';
+import { TutoriaModule } from './modules/tutoria/tutoria.module';
 
 @Module({
   imports: [
@@ -43,6 +45,8 @@ import { SocietarioModule } from './modules/societario/societario.module';
     ServiciosEducativosModule,
     SocietarioModule,
     ReporteriaModule,
+    TutoriaModule,
+    AuditoriaModule,
   ],
   providers: [
     // La sesión va primero: el cupo se cuenta por usuario y solo por IP si no hay sesión.
