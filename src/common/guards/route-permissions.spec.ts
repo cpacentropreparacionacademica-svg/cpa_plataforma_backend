@@ -1,5 +1,5 @@
 import { ExecutionContext, ForbiddenException, Type } from '@nestjs/common';
-import { MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { PATH_METADATA } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { AppModule } from '../../app.module';
@@ -8,23 +8,14 @@ import { AUTHENTICATED_ONLY_KEY } from '../decorators/authenticated-only.decorat
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { REQUIRE_PERMISSION_KEY, RequirePermission } from '../decorators/require-permission.decorator';
 import { RESOURCE_MODULE_KEY } from '../decorators/resource-module.decorator';
+import { controladoresDe } from '../../../test/support/rutas';
 import { PermissionService } from '../services/permission.service';
 import { PermissionGuard } from './permission.guard';
 
 type Handler = (...parameters: unknown[]) => unknown;
 
-/** Todos los controladores que cuelgan de AppModule, siguiendo los imports. */
-function collectControllers(module: unknown, seen = new Set<unknown>()): Type[] {
-  const target = (module as { module?: unknown })?.module ?? module;
-  if (typeof target !== 'function' || seen.has(target)) return [];
-  seen.add(target);
-  const imports = (Reflect.getMetadata(MODULE_METADATA.IMPORTS, target) ?? []) as unknown[];
-  const controllers = (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, target) ?? []) as Type[];
-  return [...controllers, ...imports.flatMap((item) => collectControllers(item, seen))];
-}
-
 function collectRoutes(): Array<{ name: string; path: string; handler: Handler; controller: Type }> {
-  return collectControllers(AppModule).flatMap((controller) =>
+  return controladoresDe(AppModule).flatMap((controller) =>
     Object.getOwnPropertyNames(controller.prototype).flatMap((name) => {
       if (name === 'constructor') return [];
       const handler = (controller.prototype as Record<string, Handler>)[name];

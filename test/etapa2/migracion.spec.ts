@@ -1,0 +1,123 @@
+import { readFileSync } from 'fs';
+import path from 'path';
+import { Client } from 'pg';
+import { PERMISOS } from '../../src/common/permisos/permisos.catalogo';
+import { leerCuentaDeAcceso } from '../../src/common/permisos/permisos-efectivos';
+import { crearEntorno, Entorno, Fila } from '../etapa1/entorno';
+import { migrarHastaAntesDe } from './migraciones-anteriores';
+
+jest.setTimeout(240000);
+
+const REABRIR = 'CONTABILIDAD.PERIODO.REABRIR';
+const PERSONALIZADO = 990001;
+const DIRECTO = 990002;
+
+let e: Entorno;
+/** Permisos en vigor de cada usuario antes de migrar. */
+const antes = new Map<number, Set<string>>();
+let asignaciones: Fila[];
+
+const LEER_ASIGNACIONES = `
+  SELECT 'rol' AS tipo, id_rol AS a, id_permiso AS b, true AS permitido FROM seguridad.rol_permiso
+  UNION ALL SELECT 'usuario', id_persona, id_permiso, permitido FROM seguridad.usuario_permiso
+  UNION ALL SELECT 'usuario_rol', id_persona, id_rol, true FROM seguridad.usuario_rol`;
+
+async function datosAnteriores(cliente: Client): Promise<void> {
+  await cliente.query(`
+    INSERT INTO seguridad.rol (codigo, nombre) VALUES ('ROL_PROPIO', 'Rol de la instalación');
+    INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
+      SELECT r.id_rol, p.id_permiso FROM seguridad.rol r, seguridad.permiso p
+       WHERE r.codigo = 'ROL_PROPIO'
+         AND p.codigo IN ('INFRA.SUCURSAL.VER', 'PERSONA.ESTUDIANTES.VER', 'CONTABILIDAD.CUENTA.READ');
+    INSERT INTO persona.persona (id_persona, nombres) VALUES (${PERSONALIZADO}, 'Uno'), (${DIRECTO}, 'Dos');
+    INSERT INTO persona.persona_usuario (id_persona, nombre_usuario, contrasena_hash)
+      VALUES (${PERSONALIZADO}, 'prueba.uno', 'x'), (${DIRECTO}, 'prueba.dos', 'x');
+    INSERT INTO seguridad.usuario_rol (id_persona, id_rol)
+      SELECT ${PERSONALIZADO}, id_rol FROM seguridad.rol WHERE codigo = 'ROL_PROPIO'
+      UNION ALL SELECT ${DIRECTO}, id_rol FROM seguridad.rol WHERE codigo = 'CONTADOR';
+    INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
+      SELECT ${DIRECTO}, id_permiso, codigo <> 'CONTAB.TRANSACCION.ANULAR' FROM seguridad.permiso
+       WHERE codigo IN ('INFRA.TIENDA.VER', 'PERSONA.PADRES.VER', 'CONTAB.TRANSACCION.ANULAR')`);
+}
+
+beforeAll(async () => {
+  e = await crearEntorno('catalogo_anterior', {
+    preparar: async (cliente) => {
+      await migrarHastaAntesDe(cliente, '050');
+      await datosAnteriores(cliente);
+      const consultable = { query: async (sql: string, v?: unknown[]) => (await cliente.query(sql, v)).rows } as never;
+      const { rows } = await cliente.query('SELECT id_persona FROM persona.persona_usuario');
+      for (const { id_persona: id } of rows) {
+        antes.set(Number(id), new Set((await leerCuentaDeAcceso(consultable, id)).permisos));
+      }
+      asignaciones = (await cliente.query(LEER_ASIGNACIONES)).rows;
+    },
+  });
+});
+afterAll(() => e?.cerrar());
+
+const permisosDe = async (id: number) => (await leerCuentaDeAcceso(e.db, id)).permisos;
+
+it('nadie pierde un permiso que funcionara, salvo reabrir', async () => {
+  expect(antes.size).toBeGreaterThanOrEqual(5);
+  for (const [id, previos] of antes) {
+    const ahora = await permisosDe(id);
+    const negado = id === DIRECTO ? ['CONTABILIDAD.TRANSACCION.REVERT'] : [];
+    const perdidos = [...previos].filter((codigo) => PERMISOS.has(codigo) && !ahora.has(codigo));
+    expect([id, perdidos.filter((codigo) => codigo !== REABRIR && !negado.includes(codigo))]).toEqual([id, []]);
+  }
+});
+
+it('los tres usuarios de la instalación conservan sus roles y su marca', async () => {
+  const filas = await e.sql(
+    `SELECT u.nombre_usuario, u.es_super_usuario, array_agg(r.codigo::text ORDER BY r.codigo) AS roles
+       FROM persona.persona_usuario u JOIN seguridad.usuario_rol ur USING (id_persona) JOIN seguridad.rol r USING (id_rol)
+      WHERE u.id_persona <> ALL ($1::bigint[]) GROUP BY 1, 2 ORDER BY 1`,
+    [[PERSONALIZADO, DIRECTO]],
+  );
+  expect(filas.map((f) => [f.es_super_usuario, f.roles])).toEqual([
+    [true, ['ADMIN_GENERAL', 'SUPER_ADMIN']],
+    [false, ['CONTADOR', 'CONTADOR_GENERAL', 'REPORTERIA_CONTABLE']],
+    [true, ['ADMIN_GENERAL', 'SUPER_ADMIN']],
+  ]);
+});
+
+it('ninguna asignación anterior se borra, salvo reabrir', async () => {
+  const clave = (f: Fila) => `${f.tipo}/${f.a}/${f.b}/${f.permitido}`;
+  const ahora = new Set((await e.sql(LEER_ASIGNACIONES)).map(clave));
+  const faltan = asignaciones.filter((f) => !ahora.has(clave(f)));
+  const [reabrir] = await e.sql('SELECT id_permiso FROM seguridad.permiso WHERE codigo = $1', [REABRIR]);
+  expect(new Set(faltan.map((f) => `${f.tipo}/${f.b}`))).toEqual(new Set([`rol/${reabrir.id_permiso}`]));
+});
+
+it('traduce lo personalizado; lo que abriría datos personales queda por decidir y anotado', async () => {
+  const propio = await permisosDe(PERSONALIZADO);
+  expect([...propio].sort()).toEqual(['CONTABILIDAD.CUENTA.READ', 'INFRAESTRUCTURA.SUCURSAL.READ']);
+  const directo = await permisosDe(DIRECTO);
+  expect(directo.has('INFRAESTRUCTURA.TIENDA.READ')).toBe(true);
+  expect(directo.has('PERSONAS.PERSONA_PADRE.READ')).toBe(false);
+  // Una negación escrita con el código antiguo se respeta con el vigente.
+  expect(directo.has('CONTABILIDAD.TRANSACCION.REVERT')).toBe(false);
+  const notas = await e.sql(
+    `SELECT detalle->>'codigo_antiguo' AS codigo FROM seguridad.auditoria WHERE accion = 'PERMISO_SIN_TRADUCIR' ORDER BY 1`,
+  );
+  expect(notas.map(({ codigo }) => codigo)).toEqual(['PERSONA.ESTUDIANTES.VER', 'PERSONA.PADRES.VER']);
+});
+
+it('repetir las migraciones no cambia nada', async () => {
+  const foto = async () => [
+    await e.sql(`${LEER_ASIGNACIONES} ORDER BY 1, 2, 3`),
+    await e.sql('SELECT id_permiso, codigo, descripcion, estado_registro FROM seguridad.permiso ORDER BY 1'),
+    await e.sql('SELECT id_rol, codigo, clase FROM seguridad.rol ORDER BY 1'),
+  ];
+  const primera = await foto();
+  for (const archivo of [
+    '050_auditoria.sql',
+    '051_catalogo_unico_de_permisos.sql',
+    '052_tutor_y_sus_estudiantes.sql',
+  ]) {
+    const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
+    await e.db.transaction((manager) => manager.query(sql));
+  }
+  expect(await foto()).toEqual(primera);
+});
