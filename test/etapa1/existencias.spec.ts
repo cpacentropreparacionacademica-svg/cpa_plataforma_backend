@@ -1,5 +1,5 @@
 import { descuadres } from './cuadre';
-import { crearLote, crearProducto } from './datos';
+import { crearEscuela, crearLote, crearProducto } from './datos';
 import { crearEntorno, Entorno, Fila } from './entorno';
 
 jest.setTimeout(240000);
@@ -146,6 +146,22 @@ it('dar de baja un lote agotado no cambia el valor de los demás', async () => {
   await e.ok('put', `inventario/bien-lote/${agotado}`, { estado_registro: 'Inactivo' });
   expect(await saldo(bien)).toEqual([10, 150]);
   expect((await venderOk(bien, 10)).costo_total).toBe(150);
+});
+
+it('de un espacio a otro, sin tipo, es un traspaso y no cambia el saldo', async () => {
+  const { id_aula, id_edificio } = await crearEscuela(e);
+  const [otra] = await e.sql(
+    `INSERT INTO infraestructura.espacio (id_edificio, tipo, tipo_aula, nombre) VALUES ($1, 'AULA', 'TEORIA', 'Depósito')
+     RETURNING id_espacio`,
+    [id_edificio],
+  );
+  const bien = await crearProducto(e);
+  const id_lote = await crearLote(e, bien, 5, 5);
+  const datos = { id_bien: bien, id_lote, cantidad: 2, id_espacio_salida: id_aula };
+  const traspaso = await mover({ ...datos, id_espacio_entrada: otra.id_espacio });
+  expect([traspaso.status, traspaso.body.data.tipo_movimiento]).toEqual([201, 'TRASPASO']);
+  expect((await mover({ ...datos, id_espacio_entrada: id_aula })).status).toBe(422);
+  expect(await saldo(bien)).toEqual([5, 25]);
 });
 
 it('una venta que suma 0 no se registra', async () => {

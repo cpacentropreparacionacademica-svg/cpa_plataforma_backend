@@ -213,6 +213,11 @@ BEGIN
       MESSAGE = 'El movimiento de inventario pertenece a una venta contabilizada y no se edita. Anula la venta.';
   END IF;
 
+  -- De un espacio a otro distinto solo puede ser un traspaso: la pantalla actual no envía el tipo.
+  IF TG_OP = 'INSERT' AND NEW.tipo_movimiento IS NULL AND NEW.id_espacio_entrada <> NEW.id_espacio_salida THEN
+    NEW.tipo_movimiento := 'TRASPASO';
+  END IF;
+
   IF TG_OP <> 'DELETE' AND inventario.fn_signo_movimiento(
        NEW.tipo_movimiento, NEW.id_espacio_entrada, NEW.id_espacio_salida, 'Activo') = 0
      AND (NEW.tipo_movimiento IS DISTINCT FROM 'TRASPASO'
