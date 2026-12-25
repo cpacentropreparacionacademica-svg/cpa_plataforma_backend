@@ -3,6 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
 import { assertPasswordPolicy, generateTemporaryPassword, isRetiredPassword } from '../../common/security/password-policy';
+import { RegistroAuditoriaService } from '../../common/auditoria/registro-auditoria.service';
+import { GrantPolicyService } from '../../common/services/grant-policy.service';
+import { construirMenu, pantallaDeInicio } from '../../common/permisos/menu.catalogo';
 import { OpaqueSessionService } from '../../common/services/opaque-session.service';
 import { AuthUser } from '../../common/types/auth-user.type';
 import { generateOpaqueToken } from '../../common/utils/crypto.util';
@@ -20,6 +23,8 @@ export class AuthService {
     private readonly passwords: PasswordHasherService,
     private readonly throttle: LoginThrottleService,
     private readonly config: ConfigService,
+    private readonly grants: GrantPolicyService,
+    private readonly auditoria: RegistroAuditoriaService,
   ) {}
 
   async login(dto: LoginDto, params: { ip?: string | null; userAgent?: string | null }, response: Response) {
@@ -37,7 +42,10 @@ export class AuthService {
       : { valid: false, needsUpgrade: false };
     // Un hash que no es scrypt se comprueba al instante: se iguala el tiempo con el resto.
     if (!user?.contrasena_hash.startsWith('scrypt$')) await this.passwords.simulateVerification(dto.password);
-    if (!user || !verification.valid) throw new UnauthorizedException(INVALID_CREDENTIALS);
+    if (!user || !verification.valid) {
+      await this.auditoria.evento('INGRESO_FALLIDO', 'persona.persona_usuario', user?.id_persona);
+      throw new UnauthorizedException(INVALID_CREDENTIALS);
+    }
 
     // La clave era correcta: a partir de aquí el mensaje puede decir la verdad.
     await this.throttle.loginSucceeded(attempt);
@@ -86,6 +94,35 @@ export class AuthService {
     return { success: true, message: 'Sesión obtenida correctamente.', data: await this.buildSessionPayload(user) };
   }
 
+  /** Lo que esta persona puede usar, listo para pintar el menú. */
+  async menu(personId: string) {
+    const user = await this.repository.getUserByIdPersona(personId);
+    if (!user) throw new NotFoundException('Usuario no encontrado.');
+    const [roles, permissions, ficha] = await Promise.all([
+      this.repository.getRolesByIdPersona(personId),
+      this.repository.getEffectivePermissionsByIdPersona(personId),
+      this.repository.getFicha(personId),
+    ]);
+    const permisos = permissions.map(({ codigo }) => codigo);
+    return {
+      success: true,
+      message: 'Menú obtenido.',
+      data: {
+        usuario: {
+          id_persona: String(user.id_persona),
+          nombre_usuario: user.nombre_usuario,
+          nombre: [user.nombres, user.apellidos].filter(Boolean).join(' '),
+          es_super_usuario: user.es_super_usuario,
+        },
+        roles: roles.map(({ codigo, nombre, clase }) => ({ codigo, nombre, clase })),
+        ficha,
+        inicio: pantallaDeInicio(roles.map(({ codigo }) => codigo), user.es_super_usuario),
+        permisos,
+        menu: construirMenu(new Set(permisos), ficha.id_tutor !== null),
+      },
+    };
+  }
+
   async logout(sessionToken: string | undefined, response: Response) {
     if (sessionToken) await this.sessions.closeSession(sessionToken);
     this.clearSessionCookie(response);
@@ -130,9 +167,7 @@ export class AuthService {
     }
     const target = await this.repository.getUserByIdPersona(targetId);
     if (!target) throw new NotFoundException('Usuario no encontrado.');
-    if (!actor.es_super_usuario && !(await this.repository.hasAllPermissionsOf(actor.idPersona, targetId))) {
-      throw new ForbiddenException('No puedes asignar la clave de un usuario con más permisos que tú.');
-    }
+    await this.grants.assertCanManageAccount(actor.idPersona, targetId);
 
     const temporaryPassword = generateTemporaryPassword();
     await this.repository.setPassword({
@@ -194,9 +229,10 @@ export class AuthService {
   }
 
   private async buildSessionPayload(user: DbUser, session?: Record<string, unknown>, sessionToken?: string) {
-    const [roles, permissions] = await Promise.all([
+    const [roles, permissions, ficha] = await Promise.all([
       this.repository.getRolesByIdPersona(String(user.id_persona)),
       this.repository.getEffectivePermissionsByIdPersona(String(user.id_persona)),
+      this.repository.getFicha(String(user.id_persona)),
     ]);
     const normalizedPermissions = permissions.map((permission) => ({
       ...permission,
@@ -216,6 +252,7 @@ export class AuthService {
     }));
     return {
       user: this.toSafeUser(user),
+      ficha,
       session: session ? { ...session, permissions: normalizedPermissions, permisos: normalizedPermissions } : undefined,
       sessionToken,
       tokenType: sessionToken ? 'Opaque' : undefined,

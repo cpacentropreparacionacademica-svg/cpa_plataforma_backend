@@ -9,6 +9,10 @@ Las cuentas que siembran las migraciones nacen bloqueadas: no tienen ninguna cla
 3. Entrar. El sistema obliga a cambiar la clave.
 4. Quitar las dos variables. Si quedan puestas no hacen nada: solo actúan cuando ningún superusuario activo tiene una clave que sirva para entrar (una clave inicial publicada no sirve).
 
+## Dar acceso a alguien
+
+`POST /api/personas/acceso` sobre la ficha que ya existe (tutor, empleado o persona). Genera una clave temporal que se muestra una sola vez y que hay que cambiar al entrar. Los roles que se ofrecen son los de clase `OPERATIVO`; los `HEREDADO` se conservan para quien ya los tiene.
+
 ## Asignar una clave temporal
 
 `POST /api/auth/usuarios/:idPersona/clave-temporal`, con el permiso `SISTEMA.USUARIOS.RESET_PASSWORD`. La respuesta muestra la clave una sola vez, cierra las sesiones de esa persona y la obliga a cambiarla. No se puede asignar a la propia cuenta, a un superusuario sin serlo, ni a quien tenga permisos que uno no tiene.
@@ -32,7 +36,9 @@ ROTATE_USERNAME=<usuario> ROTATE_PASSWORD='<clave nueva>' node scripts/rotate-le
 ## Quién puede dar acceso
 
 - La marca de superusuario, y cualquier cambio en una cuenta que la tiene, son solo de otro superusuario.
-- Un rol o un permiso solo lo asigna quien ya posee todo lo que concede. Administración general puede asignar todos los roles operativos, no `SUPER_ADMIN`.
+- Un rol o un permiso solo lo asigna quien ya posee todo lo que concede. Administración y Dirección dan los roles de administración, coordinación, tutor y cajero; el de contador lo da un superusuario o administración general; el de dirección, un superusuario u otra persona de dirección.
+- Quitar roles, desactivar, dar una clave temporal o cambiar el correo de alguien exige tener al menos sus permisos.
+- El catálogo está en `src/common/permisos/`. Cambiar un rol es editarlo ahí y escribir la migración equivalente: una prueba compara los dos.
 
 ## Qué cierra una sesión
 

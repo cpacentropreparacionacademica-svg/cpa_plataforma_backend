@@ -23,6 +23,14 @@ export interface DbRole {
   codigo: string;
   nombre: string;
   descripcion?: string | null;
+  /** OPERATIVO, HEREDADO o PERSONALIZADO. */
+  clase: string;
+}
+
+/** Fichas activas de la persona que inició sesión. */
+export interface DbFicha {
+  id_tutor: string | null;
+  id_empleado: string | null;
 }
 
 export interface DbPermission {
@@ -70,7 +78,7 @@ export class AuthRepository {
 
   async getRolesByIdPersona(personId: string): Promise<DbRole[]> {
     return this.dataSource.query(
-      `SELECT DISTINCT r.id_rol, r.codigo, r.nombre, r.descripcion
+      `SELECT DISTINCT r.id_rol, r.codigo, r.nombre, r.descripcion, r.clase
        FROM seguridad.usuario_rol ur
        INNER JOIN seguridad.rol r ON r.id_rol = ur.id_rol
        WHERE ur.id_persona = $1
@@ -79,6 +87,16 @@ export class AuthRepository {
        ORDER BY r.codigo ASC`,
       [personId],
     ) as Promise<DbRole[]>;
+  }
+
+  async getFicha(personId: string): Promise<DbFicha> {
+    const [ficha] = await this.dataSource.query(
+      `SELECT (SELECT id_tutor FROM persona.persona_tutor WHERE id_persona = $1 AND estado_registro IS NOT FALSE) AS id_tutor,
+              (SELECT id_empleado FROM administracion.empleado
+                WHERE id_persona = $1 AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo') AS id_empleado`,
+      [personId],
+    ) as DbFicha[];
+    return ficha;
   }
 
   async getEffectivePermissionsByIdPersona(personId: string): Promise<DbPermission[]> {
@@ -127,17 +145,6 @@ export class AuthRepository {
         FROM ranked ORDER BY COALESCE(modulo, ''), codigo ASC`,
       [personId],
     ) as Promise<DbPermission[]>;
-  }
-
-  async hasAllPermissionsOf(actorId: string, targetId: string): Promise<boolean> {
-    const target = await this.getUserByIdPersona(targetId);
-    if (target?.es_super_usuario) return false;
-    const [actorPermissions, targetPermissions] = await Promise.all([
-      this.getEffectivePermissionsByIdPersona(actorId),
-      this.getEffectivePermissionsByIdPersona(targetId),
-    ]);
-    const owned = new Set(actorPermissions.map((permission) => permission.codigo));
-    return targetPermissions.every((permission) => owned.has(permission.codigo));
   }
 
   async createUser(payload: { id_persona: string; nombre_usuario: string; password: string; tipo_usuario?: string }): Promise<DbUser | null> {
