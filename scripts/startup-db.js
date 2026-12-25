@@ -7,6 +7,11 @@
  *      checksum y advisory lock, de modo que sólo corre lo que falta.
  *   2. Los seeds declarados en IDEMPOTENT_SEEDS, que se re-ejecutan SIEMPRE.
  *
+ *   3. El primer acceso de una instalación nueva (`scripts/bootstrap-admin.js`), que
+ *      no hace nada si ya existe un superusuario con clave propia.
+ *
+ * Ninguno de los tres pasos cambia la clave de una cuenta en uso.
+ *
  * El segundo paso existe porque un seed de catálogo no es un cambio de esquema:
  * debe converger en cada arranque. Si mañana se agregan más colegios o se
  * corrige un producto en el archivo de seed, un reinicio basta para que la base
@@ -22,6 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { Client } = require('pg');
+const { runBootstrapAdmin } = require('./bootstrap-admin');
 const { loadProjectEnv } = require('./official-user-utils');
 
 const SEED_LOCK_KEY = 187294662;
@@ -118,6 +124,7 @@ async function prepareDatabase(rootDirectory = path.resolve(__dirname, '..')) {
     console.log('MIGRATE_ON_START=false: se omiten las migraciones de arranque.');
   } else {
     await runMigrations(rootDirectory);
+    await runBootstrapAdmin();
   }
 
   if (isDisabled('SEED_ON_START')) {

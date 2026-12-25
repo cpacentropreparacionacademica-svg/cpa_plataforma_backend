@@ -1,14 +1,13 @@
 import 'reflect-metadata';
 import { execFileSync } from 'child_process';
 import path from 'path';
-import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { Response } from 'supertest';
 import { DataSource } from 'typeorm';
-import { assertSmokeTargetIsLocal } from '../smoke-db-guard';
+import { assertDisposableDatabase } from '../support/disposable-database';
 
 export type Fila = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -59,8 +58,8 @@ async function administrar(sentencia: string): Promise<void> {
  * contabilidad, no el inicio de sesión.
  */
 export async function crearEntorno(nombre: string): Promise<Entorno> {
-  assertSmokeTargetIsLocal(`La suite ${nombre}`);
-  const base = `cpa_prueba_${nombre}_${process.pid}`;
+  const base = `cpa_desechable_${nombre}_${process.pid}`;
+  assertDisposableDatabase({ ...process.env, PGDATABASE: base });
   await administrar(`DROP DATABASE IF EXISTS ${base} WITH (FORCE)`);
   await administrar(`CREATE DATABASE ${base}`);
   try {
@@ -77,14 +76,14 @@ async function levantar(base: string): Promise<Entorno> {
     DATABASE_URL: '',
     AUTH_REQUIRED: 'true',
     RATE_LIMIT_MAX: '100000',
+    PUBLIC_RATE_LIMIT_MAX: '100000',
     SMOKE_DRY_RUN_CRUD_WRITES: 'false',
   });
   execFileSync('node', ['scripts/migrate-prod.js'], { cwd: RAIZ, env: process.env, stdio: 'pipe' });
 
   // Se importan aquí para que lean la configuración ya apuntada a la base desechable.
   const { AppModule } = await import('../../src/app.module');
-  const { AllExceptionsFilter } = await import('../../src/common/filters/all-exceptions.filter');
-  const { ResponseEnvelopeInterceptor } = await import('../../src/common/interceptors/response-envelope.interceptor');
+  const { configureApplication } = await import('../../src/app.setup');
   const { PermissionService } = await import('../../src/common/services/permission.service');
   const { OpaqueSessionService } = await import('../../src/common/services/opaque-session.service');
 
@@ -101,11 +100,8 @@ async function levantar(base: string): Promise<Entorno> {
       }),
     })
     .compile();
-  const app = modulo.createNestApplication({ logger: false });
-  app.setGlobalPrefix('api');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)), new ResponseEnvelopeInterceptor());
+  const app = modulo.createNestApplication({ logger: false, bodyParser: false });
+  configureApplication(app);
   // Un único puerto: supertest abre uno por llamada si la API no está escuchando.
   await app.listen(0, '127.0.0.1');
   const db = app.get(DataSource);

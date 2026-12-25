@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Unauthor
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { ALLOW_PENDING_PASSWORD_KEY, AUTHENTICATED_ONLY_KEY } from '../decorators/authenticated-only.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { REQUIRE_PERMISSION_KEY } from '../decorators/require-permission.decorator';
 import { RESOURCE_MODULE_KEY } from '../decorators/resource-module.decorator';
@@ -15,6 +16,14 @@ type RequestWithAuth = Request & {
 
 type CrudAction = 'create' | 'read' | 'update';
 
+/** El frontend reconoce este código para llevar al usuario a cambiar su clave. */
+export const PASSWORD_CHANGE_REQUIRED_CODE = 'CAMBIO_CLAVE_OBLIGATORIO';
+
+/**
+ * Niega por defecto: una ruta pasa si es pública, si declara @AuthenticatedOnly /
+ * @OwnAccount, o si el usuario tiene el permiso que la ruta o su recurso exigen. Una ruta
+ * que no declara nada, un recurso desconocido o un permiso vacío responden 403.
+ */
 @Injectable()
 export class PermissionGuard implements CanActivate {
   constructor(
@@ -41,45 +50,44 @@ export class PermissionGuard implements CanActivate {
       throw new UnauthorizedException('Usuario no autenticado.');
     }
 
-    if (user.es_super_usuario) return true;
+    const targets = [context.getHandler(), context.getClass()];
 
-    const userId = user.idPersona ?? user.id_persona;
-
-    /**
-     * Los endpoints de ruta literal (sin `:resourcePath`) declaran su permiso con
-     * @RequirePermission. Sin esto el guard no tenía nada que evaluar y dejaba pasar
-     * operaciones contables sensibles a cualquier usuario autenticado.
-     */
-    const explicitPermission = this.reflector.getAllAndOverride<string>(REQUIRE_PERMISSION_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-
-    if (explicitPermission) {
-      await this.assertPermission(String(userId), explicitPermission);
-      return true;
+    if (
+      user.debe_cambiar_contrasena &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD_KEY, targets)
+    ) {
+      throw new ForbiddenException({
+        message: 'Tu clave es temporal. Cámbiala para continuar.',
+        code: PASSWORD_CHANGE_REQUIRED_CODE,
+      });
     }
 
-    const moduleName = this.reflector.getAllAndOverride<string>(RESOURCE_MODULE_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    if (user.es_super_usuario) return true;
+    if (this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY_KEY, targets)) return true;
 
-    const resourcePath = this.normalizeParam(request.params?.resourcePath);
+    const requiredPermission = this.resolveRequiredPermission(request, targets);
+    if (!requiredPermission) throw new ForbiddenException('No tienes permiso para usar esta función.');
 
-    if (!moduleName || !resourcePath) return true;
-
-    const resource = getResourceConfig(moduleName, resourcePath);
-    if (!resource) return true;
-
-    const action = this.resolveCrudAction(request.method);
-    const requiredPermission = resource.permissions?.[action];
-
-    if (!requiredPermission) return true;
-
-    await this.assertPermission(String(userId), requiredPermission);
-
+    await this.assertPermission(String(user.idPersona ?? user.id_persona), requiredPermission);
     return true;
+  }
+
+  /**
+   * Los endpoints de ruta literal (sin `:resourcePath`) declaran su permiso con
+   * @RequirePermission; los del CRUD genérico lo toman del registro de recursos.
+   */
+  private resolveRequiredPermission(
+    request: Request,
+    targets: Parameters<Reflector['getAllAndOverride']>[1],
+  ): string | undefined {
+    const explicitPermission = this.reflector.getAllAndOverride<string | undefined>(REQUIRE_PERMISSION_KEY, targets);
+    if (explicitPermission !== undefined) return explicitPermission;
+
+    const moduleName = this.reflector.getAllAndOverride<string | undefined>(RESOURCE_MODULE_KEY, targets);
+    const resourcePath = this.normalizeParam(request.params?.resourcePath);
+    if (!moduleName || !resourcePath) return undefined;
+
+    return getResourceConfig(moduleName, resourcePath)?.permissions?.[this.resolveCrudAction(request.method)];
   }
 
   private async assertPermission(userId: string, permission: string): Promise<void> {

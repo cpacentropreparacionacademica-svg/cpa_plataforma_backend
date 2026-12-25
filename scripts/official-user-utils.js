@@ -202,6 +202,14 @@ async function seedOfficialUser(options = {}) {
   await client.connect();
   try {
     await client.query('BEGIN');
+    // Un TEST_USER_ID que ya es de otra cuenta la renombraba y le quitaba sus roles.
+    const occupied = await client.query(
+      `SELECT 1 FROM persona.persona_usuario WHERE id_persona = $1 AND LOWER(nombre_usuario) <> LOWER($2)`,
+      [testUser.idPersona, testUser.username],
+    );
+    if (occupied.rowCount > 0) {
+      throw new Error('TEST_USER_ID pertenece a otra cuenta. Usa un identificador libre.');
+    }
     const cleaned = await cleanOfficialUserData(client, testUser);
 
     await client.query(

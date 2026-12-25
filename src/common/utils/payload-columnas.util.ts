@@ -1,5 +1,6 @@
 import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../errors/error-negocio';
+import { SENSITIVE_FIELDS } from '../security/sensitive-fields';
 import { etiquetaCampo } from './database-error-mensajes';
 import { aHoraDeNegocio, exigirFecha } from './fecha-negocio.util';
 import { normalizarMotivoClase } from './motivo-clase.util';
@@ -27,6 +28,8 @@ const CAMPOS_DE_AUDITORIA = new Set([
   'created_at',
   'updated_at',
   'deleted_at',
+  // La gobierna el cambio de clave, no la edición del usuario.
+  'debe_cambiar_contrasena',
 ]);
 
 const LIMITE_POR_DEFECTO = 20;
@@ -52,6 +55,15 @@ export function prepararPayload(
 ): Record<string, unknown> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new BadRequestException('El cuerpo de la solicitud debe ser un objeto JSON válido.');
+  }
+
+  // Estas columnas no figuran en `columnas`; se rechazan para no ignorar el intento en silencio.
+  for (const campo of SENSITIVE_FIELDS) {
+    if (!payload[campo]) continue;
+    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El campo ${campo} no se puede modificar desde aquí.`, {
+      code: 'DATO_INVALIDO',
+      field: campo,
+    });
   }
 
   const resultado: Record<string, unknown> = {};

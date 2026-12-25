@@ -2,9 +2,8 @@ name: Hardening CI
 
 on:
   push:
-    branches: [main, HARDENING]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
@@ -18,6 +17,39 @@ jobs:
     name: Build, test and dependency gate
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cpa_ci
+          POSTGRES_USER: cpa_ci
+          POSTGRES_PASSWORD: solo-para-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cpa_ci -d cpa_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    # Base efímera de esta ejecución. Las pruebas fallan si falta o si su nombre no declara
+    # que es desechable (test/support/disposable-database.ts).
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: cpa_ci
+      PGUSER: cpa_ci
+      PGPASSWORD: solo-para-ci
+      PGSSLMODE: disable
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -33,6 +65,9 @@ jobs:
       - name: Install locked dependencies
         run: yarn install --immutable
 
+      - name: Check formatting
+        run: yarn format:check
+
       - name: Enforce source-size policy
         run: yarn check:source-size
 
@@ -41,6 +76,20 @@ jobs:
 
       - name: Lint
         run: yarn lint
+
+      - name: Migrate an empty database
+        run: yarn db:migrate:prod
+
+      - name: Migrate again without applying anything
+        run: |
+          yarn db:migrate:prod | tee "$RUNNER_TEMP/segunda.log"
+          if grep -q '^RUN' "$RUNNER_TEMP/segunda.log"; then
+            echo 'La segunda pasada volvió a ejecutar migraciones.' >&2
+            exit 1
+          fi
+
+      - name: Run the container startup sequence
+        run: yarn db:startup
 
       - name: Unit and integration tests
         run: yarn test:ci --coverage
@@ -55,6 +104,9 @@ jobs:
     name: Secret scanning
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout complete history
         uses: actions/checkout@v6
@@ -65,3 +117,4 @@ jobs:
         uses: gitleaks/gitleaks-action@v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'

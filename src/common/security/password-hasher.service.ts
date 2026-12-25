@@ -68,6 +68,14 @@ export class PasswordHasherService {
     }
   }
 
+  /**
+   * Gasta lo mismo que una verificación real. Se llama cuando la cuenta no existe, para
+   * que el tiempo de respuesta no revele qué usuarios están registrados.
+   */
+  async simulateVerification(password: string): Promise<void> {
+    await this.deriveKey(password, randomBytes(16), this.getParameters());
+  }
+
   private getParameters(): ScryptParameters {
     return {
       cost: Number(this.config.get<string>('PASSWORD_SCRYPT_COST', '16384')),

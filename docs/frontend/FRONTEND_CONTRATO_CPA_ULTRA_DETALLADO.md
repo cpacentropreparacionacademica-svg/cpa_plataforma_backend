@@ -39,7 +39,7 @@ Por compatibilidad histórica, el campo puede seguir llamándose `email`, aunque
 ```json
 {
   "email": "pablo.admin@cpa.com",
-  "password": "PabloAdmin2026!"
+  "password": "<tu-clave>"
 }
 ```
 
@@ -48,7 +48,7 @@ También acepta:
 ```json
 {
   "nombre_usuario": "pablo.admin",
-  "password": "PabloAdmin2026!"
+  "password": "<tu-clave>"
 }
 ```
 
@@ -57,7 +57,7 @@ O:
 ```json
 {
   "usuario": "pablo.admin",
-  "password": "PabloAdmin2026!"
+  "password": "<tu-clave>"
 }
 ```
 
@@ -65,16 +65,25 @@ O:
 
 | Nombre | Usuario | Password provisional | Rol |
 |---|---|---|---|
-| Pablo Arauz Caballero | `pablo.admin@cpa.com` o `pablo.admin` | `PabloAdmin2026!` | Super admin |
-| Maria Sonia Caballero | `maria.contador@cpa.com` o `maria.contador` | `MariaContador2026!` | Contador |
-| Katia Caballero Ardaya | `katia.admin@cpa.com` o `katia.admin` | `KatiaAdmin2026!` | Super admin |
+| Pablo Arauz Caballero | `pablo.admin@cpa.com` o `pablo.admin` | la entrega quien administra | Super admin |
+| Maria Sonia Caballero | `maria.contador@cpa.com` o `maria.contador` | la entrega quien administra | Contador |
+| Katia Caballero Ardaya | `katia.admin@cpa.com` o `katia.admin` | la entrega quien administra | Super admin |
 
 Notas:
 
 - No se inventaron correos reales.
 - Los correos `.test` fueron removidos para los usuarios base.
 - El login debe usar `nombre_usuario` hasta que el admin cargue correos reales.
-- Después del primer ingreso, se recomienda cambiar contraseñas.
+- Quien entra con una clave temporal debe cambiarla antes de usar el sistema (ver «Claves y sesión»).
+
+### Claves y sesión
+
+- `data.user.debe_cambiar_contrasena = true` (login y `me`): mostrar solo la pantalla de cambio de clave. Cualquier otra petición responde `403` con `code: "CAMBIO_CLAVE_OBLIGATORIO"`.
+- `POST /api/auth/privateAuth/change-password` con `{ "current_password", "new_password" }`. Clave de 12 a 128 caracteres, sin el nombre de usuario. `400` si la actual no coincide o la nueva no cumple; la sesión actual sigue y las demás se cierran.
+- `POST /api/auth/usuarios/:idPersona/clave-temporal` (permiso `SISTEMA.USUARIOS.RESET_PASSWORD`): devuelve `data.clave_temporal` una sola vez.
+- El login devuelve `data.deviceToken`. Guardarlo y reenviarlo como `device_token` en los siguientes login evita que un tercero que falle con esa cuenta la deje sin poder entrar desde este equipo.
+- `401` en cualquier petición: la sesión terminó (venció, se desactivó la cuenta o cambió la clave). Volver al login.
+- `429`: esperar los segundos de la cabecera `Retry-After`.
 
 ### Respuesta exitosa
 
@@ -89,11 +98,13 @@ Notas:
       "nombre_usuario": "pablo.admin",
       "tipo_usuario": "SUPER_ADMIN",
       "es_super_usuario": true,
+      "debe_cambiar_contrasena": false,
       "email": null,
       "nombres": "Pablo",
       "apellidos": "Arauz Caballero"
     },
     "sessionToken": "TOKEN_OPACO",
+    "deviceToken": "TOKEN_DE_EQUIPO",
     "tokenType": "Opaque"
   }
 }

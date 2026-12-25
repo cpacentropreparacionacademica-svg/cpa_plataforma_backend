@@ -48,8 +48,9 @@ services:
       #   correcto:   https://front.midominio.com
       #   incorrecto: front.midominio.com   https://front.midominio.com/
       - CORS_ORIGINS=${CORS_ORIGINS:?define CORS_ORIGINS con el dominio del frontend}
-      # Detrás del proxy de Coolify hay exactamente un salto de confianza.
-      - TRUST_PROXY=${TRUST_PROXY:-1}
+      # Saltos de confianza: Traefik (Coolify) y el nginx de delante. Con menos, todos
+      # los usuarios comparten la IP del proxy. Ver docs/runbooks/proxy-e-ip-real.md.
+      - TRUST_PROXY=${TRUST_PROXY:-2}
       - SWAGGER_ENABLED=${SWAGGER_ENABLED:-false}
 
       - PGHOST=${PGHOST:-postgres}
@@ -65,6 +66,18 @@ services:
       # Coolify sirve por HTTPS: la cookie debe viajar como secure.
       - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-true}
       - SESSION_SAME_SITE=${SESSION_SAME_SITE:-lax}
+      - ENABLE_TOKEN_PASSWORD_RESET=${ENABLE_TOKEN_PASSWORD_RESET:-false}
+      # Solo para el primer acceso de una instalación nueva; en una en marcha se ignoran.
+      - BOOTSTRAP_ADMIN_USERNAME=${BOOTSTRAP_ADMIN_USERNAME:-}
+      - BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD:-}
+
+      # Límites de uso. Ventanas en milisegundos (15 minutos).
+      - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-900000}
+      - RATE_LIMIT_MAX=${RATE_LIMIT_MAX:-600}
+      - PUBLIC_RATE_LIMIT_MAX=${PUBLIC_RATE_LIMIT_MAX:-300}
+      - LOGIN_RATE_LIMIT_WINDOW_MS=${LOGIN_RATE_LIMIT_WINDOW_MS:-900000}
+      - LOGIN_RATE_LIMIT_MAX=${LOGIN_RATE_LIMIT_MAX:-10}
+      - LOGIN_RATE_LIMIT_IP_MAX=${LOGIN_RATE_LIMIT_IP_MAX:-30}
 
       # `redis` es el nombre del servicio y sólo resuelve dentro de esta red.
       - REDIS_URL=redis://redis:6379

@@ -37,7 +37,6 @@ export function validateEnvironment(input: Environment): Environment {
     SESSION_TTL_MINUTES: readPositiveInteger(input, 'SESSION_TTL_MINUTES', 480),
     SESSION_COOKIE_SECURE: readBoolean(input, 'SESSION_COOKIE_SECURE', false),
     SESSION_SAME_SITE: readEnum(input, 'SESSION_SAME_SITE', 'lax', SAME_SITE_VALUES),
-    SESSION_CACHE_TTL_SECONDS: readPositiveInteger(input, 'SESSION_CACHE_TTL_SECONDS', 300),
     ALLOW_SESSION_HEADER: readBoolean(input, 'ALLOW_SESSION_HEADER', true),
     PASSWORD_SCRYPT_COST: readPowerOfTwo(input, 'PASSWORD_SCRYPT_COST', 16384),
     PASSWORD_SCRYPT_BLOCK_SIZE: readPositiveInteger(input, 'PASSWORD_SCRYPT_BLOCK_SIZE', 8),
@@ -50,10 +49,13 @@ export function validateEnvironment(input: Environment): Environment {
     REDIS_COMMAND_TIMEOUT_MS: readPositiveInteger(input, 'REDIS_COMMAND_TIMEOUT_MS', 1500),
     REDIS_MAX_RETRIES_PER_REQUEST: readNonNegativeInteger(input, 'REDIS_MAX_RETRIES_PER_REQUEST', 1),
     RATE_LIMIT_WINDOW_MS: readPositiveInteger(input, 'RATE_LIMIT_WINDOW_MS', 900000),
-    RATE_LIMIT_MAX: readPositiveInteger(input, 'RATE_LIMIT_MAX', 100),
+    RATE_LIMIT_MAX: readPositiveInteger(input, 'RATE_LIMIT_MAX', 600),
+    PUBLIC_RATE_LIMIT_MAX: readPositiveInteger(input, 'PUBLIC_RATE_LIMIT_MAX', 300),
     RATE_LIMIT_FALLBACK_MAX_BUCKETS: readPositiveInteger(input, 'RATE_LIMIT_FALLBACK_MAX_BUCKETS', 10000),
     LOGIN_RATE_LIMIT_WINDOW_MS: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_WINDOW_MS', 900000),
     LOGIN_RATE_LIMIT_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_MAX', 10),
+    LOGIN_RATE_LIMIT_IP_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_IP_MAX', 30),
+    ENABLE_TOKEN_PASSWORD_RESET: readBoolean(input, 'ENABLE_TOKEN_PASSWORD_RESET', false),
   };
 
   readEnum(environment, 'NODE_ENV', 'development', NODE_ENVIRONMENTS);
@@ -66,6 +68,8 @@ export function validateEnvironment(input: Environment): Environment {
     if (parseCorsOrigins(String(environment.CORS_ORIGINS)).length === 0) throw new Error('CORS_ORIGINS is required in production.');
     if (environment.AUTH_REQUIRED !== 'true') throw new Error('AUTH_REQUIRED cannot be false in production.');
     if (environment.SESSION_COOKIE_SECURE !== 'true') throw new Error('SESSION_COOKIE_SECURE must be true in production.');
+    // `true` acepta cualquier X-Forwarded-For: el cliente elegiría la IP con la que se le cuenta.
+    if (environment.TRUST_PROXY === 'true') throw new Error('TRUST_PROXY=true is forgeable; set the exact number of proxies.');
   }
   return environment;
 }

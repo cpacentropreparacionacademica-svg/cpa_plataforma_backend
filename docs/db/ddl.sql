@@ -18087,7 +18087,7 @@ INSERT INTO persona.persona_usuario VALUES (21, 'usuario.demo', '$2a$12$./4ei.7O
 INSERT INTO persona.persona_usuario VALUES (18, 'admin', '$2a$06$nNxGxLtQ5qbjkn2JWpAZfuzAi58lhVSV1BIJ.mR9r2zpHhvEh3OB2', 'ADMIN', 'Activo', '2026-01-07 16:19:37.41041+00', '2026-01-08 16:28:47.939393+00', 2, NULL, NULL, true);
 INSERT INTO persona.persona_usuario VALUES (36, 'usuario.demo_', '$2a$12$Rot0GU7VERhVy8DLWW2gaeUjsoBMptxI7iorrqKxww7IzS5DzIZ4a', 'OPERADOR', 'Activo', '2026-01-08 16:28:47.939393+00', NULL, 1, 18, NULL, false);
 INSERT INTO persona.persona_usuario VALUES (44, 'pedro.roca', '$2a$12$.zAfidZ/aoSwgU0xTUKZ1uk8jU1O7bDHwKs/UoFVh/uS4t6KljadW', 'ADMIN', 'Activo', '2026-01-17 14:14:05.613418+00', NULL, 1, 18, NULL, false);
-INSERT INTO persona.persona_usuario VALUES (50, 'maestro.prueba', 'e720b546415d9adc8dc7d64ad81b77a772d293d512aaa961a7d1c7f0f1908c0d', 'SUPER_ADMIN', 'Activo', '2026-05-16 18:45:49.649437+00', NULL, 1, NULL, NULL, true);
+INSERT INTO persona.persona_usuario VALUES (50, 'maestro.prueba', 'bloqueada:clave-inicial', 'SUPER_ADMIN', 'Activo', '2026-05-16 18:45:49.649437+00', NULL, 1, NULL, NULL, true);
 
 
 --

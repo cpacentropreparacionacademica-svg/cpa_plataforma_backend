@@ -1,22 +1,11 @@
 import 'reflect-metadata';
-import cookieParser from 'cookie-parser';
-import compression from 'compression';
-import helmet from 'helmet';
 import request from 'supertest';
 import type { Response as SupertestResponse } from 'supertest';
-import { ClassSerializerInterceptor, INestApplication, ValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { Reflector } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { AppModule } from '../src/app.module';
-import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter';
-import { ResponseEnvelopeInterceptor } from '../src/common/interceptors/response-envelope.interceptor';
+import { createTestApp, setSeedUserPassword, TEST_ORIGIN } from './support/test-app';
 import { RESOURCES } from '../src/modules/resource-registry';
 import { deleteSmokeAsientos } from './smoke-accounting-cleanup';
-import { assertSmokeTargetIsLocal } from './smoke-db-guard';
-
-const officialUtils = require('../scripts/official-user-utils');
 
 type HttpMethod = 'get' | 'post' | 'put' | 'patch';
 
@@ -137,33 +126,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '5.7.001',
 ];
 
-function configureEnvForSmokeFull(): void {
-  officialUtils.loadProjectEnv();
-  // Antes de levantar el módulo: el `.env` del proyecto apunta a producción y
-  // esta suite escribe con `SMOKE_DRY_RUN_CRUD_WRITES=false`.
-  assertSmokeTargetIsLocal('El smoke FULL');
-  process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-  process.env.AUTH_REQUIRED = 'true';
-  process.env.ENABLE_PUBLIC_SIGNUP = 'false';
-  process.env.RATE_LIMIT_MAX = process.env.SMOKE_RATE_LIMIT_MAX || '10000';
-  process.env.RATE_LIMIT_WINDOW_MS = process.env.SMOKE_RATE_LIMIT_WINDOW_MS || '900000';
-  process.env.SWAGGER_ENABLED = 'false';
-  process.env.DB_LOGGING = 'false';
-  process.env.SMOKE_DRY_RUN_CRUD_WRITES = 'false';
-}
-
-async function configureApp(app: INestApplication): Promise<void> {
-  const config = app.get(ConfigService);
-  const reflector = app.get(Reflector);
-  app.getHttpAdapter().getInstance().disable('x-powered-by');
-  app.setGlobalPrefix(config.get<string>('API_PREFIX', 'api'));
-  app.use(cookieParser());
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-  app.use(compression({ level: 6, threshold: 1024 }));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }));
-  app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(reflector), new ResponseEnvelopeInterceptor());
-}
+const ENVIRONMENT = { SMOKE_DRY_RUN_CRUD_WRITES: 'false' };
 
 function expectReached(response: SupertestResponse, label: string): void {
   const message = String(response.body?.message || '').toLowerCase();
@@ -332,18 +295,16 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
   let agent: any;
   let dataSource: DataSource;
   let sessionToken: string;
+  let adminPassword: string;
   const smokeRunId = 900000000 + Math.floor(Date.now() % 10000000) * 10;
   const smokeEstudianteId = smokeRunId + 1;
   const smokeTutorPersonaId = smokeRunId + 2;
 
   beforeAll(async () => {
-    configureEnvForSmokeFull();
-    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleFixture.createNestApplication();
-    await configureApp(app);
-    await app.init();
-    agent = request.agent(app.getHttpServer());
+    app = await createTestApp(ENVIRONMENT);
+    agent = request.agent(app.getHttpServer()).set('Origin', TEST_ORIGIN);
     dataSource = app.get(DataSource);
+    adminPassword = await setSeedUserPassword(dataSource, 'pablo.admin');
     // Si una corrida anterior se cayó a mitad —timeout, Ctrl-C, un expect que
     // falla antes de tiempo—, `afterAll` no llega a ejecutarse y su basura
     // queda en la base. Limpiar también al entrar hace que el smoke arranque
@@ -373,7 +334,7 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
   it('hace login por email real @cpa.com y por nombre_usuario', async () => {
     const emailLogin = await agent
       .post('/api/auth/publicAuth/login')
-      .send({ email: 'pablo.admin@cpa.com', password: 'PabloAdmin2026!' });
+      .send({ email: 'pablo.admin@cpa.com', password: adminPassword });
     expectReached(emailLogin, 'login email pablo');
     expect(emailLogin.status).toBe(201);
     expect(emailLogin.body?.data?.sessionToken).toEqual(expect.any(String));
@@ -385,7 +346,7 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
 
     const usernameLogin = await agent
       .post('/api/auth/publicAuth/login')
-      .send({ nombre_usuario: 'pablo.admin', password: 'PabloAdmin2026!' });
+      .send({ nombre_usuario: 'pablo.admin', password: adminPassword });
     expectReached(usernameLogin, 'login usuario pablo');
     expect(usernameLogin.status).toBe(201);
     expect(usernameLogin.body?.data?.sessionToken).toEqual(expect.any(String));
@@ -501,9 +462,10 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
   });
 
   it('valida que contador no puede administrar permisos ni roles', async () => {
+    const contadorPassword = await setSeedUserPassword(dataSource, 'maria.contador');
     const contadorLogin = await request(app.getHttpServer())
       .post('/api/auth/publicAuth/login')
-      .send({ email: 'maria.contador@cpa.com', password: 'MariaContador2026!' });
+      .send({ email: 'maria.contador@cpa.com', password: contadorPassword });
     expectReached(contadorLogin, 'login contador maria');
     expect(contadorLogin.status).toBe(201);
     const contadorToken = contadorLogin.body?.data?.sessionToken;

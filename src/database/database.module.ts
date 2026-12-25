@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ZONA_NEGOCIO } from '../common/utils/fecha-negocio.util';
 import { getPositiveInteger } from '../config/runtime-config.util';
 import './pg-tipos';
+import { SafeSqlLogger } from './safe-sql.logger';
 
 @Module({
   imports: [
@@ -20,6 +21,8 @@ import './pg-tipos';
         entities: [],
         synchronize: false,
         logging: config.get<string>('DB_LOGGING', 'false') === 'true',
+        // TypeORM llama a un registrador propio aunque `logging` sea false: solo se pone si se pidió.
+        logger: config.get<string>('DB_LOGGING', 'false') === 'true' ? new SafeSqlLogger() : undefined,
         ssl: config.get<string>('PGSSLMODE', 'disable') === 'require'
           ? { rejectUnauthorized: config.get<string>('PGSSL_REJECT_UNAUTHORIZED', 'true') === 'true' }
           : false,

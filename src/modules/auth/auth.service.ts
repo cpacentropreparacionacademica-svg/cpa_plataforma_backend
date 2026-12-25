@@ -1,10 +1,16 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
+import { assertPasswordPolicy, generateTemporaryPassword, isRetiredPassword } from '../../common/security/password-policy';
 import { OpaqueSessionService } from '../../common/services/opaque-session.service';
+import { AuthUser } from '../../common/types/auth-user.type';
+import { generateOpaqueToken } from '../../common/utils/crypto.util';
 import { AuthRepository, DbUser } from './auth.repository';
-import { ActivateUserDto, ChangePasswordDto, LoginDto, RequestPasswordTokenDto, SignupDto } from './dto/auth.dto';
+import { ActivateUserDto, ChangeOwnPasswordDto, ChangePasswordDto, LoginDto, RequestPasswordTokenDto, SignupDto } from './dto/auth.dto';
+import { LoginThrottleService } from './login-throttle.service';
+
+const INVALID_CREDENTIALS = 'Credenciales inválidas.';
 
 @Injectable()
 export class AuthService {
@@ -12,31 +18,53 @@ export class AuthService {
     private readonly repository: AuthRepository,
     private readonly sessions: OpaqueSessionService,
     private readonly passwords: PasswordHasherService,
+    private readonly throttle: LoginThrottleService,
     private readonly config: ConfigService,
   ) {}
 
   async login(dto: LoginDto, params: { ip?: string | null; userAgent?: string | null }, response: Response) {
     const identifier = String(dto.email || dto.nombre_usuario || dto.usuario || '').trim();
-    if (!identifier) throw new UnauthorizedException('Credenciales inválidas.');
+    if (!identifier) throw new UnauthorizedException(INVALID_CREDENTIALS);
 
     const user = await this.repository.getUserByLoginIdentifier(identifier);
+    const knownDeviceToken = user && dto.device_token && (await this.sessions.isKnownDevice(String(user.id_persona), dto.device_token))
+      ? dto.device_token
+      : undefined;
+    const attempt = await this.throttle.reserveLogin({ ip: params.ip, identifier, knownDeviceToken });
+
     const verification = user
       ? await this.passwords.verify(dto.password, user.contrasena_hash)
       : { valid: false, needsUpgrade: false };
-    if (!user || !verification.valid) throw new UnauthorizedException('Credenciales inválidas.');
+    // Un hash que no es scrypt se comprueba al instante: se iguala el tiempo con el resto.
+    if (!user?.contrasena_hash.startsWith('scrypt$')) await this.passwords.simulateVerification(dto.password);
+    if (!user || !verification.valid) throw new UnauthorizedException(INVALID_CREDENTIALS);
 
-    if (verification.needsUpgrade) {
-      await this.repository.upgradePasswordHash(String(user.id_persona), dto.password, user.contrasena_hash);
+    // La clave era correcta: a partir de aquí el mensaje puede decir la verdad.
+    await this.throttle.loginSucceeded(attempt);
+    if (String(user.estado_registro ?? 'activo').toLowerCase() !== 'activo') {
+      throw new UnauthorizedException('Tu usuario está desactivado. Consulta con administración.');
+    }
+    if (isRetiredPassword(dto.password)) {
+      throw new UnauthorizedException('Esa clave fue dada de baja por seguridad. Pide una clave temporal a administración.');
     }
 
+    const verifiedPasswordHash = verification.needsUpgrade
+      ? await this.repository.upgradePasswordHash(String(user.id_persona), dto.password, user.contrasena_hash)
+      : user.contrasena_hash;
+    const deviceToken = knownDeviceToken ?? generateOpaqueToken(32);
     const createdSession = await this.sessions.createSession({
       idPersona: String(user.id_persona),
+      verifiedPasswordHash,
+      deviceToken,
       ip: params.ip,
       userAgent: params.userAgent,
     });
+    // La cuenta cambió entre la verificación y el alta de la sesión.
+    if (!createdSession) throw new UnauthorizedException(INVALID_CREDENTIALS);
+
     this.setSessionCookie(response, createdSession.token);
     const sessionPayload = await this.buildSessionPayload(user, createdSession.session, createdSession.token);
-    return { success: true, message: 'Login exitoso.', data: sessionPayload };
+    return { success: true, message: 'Login exitoso.', data: { ...sessionPayload, deviceToken } };
   }
 
   async signup(dto: SignupDto) {
@@ -46,6 +74,7 @@ export class AuthService {
     if (await this.repository.getUserByIdPersona(dto.id_persona)) {
       throw new ConflictException('La persona ya tiene usuario registrado.');
     }
+    assertPasswordPolicy(dto.password, dto.nombre_usuario);
     const user = await this.repository.createUser(dto);
     return { success: true, message: 'Usuario creado correctamente.', data: { user: user ? this.toSafeUser(user) : null } };
   }
@@ -63,25 +92,78 @@ export class AuthService {
     return { success: true, message: 'Sesión cerrada correctamente.' };
   }
 
-  async changePassword(dto: ChangePasswordDto) {
-    const user = await this.repository.getUserByEmail(dto.email);
-    if (!user || !(await this.repository.consumeActionToken(String(user.id_persona), 'CAMBIAR_CONTRASENA', dto.token_confirm))) {
-      throw new UnauthorizedException('Token inválido o expirado.');
+  /** Cambio de la clave propia. Cierra las demás sesiones y conserva la actual. */
+  async changeOwnPassword(actor: AuthUser, dto: ChangeOwnPasswordDto) {
+    const user = await this.repository.getUserByIdPersona(actor.idPersona);
+    if (!user) throw new UnauthorizedException('Usuario no autenticado.');
+
+    const attempt = await this.throttle.reserveCurrentPassword(actor.idPersona);
+    const { valid } = await this.passwords.verify(dto.current_password, user.contrasena_hash);
+    // 400 y no 401: un 401 le dice al frontend que la sesión terminó.
+    if (!valid) throw new BadRequestException('La clave actual no es correcta.');
+    await this.throttle.loginSucceeded(attempt);
+
+    if (dto.new_password === dto.current_password) {
+      throw new BadRequestException('La clave nueva debe ser distinta de la actual.');
     }
-    await this.repository.updatePassword(String(user.id_persona), dto.new_password);
+    assertPasswordPolicy(dto.new_password, user.nombre_usuario);
+
+    const changed = await this.repository.setPassword({
+      idPersona: actor.idPersona,
+      newPassword: dto.new_password,
+      mustChange: false,
+      actorId: actor.idPersona,
+      expectedHash: user.contrasena_hash,
+      keepSessionId: actor.id_sesion,
+    });
+    if (!changed) throw new ConflictException('La clave cambió mientras se procesaba la solicitud. Inicia sesión de nuevo.');
+    return { success: true, message: 'Clave actualizada. Se cerraron tus demás sesiones.', data: {} };
+  }
+
+  /**
+   * Un administrador asigna una clave temporal. Se genera aquí y se devuelve una sola vez;
+   * el usuario debe cambiarla al entrar y todas sus sesiones quedan cerradas.
+   */
+  async assignTemporaryPassword(actor: AuthUser, targetId: string) {
+    if (targetId === actor.idPersona) {
+      throw new BadRequestException('Para tu propia cuenta usa el cambio de clave.');
+    }
+    const target = await this.repository.getUserByIdPersona(targetId);
+    if (!target) throw new NotFoundException('Usuario no encontrado.');
+    if (!actor.es_super_usuario && !(await this.repository.hasAllPermissionsOf(actor.idPersona, targetId))) {
+      throw new ForbiddenException('No puedes asignar la clave de un usuario con más permisos que tú.');
+    }
+
+    const temporaryPassword = generateTemporaryPassword();
+    await this.repository.setPassword({
+      idPersona: targetId,
+      newPassword: temporaryPassword,
+      mustChange: true,
+      actorId: actor.idPersona,
+    });
+    return {
+      success: true,
+      message: 'Clave temporal asignada. Entrégala en persona: no se volverá a mostrar.',
+      data: { id_persona: targetId, nombre_usuario: target.nombre_usuario, clave_temporal: temporaryPassword },
+    };
+  }
+
+  async changePassword(dto: ChangePasswordDto) {
+    const user = await this.consumeActionToken(dto.email, 'CAMBIAR_CONTRASENA', dto.token_confirm);
+    assertPasswordPolicy(dto.new_password, user.nombre_usuario);
+    await this.repository.setPassword({ idPersona: String(user.id_persona), newPassword: dto.new_password, mustChange: false });
     return { success: true, message: 'Contraseña actualizada correctamente.', data: {} };
   }
 
   async activateUser(dto: ActivateUserDto) {
-    const user = await this.repository.getUserByEmail(dto.email);
-    if (!user || !(await this.repository.consumeActionToken(String(user.id_persona), 'VALIDAR_USUARIO', dto.token_confirm))) {
-      throw new UnauthorizedException('Token inválido o expirado.');
-    }
+    const user = await this.consumeActionToken(dto.email, 'VALIDAR_USUARIO', dto.token_confirm);
     await this.repository.activateUser(String(user.id_persona));
     return { success: true, message: 'Usuario activado correctamente.', data: {} };
   }
 
   async requestNewPasswordToken(dto: RequestPasswordTokenDto) {
+    this.assertTokenResetEnabled();
+    await this.throttle.reserveActionToken(`solicitud:${dto.email}`);
     const user = await this.repository.getUserByEmail(dto.email);
     const token = user ? await this.repository.generateActionToken(String(user.id_persona), 'CAMBIAR_CONTRASENA') : null;
     return {
@@ -91,7 +173,27 @@ export class AuthService {
     };
   }
 
-  private async buildSessionPayload(user: DbUser, session?: unknown, sessionToken?: string) {
+  private async consumeActionToken(email: string, action: string, token: string): Promise<DbUser> {
+    this.assertTokenResetEnabled();
+    const attempt = await this.throttle.reserveActionToken(email);
+    const user = await this.repository.getUserByEmail(email);
+    if (!user || !(await this.repository.consumeActionToken(String(user.id_persona), action, token))) {
+      throw new UnauthorizedException('Token inválido o expirado.');
+    }
+    await this.throttle.loginSucceeded(attempt);
+    return user;
+  }
+
+  /**
+   * El código no se envía por ningún medio todavía, así que estas rutas públicas solo
+   * servirían para adivinarlo. Quedan cerradas hasta que exista un canal de entrega.
+   */
+  private assertTokenResetEnabled(): void {
+    if (this.config.get<string>('ENABLE_TOKEN_PASSWORD_RESET', 'false') === 'true') return;
+    throw new ForbiddenException('La recuperación por código no está habilitada. Pide una clave temporal a administración.');
+  }
+
+  private async buildSessionPayload(user: DbUser, session?: Record<string, unknown>, sessionToken?: string) {
     const [roles, permissions] = await Promise.all([
       this.repository.getRolesByIdPersona(String(user.id_persona)),
       this.repository.getEffectivePermissionsByIdPersona(String(user.id_persona)),
@@ -114,7 +216,7 @@ export class AuthService {
     }));
     return {
       user: this.toSafeUser(user),
-      session: session ? { ...(session as Record<string, unknown>), permissions: normalizedPermissions, permisos: normalizedPermissions } : undefined,
+      session: session ? { ...session, permissions: normalizedPermissions, permisos: normalizedPermissions } : undefined,
       sessionToken,
       tokenType: sessionToken ? 'Opaque' : undefined,
       roles: normalizedRoles,

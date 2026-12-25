@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 const { loadProjectEnv } = require('./official-user-utils');
-const { createSecurePgClient, hashPassword } = require('./seed-security');
+const { assertPasswordAllowed, createSecurePgClient, hashPassword } = require('./seed-security');
 
 /**
  * Rota credenciales con hash heredado SHA-256 sin sal.
@@ -17,10 +17,12 @@ const { createSecurePgClient, hashPassword } = require('./seed-security');
  *
  * Uso:
  *   node scripts/rotate-legacy-credentials.js --list
- *   ROTATE_USERNAME=katia.admin ROTATE_PASSWORD='...' node scripts/rotate-legacy-credentials.js
+ *   ROTATE_USERNAME=<usuario> ROTATE_PASSWORD='...' node scripts/rotate-legacy-credentials.js
  */
 
-const LEGACY_HASH_PATTERN = "contrasena_hash ~ '^[a-f0-9]{64}$'";
+// Incluye las cuentas que la migración 029 dejó bloqueadas por usar la clave inicial.
+// Rotar cierra las sesiones abiertas del usuario (trigger de la migración 029).
+const LEGACY_HASH_PATTERN = "(contrasena_hash ~ '^[a-f0-9]{64}$' OR contrasena_hash LIKE 'bloqueada:%')";
 
 async function listLegacyAccounts(client) {
   const result = await client.query(
@@ -33,13 +35,12 @@ async function listLegacyAccounts(client) {
 }
 
 async function rotate(client, username, password) {
-  if (String(password).length < 12) {
-    throw new Error('ROTATE_PASSWORD debe tener al menos 12 caracteres.');
-  }
+  assertPasswordAllowed(password, 'ROTATE_PASSWORD');
 
   const result = await client.query(
     `UPDATE persona.persona_usuario
         SET contrasena_hash = $2,
+            debe_cambiar_contrasena = false,
             fecha_modificacion = now(),
             version_registro = COALESCE(version_registro, 1) + 1
       WHERE LOWER(nombre_usuario) = LOWER($1)
@@ -68,7 +69,7 @@ async function main() {
         return;
       }
 
-      console.log(`Cuentas con hash heredado SHA-256 sin sal: ${legacyAccounts.length}`);
+      console.log(`Cuentas bloqueadas o con hash heredado SHA-256 sin sal: ${legacyAccounts.length}`);
       for (const account of legacyAccounts) {
         const marca = account.es_super_usuario ? ' [SUPERUSUARIO]' : '';
         console.log(`- ${account.nombre_usuario} (id ${account.id_persona}, ${account.tipo_usuario})${marca}`);

@@ -45,8 +45,9 @@ import { SocietarioModule } from './modules/societario/societario.module';
     ReporteriaModule,
   ],
   providers: [
-    { provide: APP_GUARD, useClass: RedisRateLimitGuard },
+    // La sesión va primero: el cupo se cuenta por usuario y solo por IP si no hay sesión.
     { provide: APP_GUARD, useClass: OpaqueSessionGuard },
+    { provide: APP_GUARD, useClass: RedisRateLimitGuard },
     { provide: APP_GUARD, useClass: CsrfOriginGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },
   ],

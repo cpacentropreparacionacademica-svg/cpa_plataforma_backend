@@ -41,6 +41,9 @@ export function detalleDeError(exception: HttpException | null, status: number):
   if (error && typeof error === 'object' && typeof (error as DetalleError).code === 'string') {
     return completarDetalle(error as DetalleError);
   }
+  // Otras excepciones propias llevan el código junto al mensaje.
+  const codigo = payload && typeof payload === 'object' ? (payload as { code?: unknown }).code : undefined;
+  if (typeof codigo === 'string') return completarDetalle({ code: codigo });
   return completarDetalle({ code: CODIGO_POR_ESTADO[status] ?? (status >= 500 ? 'ERROR_INTERNO' : 'ERROR') });
 }
 

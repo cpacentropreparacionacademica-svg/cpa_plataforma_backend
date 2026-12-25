@@ -5,6 +5,7 @@ import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
 import { leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
+import { stripSensitiveFields } from '../security/sensitive-fields';
 
 const CONTROL_QUERY_FIELDS = new Set(['page', 'limit', 'offset', 'search', 'orderBy', 'orderDir']);
 
@@ -23,9 +24,9 @@ const CONTROL_QUERY_FIELDS = new Set(['page', 'limit', 'offset', 'search', 'orde
 function toRows(result: unknown): Record<string, unknown>[] {
   if (!Array.isArray(result)) return [];
   if (result.length === 2 && Array.isArray(result[0]) && typeof result[1] === 'number') {
-    return result[0] as Record<string, unknown>[];
+    return stripSensitiveFields(result[0] as Record<string, unknown>[]);
   }
-  return result as Record<string, unknown>[];
+  return stripSensitiveFields(result as Record<string, unknown>[]);
 }
 
 /** Formas equivalentes de un mismo estado, ya sea en texto o en boolean. */
@@ -139,16 +140,16 @@ export class CrudRepository {
 
     if (resource.personaJoin) {
       const where = this.buildWhereSql(resource, idValues, 1, 'c');
-      const rows = await this.dataSource.query(
+      const rows = toRows(await this.dataSource.query(
         `SELECT c.*, ${this.personaSelectColumns()} FROM ${table} c ${this.personaJoinClause(resource)} WHERE ${where.sql} LIMIT 1`,
         where.values,
-      ) as Record<string, unknown>[];
+      ));
       if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
       return rows[0];
     }
 
     const where = this.buildWhereSql(resource, idValues, 1);
-    const rows = await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values) as Record<string, unknown>[];
+    const rows = toRows(await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
     if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
     return rows[0];
   }
@@ -196,10 +197,10 @@ export class CrudRepository {
     const countFromSql = resource.personaJoin ? `${table} c` : `${table}`;
 
     const countRows = await this.dataSource.query(`SELECT COUNT(*)::int AS count FROM ${countFromSql} ${whereSql}`, values) as Array<{ count: number }>;
-    const rows = await this.dataSource.query(
+    const rows = toRows(await this.dataSource.query(
       `SELECT ${selectColumns} FROM ${fromSql} ${whereSql} ORDER BY ${qualify(orderBy)} ${orderDir} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
       [...values, limit, offset],
-    ) as Record<string, unknown>[];
+    ));
 
     return { count: countRows[0]?.count || 0, rows, limit, offset };
   }

@@ -10,12 +10,14 @@ export class PermissionService {
 
     const superUserRows = await this.dataSource.query(
       `SELECT es_super_usuario FROM persona.persona_usuario
-       WHERE id_persona = $1 AND COALESCE(estado_registro, 'Activo') IN ('Activo', 'ACTIVO', 'activo')
+       WHERE id_persona = $1 AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo'
        LIMIT 1`,
       [idPersona],
     ) as Array<{ es_super_usuario: boolean }>;
 
-    if (superUserRows[0]?.es_super_usuario) return true;
+    // Sin usuario activo no hay permisos, aunque sus roles sigan asignados.
+    if (!superUserRows[0]) return false;
+    if (superUserRows[0].es_super_usuario) return true;
 
     const rows = await this.dataSource.query(
       `WITH direct_denied AS (
