@@ -1,14 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { toMoneyNumber } from '../../../common/utils/accounting.util';
-import { BienVendible, ConsumoLote } from './venta-producto.types';
-
-interface LoteDisponible {
-  idLote: number;
-  fechaCompra: string;
-  costoUnitario: number;
-  cantidadDisponible: number;
-}
+import { ErrorNegocio } from '../../../common/errors/error-negocio';
+import { redondear, toMoneyNumber } from '../../../common/utils/accounting.util';
+import { BienVendible, ConsumoLote, Existencias, LoteDisponible } from './venta-producto.types';
 
 /** Orden de consumo de lotes por método de valuación. */
 const ORDEN_POR_METODO: Record<BienVendible['metodoValuacion'], 'ASC' | 'DESC'> = {
@@ -17,31 +11,56 @@ const ORDEN_POR_METODO: Record<BienVendible['metodoValuacion'], 'ASC' | 'DESC'> 
   PROM: 'ASC',
 };
 
+const CENTAVOS = 2;
+const MILLONESIMAS = 6;
+
 /**
  * Resuelve de qué lotes sale la mercadería vendida y a qué costo.
- * Aísla la política de valuación: añadir un método nuevo es añadir una entrada
- * a ORDEN_POR_METODO o una rama en `resolverConsumos`, sin tocar el orquestador.
+ *
+ * El costo de cada salida se calcula en bolivianos exactos y con redondeo acumulado: la
+ * suma de lo que sale de un lote (o del promedio) es siempre lo que costó. El costo
+ * unitario conserva seis decimales y es informativo.
  */
 @Injectable()
 export class VentaProductoValuacionService {
-  async resolverConsumos(manager: EntityManager, bien: BienVendible, cantidad: number): Promise<ConsumoLote[]> {
+  /**
+   * `existencias` se comparte entre las líneas de una misma venta: la segunda línea del
+   * mismo producto ve lo que dejó la primera. Sin ella, se leen de la base.
+   */
+  async resolverConsumos(
+    manager: EntityManager,
+    bien: BienVendible,
+    cantidad: number,
+    existencias?: Existencias,
+  ): Promise<ConsumoLote[]> {
     if (!bien.controlaInventario) {
       // Servicios y bienes sin control de existencias se valúan al costo de referencia.
-      return [{ cantidad, costoUnitario: toMoneyNumber(bien.costoReferencia) }];
+      return [
+        { cantidad, costoUnitario: bien.costoReferencia, costoTotal: toMoneyNumber(cantidad * bien.costoReferencia) },
+      ];
     }
 
-    const lotes = await this.listarLotesDisponibles(manager, bien);
-
-    if (lotes.length === 0) {
-      return this.consumoSinLotes(bien, cantidad);
+    const estado = existencias ?? (await this.cargarExistencias(manager, bien));
+    if (redondear(estado.cantidad - cantidad, MILLONESIMAS) < 0) {
+      throw new ErrorNegocio(
+        HttpStatus.CONFLICT,
+        `Stock insuficiente de ${bien.nombre} (SKU ${bien.sku}): se solicitaron ${cantidad} y hay ${Math.max(estado.cantidad, 0)} disponibles.`,
+        { code: 'STOCK_INSUFICIENTE', field: 'cantidad' },
+      );
     }
 
-    return bien.metodoValuacion === 'PROM'
-      ? this.consumirPromedio(bien, lotes, cantidad)
-      : this.consumirPorOrden(bien, lotes, cantidad);
+    const porLote = estado.lotes.length > 0 ? this.repartirEnLotes(estado, cantidad) : [{ lote: undefined, cantidad }];
+    // Sin lotes no hay capas que ordenar: PEPS y UEPS equivalen al promedio.
+    const consumos =
+      bien.metodoValuacion === 'PROM' || estado.lotes.length === 0
+        ? this.costearPromedio(estado, porLote, cantidad)
+        : this.costearPorLote(porLote);
+
+    this.descontar(estado, porLote, consumos, cantidad);
+    return consumos;
   }
 
-  private async listarLotesDisponibles(manager: EntityManager, bien: BienVendible): Promise<LoteDisponible[]> {
+  async cargarExistencias(manager: EntityManager, bien: BienVendible): Promise<Existencias> {
     const direccion = ORDEN_POR_METODO[bien.metodoValuacion];
     const rows = (await manager.query(
       `SELECT id_lote, fecha_compra, costo_unitario, cantidad_disponible
@@ -51,62 +70,89 @@ export class VentaProductoValuacionService {
       [bien.idBien],
     )) as Array<Record<string, unknown>>;
 
-    return rows.map((row) => ({
+    const lotes = rows.map((row) => ({
       idLote: Number(row.id_lote),
-      fechaCompra: String(row.fecha_compra ?? ''),
-      costoUnitario: toMoneyNumber(row.costo_unitario),
-      cantidadDisponible: Number(row.cantidad_disponible),
+      costoUnitario: Number(row.costo_unitario),
+      disponible: Number(row.cantidad_disponible),
     }));
+    const enLotes = redondear(
+      lotes.reduce((total, lote) => total + lote.disponible, 0),
+      MILLONESIMAS,
+    );
+    // Un lote con saldo negativo histórico reduce lo que de verdad queda del producto.
+    const cantidad = lotes.length > 0 ? Math.min(enLotes, bien.cantidadDisponible) : bien.cantidadDisponible;
+    return { lotes, cantidad, valor: this.valorDe(bien, lotes, cantidad) };
   }
 
-  /**
-   * Mercadería no loteable: la existencia se lleva a nivel de bien, así que se
-   * verifica el saldo global y se valúa al costo promedio publicado por la vista.
-   */
-  private consumoSinLotes(bien: BienVendible, cantidad: number): ConsumoLote[] {
-    if (bien.controlaInventario && bien.cantidadDisponible < cantidad) {
-      throw new BadRequestException(this.mensajeStock(bien, cantidad));
+  /** Lo que queda en libros; si el historial lo dejó sin valor, el costo de los lotes. */
+  private valorDe(bien: BienVendible, lotes: LoteDisponible[], cantidad: number): number {
+    if (bien.valorTotal && bien.valorTotal > 0 && bien.cantidadDisponible > 0) {
+      return (bien.valorTotal * cantidad) / bien.cantidadDisponible;
     }
-    const costoUnitario = toMoneyNumber(bien.costoPromedio || bien.costoReferencia);
-    return [{ cantidad, costoUnitario }];
+    const enLotes = lotes.reduce((total, lote) => total + lote.disponible, 0);
+    if (enLotes > 0) {
+      return (lotes.reduce((total, lote) => total + lote.disponible * lote.costoUnitario, 0) * cantidad) / enLotes;
+    }
+    return cantidad * (bien.costoPromedio || bien.costoReferencia);
   }
 
-  private consumirPorOrden(bien: BienVendible, lotes: LoteDisponible[], cantidad: number): ConsumoLote[] {
-    const consumos: ConsumoLote[] = [];
+  private repartirEnLotes(estado: Existencias, cantidad: number) {
+    const partes: Array<{ lote: LoteDisponible; cantidad: number }> = [];
     let pendiente = cantidad;
-
-    for (const lote of lotes) {
+    for (const lote of estado.lotes) {
       if (pendiente <= 0) break;
-      const tomado = Math.min(pendiente, lote.cantidadDisponible);
-      consumos.push({ idLote: lote.idLote, cantidad: tomado, costoUnitario: lote.costoUnitario });
-      pendiente -= tomado;
+      const tomado = Math.min(pendiente, lote.disponible);
+      if (tomado <= 0) continue;
+      partes.push({ lote, cantidad: tomado });
+      pendiente = redondear(pendiente - tomado, MILLONESIMAS);
     }
-
-    if (pendiente > 0.000001) {
-      throw new BadRequestException(this.mensajeStock(bien, cantidad));
-    }
-    return consumos;
+    return partes;
   }
 
-  /**
-   * Promedio ponderado: la salida se reparte proporcionalmente entre los lotes
-   * disponibles pero todas las líneas comparten el mismo costo unitario, que es
-   * justamente lo que distingue PROM de PEPS/UEPS.
-   */
-  private consumirPromedio(bien: BienVendible, lotes: LoteDisponible[], cantidad: number): ConsumoLote[] {
-    const disponible = lotes.reduce((total, lote) => total + lote.cantidadDisponible, 0);
-    if (disponible + 0.000001 < cantidad) {
-      throw new BadRequestException(this.mensajeStock(bien, cantidad));
-    }
-
-    const valorTotal = lotes.reduce((total, lote) => total + lote.cantidadDisponible * lote.costoUnitario, 0);
-    const costoPromedio = toMoneyNumber(disponible > 0 ? valorTotal / disponible : bien.costoReferencia);
-
-    const consumos = this.consumirPorOrden(bien, lotes, cantidad);
-    return consumos.map((consumo) => ({ ...consumo, costoUnitario: costoPromedio }));
+  /** PEPS/UEPS: cada lote sale a su costo. */
+  private costearPorLote(partes: Array<{ lote?: LoteDisponible; cantidad: number }>): ConsumoLote[] {
+    return partes.map(({ lote, cantidad }) => {
+      const { idLote, costoUnitario, disponible } = lote as LoteDisponible;
+      const antes = redondear(disponible * costoUnitario, CENTAVOS);
+      const despues = redondear(redondear(disponible - cantidad, MILLONESIMAS) * costoUnitario, CENTAVOS);
+      return { idLote, cantidad, costoUnitario, costoTotal: redondear(antes - despues, CENTAVOS) };
+    });
   }
 
-  private mensajeStock(bien: BienVendible, solicitada: number): string {
-    return `Stock insuficiente de ${bien.nombre} (SKU ${bien.sku}): se solicitaron ${solicitada} y hay ${bien.cantidadDisponible} disponibles.`;
+  /** Promedio: todas las salidas comparten el costo; la última se lleva lo que quede. */
+  private costearPromedio(
+    estado: Existencias,
+    partes: Array<{ lote?: LoteDisponible; cantidad: number }>,
+    cantidad: number,
+  ): ConsumoLote[] {
+    const costoUnitario = redondear(estado.valor / estado.cantidad, MILLONESIMAS);
+    const costo =
+      redondear(estado.cantidad - cantidad, MILLONESIMAS) === 0
+        ? redondear(estado.valor, CENTAVOS)
+        : redondear((estado.valor * cantidad) / estado.cantidad, CENTAVOS);
+
+    let cantidadAcumulada = 0;
+    let costoAcumulado = 0;
+    return partes.map(({ lote, cantidad: tomado }) => {
+      cantidadAcumulada += tomado;
+      const hasta = redondear((costo * cantidadAcumulada) / cantidad, CENTAVOS);
+      const costoTotal = redondear(hasta - costoAcumulado, CENTAVOS);
+      costoAcumulado = hasta;
+      return { ...(lote ? { idLote: lote.idLote } : {}), cantidad: tomado, costoUnitario, costoTotal };
+    });
+  }
+
+  private descontar(
+    estado: Existencias,
+    partes: Array<{ lote?: LoteDisponible; cantidad: number }>,
+    consumos: ConsumoLote[],
+    cantidad: number,
+  ): void {
+    for (const parte of partes) {
+      if (parte.lote) parte.lote.disponible = redondear(parte.lote.disponible - parte.cantidad, MILLONESIMAS);
+    }
+    estado.lotes = estado.lotes.filter((lote) => lote.disponible > 0);
+    estado.cantidad = redondear(estado.cantidad - cantidad, MILLONESIMAS);
+    estado.valor -= consumos.reduce((total, consumo) => total + consumo.costoTotal, 0);
   }
 }

@@ -1,0 +1,122 @@
+-- Diagnóstico de ventas de tienda contabilizadas en cuentas ajenas, y de datos anteriores
+-- a los controles de las migraciones 035 a 041.
+--
+-- SOLO LECTURA: no cambia nada. Se ejecuta después de migrar:
+--   psql "$DATABASE_URL" -f docs/db/diagnostico-ventas-tienda-cuentas.sql
+--
+-- La consulta 2 es la PROPUESTA de asiento de reclasificación. La revisa y la registra el
+-- contador desde Libro Diario; el sistema no la aplica por su cuenta.
+
+BEGIN TRANSACTION READ ONLY;
+
+-- 1. Cada venta de tienda (y su reversión, si la tuvo) que movió una cuenta ajena.
+WITH cuentas AS (
+  SELECT id_cuenta, codigo, nombre_cuenta FROM contabilidad.cuenta
+   WHERE (codigo = '4.1.05.001' AND nombre_cuenta ILIKE '%capacitaci_n%')
+      OR (codigo = '5.7.001' AND nombre_cuenta ILIKE '%hosting%')
+), ventas AS (
+  SELECT DISTINCT id_transaccion FROM contabilidad.transaccion_detalle_venta WHERE id_producto_tienda IS NOT NULL
+)
+SELECT '1. venta en cuenta ajena' AS consulta, t.id_transaccion, t.fecha_transaccion,
+       t.id_transaccion_revertida, c.codigo, c.nombre_cuenta, m.debe, m.haber
+  FROM contabilidad.transaccion t
+  JOIN contabilidad.transaccion_movimiento_cuenta m USING (id_transaccion)
+  JOIN cuentas c USING (id_cuenta)
+ WHERE t.id_transaccion IN (SELECT id_transaccion FROM ventas)
+    OR t.id_transaccion_revertida IN (SELECT id_transaccion FROM ventas)
+ ORDER BY t.fecha_transaccion, t.id_transaccion;
+
+-- 2. PROPUESTA de reclasificación: un asiento por mes, ya neto de reversiones.
+--    Ingreso:  debe 4.1.05.001  /  haber la cuenta de ingresos de tienda.
+--    Costo:    debe la cuenta de costo de tienda  /  haber 5.7.001.
+--    Si el mes está cerrado, el contador decide: reabrirlo o registrar el asiento en el mes
+--    abierto.
+--    Conviene completar antes las ventas de la consulta 4 y anular las que haga falta: anular
+--    una venta antigua DESPUÉS de reclasificar devuelve el importe a la cuenta original.
+WITH ajenas AS (
+  SELECT id_cuenta, codigo, CASE codigo WHEN '4.1.05.001' THEN 'INGRESO_VENTA_PRODUCTO_TIENDA'
+                                        ELSE 'COSTO_VENTA_PRODUCTO_TIENDA' END AS configuracion
+    FROM contabilidad.cuenta
+   WHERE (codigo = '4.1.05.001' AND nombre_cuenta ILIKE '%capacitaci_n%')
+      OR (codigo = '5.7.001' AND nombre_cuenta ILIKE '%hosting%')
+), ventas AS (
+  SELECT DISTINCT id_transaccion FROM contabilidad.transaccion_detalle_venta WHERE id_producto_tienda IS NOT NULL
+), neto AS (
+  SELECT date_trunc('month', t.fecha_transaccion)::date AS mes, a.id_cuenta, a.codigo, a.configuracion,
+         SUM(m.debe - m.haber) AS saldo
+    FROM contabilidad.transaccion t
+    JOIN contabilidad.transaccion_movimiento_cuenta m USING (id_transaccion)
+    JOIN ajenas a USING (id_cuenta)
+   WHERE t.id_transaccion IN (SELECT id_transaccion FROM ventas)
+      OR t.id_transaccion_revertida IN (SELECT id_transaccion FROM ventas)
+   GROUP BY 1, 2, 3, 4
+), lineas AS (
+  SELECT n.mes, n.configuracion, 1 AS linea, n.id_cuenta, -n.saldo AS importe FROM neto n
+  UNION ALL
+  SELECT n.mes, n.configuracion, 2, cfg.id_cuenta, n.saldo
+    FROM neto n JOIN contabilidad.configuracion_cuenta_operativa cfg ON cfg.codigo = n.configuracion
+)
+SELECT '2. propuesta de asiento' AS consulta, to_char(l.mes, 'YYYY-MM') AS mes,
+       COALESCE(p.estado, 'SIN PERIODO') AS estado_periodo, l.id_cuenta, c.codigo, c.nombre_cuenta,
+       GREATEST(l.importe, 0) AS debe, GREATEST(-l.importe, 0) AS haber,
+       'Reclasificación de ventas de tienda ' || to_char(l.mes, 'YYYY-MM') AS glosa
+  FROM lineas l
+  JOIN contabilidad.cuenta c USING (id_cuenta)
+  LEFT JOIN contabilidad.periodo_contable p ON l.mes BETWEEN p.fecha_inicio AND p.fecha_fin
+ WHERE l.importe <> 0
+ ORDER BY l.mes, l.configuracion DESC, l.importe DESC;
+
+-- 3. Productos con cuenta propia que apunta a una cuenta ajena: se corrigen en su ficha,
+--    porque la cuenta del producto manda sobre la configuración general.
+SELECT '3. producto con cuenta ajena' AS consulta, b.id_bien, b.sku, b.nombre,
+       i.codigo AS cuenta_ingreso, k.codigo AS cuenta_costo
+  FROM inventario.bien b
+  LEFT JOIN contabilidad.cuenta i ON i.id_cuenta = b.id_cuenta_ingreso
+  LEFT JOIN contabilidad.cuenta k ON k.id_cuenta = b.id_cuenta_costo_venta
+ WHERE (i.codigo = '4.1.05.001' AND i.nombre_cuenta ILIKE '%capacitaci_n%')
+    OR (k.codigo = '5.7.001' AND k.nombre_cuenta ILIKE '%hosting%')
+ ORDER BY b.id_bien;
+
+-- 4. Ventas con el asiento revertido que siguen vigentes: no se devolvió el inventario ni
+--    se anuló la clase. Se completan con POST /api/contabilidad/venta/:id/anular.
+SELECT '4. venta revertida sin anular' AS consulta, v.id_transaccion, v.fecha_venta, v.monto_total,
+       r.id_transaccion AS id_reversion
+  FROM contabilidad.transaccion_venta v
+  JOIN contabilidad.transaccion r ON r.id_transaccion_revertida = v.id_transaccion
+ WHERE v.estado_documento <> 'ANULADO'
+ ORDER BY v.id_transaccion;
+
+-- 5. Clases cobradas más de una vez al mismo alumno. Puede haber pagos parciales legítimos.
+SELECT '5. clase cobrada varias veces' AS consulta, v.id_clase_por_hora, v.id_cliente,
+       count(*) AS cobros, sum(v.monto_total) AS total,
+       array_agg(v.id_transaccion ORDER BY v.id_transaccion) AS transacciones
+  FROM contabilidad.transaccion_venta v
+ WHERE v.id_clase_por_hora IS NOT NULL AND v.estado_documento <> 'ANULADO'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = v.id_transaccion)
+ GROUP BY 2, 3 HAVING count(*) > 1
+ ORDER BY 2;
+
+-- 6. Productos y lotes con saldo negativo: se vendió más de lo que había. Requieren conteo
+--    físico y un movimiento de ENTRADA; hasta entonces no se pueden vender.
+SELECT '6. saldo negativo' AS consulta, s.id_bien, s.sku, s.nombre, NULL::bigint AS id_lote, s.cantidad_disponible
+  FROM inventario.v_stock_bien s WHERE s.cantidad_disponible < 0
+UNION ALL
+SELECT '6. saldo negativo', l.id_bien, l.sku, l.nombre, l.id_lote, l.cantidad_disponible
+  FROM inventario.v_stock_bien_lote l WHERE l.cantidad_disponible < 0
+ ORDER BY 2, 5 NULLS FIRST;
+
+-- 7. Movimientos que no suman ni restan porque no dicen si entran o salen.
+SELECT '7. movimiento sin sentido' AS consulta, m.id_movimiento, m.id_bien, m.cantidad, m.tipo_movimiento
+  FROM inventario.movimiento_detalle m
+ WHERE COALESCE(m.tipo_movimiento, '') <> 'TRASPASO'
+   AND lower(COALESCE(m.estado_registro, 'activo')) = 'activo'
+   AND NOT (m.id_espacio_entrada IS NOT NULL AND m.id_espacio_salida IS NOT NULL)
+   AND inventario.fn_signo_movimiento(m.tipo_movimiento, m.id_espacio_entrada, m.id_espacio_salida, m.estado_registro) = 0
+ ORDER BY m.id_movimiento;
+
+-- 8. Pagos al personal anteriores a la migración 041: no dicen a quién ni tienen asiento.
+SELECT '8. pago sin asiento' AS consulta, id_pago, fecha_pago, haber_basico_pagado
+  FROM administracion.empleado_registro_pago WHERE id_transaccion IS NULL
+ ORDER BY id_pago;
+
+ROLLBACK;

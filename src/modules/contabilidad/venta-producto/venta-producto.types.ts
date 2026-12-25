@@ -29,7 +29,6 @@ export interface VentaProductoNormalized {
   montoEfectivo: number;
   montoQr: number;
   items: VentaProductoItem[];
-  source: Record<string, unknown>;
 }
 
 /** Un bien tal como lo necesita la venta: precio, método de valuación y cuentas propias. */
@@ -45,6 +44,8 @@ export interface BienVendible {
   precioReferencia: number;
   cantidadDisponible: number;
   costoPromedio: number;
+  /** Valor en libros de lo que queda: compras y entradas menos salidas, a su costo. */
+  valorTotal?: number;
   idCuentaIngreso?: number;
   idCuentaCostoVenta?: number;
   idCuentaExistencias?: number;
@@ -54,7 +55,23 @@ export interface BienVendible {
 export interface ConsumoLote {
   idLote?: number;
   cantidad: number;
+  /** Seis decimales, informativo. */
   costoUnitario: number;
+  /** Bolivianos exactos: es lo que va al asiento. */
+  costoTotal: number;
+}
+
+export interface LoteDisponible {
+  idLote: number;
+  costoUnitario: number;
+  disponible: number;
+}
+
+/** Existencias de un producto durante una venta; se descuentan línea a línea. */
+export interface Existencias {
+  lotes: LoteDisponible[];
+  cantidad: number;
+  valor: number;
 }
 
 export interface LineaValuada {
@@ -62,6 +79,7 @@ export interface LineaValuada {
   bien: BienVendible;
   numeroLinea: number;
   montoSubtotal: number;
+  montoDescuento: number;
   montoTotal: number;
   costoTotal: number;
   consumos: ConsumoLote[];
