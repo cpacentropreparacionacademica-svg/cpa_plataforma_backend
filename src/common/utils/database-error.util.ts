@@ -11,6 +11,14 @@ interface ErrorPostgres {
   constraint?: string;
 }
 
+/** Avisos del cliente `pg` cuando no consigue conexión o respuesta a tiempo. */
+const SIN_CONEXION = /timeout exceeded when trying to connect|Query read timeout/i;
+
+/** Interbloqueo o serialización: PostgreSQL revirtió todo y repetir es seguro. */
+export function esConflictoPasajero(original: unknown): boolean {
+  return ['40P01', '40001'].includes(leerErrorPostgres(original).code ?? '');
+}
+
 const { BAD_REQUEST, CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 
 function leerErrorPostgres(error: unknown): ErrorPostgres {
@@ -61,6 +69,13 @@ function errorDeRestriccion(error: ErrorPostgres, status: HttpStatus, code: stri
 export function toHttpDatabaseException(original: unknown): HttpException | null {
   if (original instanceof HttpException) return original;
   const error = leerErrorPostgres(original);
+  if (!error.code && SIN_CONEXION.test(error.message ?? '')) {
+    return new ErrorNegocio(
+      HttpStatus.SERVICE_UNAVAILABLE,
+      'El sistema está muy ocupado. Espera unos segundos y vuelve a intentarlo; si no estás seguro, revisa si ya quedó registrado.',
+      { code: 'REINTENTAR' },
+    );
+  }
   const detalle = columnasDelDetalle(error.detail);
 
   switch (error.code) {

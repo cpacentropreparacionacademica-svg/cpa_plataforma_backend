@@ -2,6 +2,7 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt } from '../../../common/utils/accounting.util';
+import { VentaClaseItem } from './venta-clase.types';
 
 /** Espacio de bloqueos consultivos para el saldo de paquete de un alumno. */
 const BLOQUEO_PAQUETE = 3702;
@@ -42,6 +43,29 @@ export class CuentasEstudianteService {
       throw new BadRequestException(`No se encontró ${label} para id_estudiante=${idEstudiante}.`);
     }
     return resolved;
+  }
+
+  /**
+   * Bloquea lo que un lote va a compartir con otros, siempre en el mismo orden: primero las
+   * clases, después los alumnos. Sin esto, dos lotes con las mismas filas en distinto orden
+   * se esperan mutuamente.
+   */
+  async prepararLote(manager: EntityManager, filas: VentaClaseItem[]): Promise<void> {
+    const numeros = (valores: Array<number | undefined>) => [
+      ...new Set(valores.filter((v): v is number => Boolean(v))),
+    ];
+    const clases = (await manager.query(
+      `SELECT id_clase, id_estudiante FROM servicios_educativos.clase_por_hora
+        WHERE id_clase = ANY($1::bigint[]) ORDER BY id_clase FOR NO KEY UPDATE`,
+      [numeros(filas.map((fila) => fila.idClasePorHora))],
+    )) as Array<{ id_clase: unknown; id_estudiante: unknown }>;
+    const alumnoDe = new Map(clases.map((clase) => [Number(clase.id_clase), Number(clase.id_estudiante)]));
+    const aCuenta = filas.filter((fila) => fila.montoCxc > 0 || fila.montoPaquete > 0 || fila.montoPagoDeclarado === 0);
+    const alumnos = numeros(aCuenta.map((fila) => fila.idEstudiante ?? alumnoDe.get(fila.idClasePorHora ?? 0)));
+    await manager.query(
+      `SELECT pg_advisory_xact_lock($1, id) FROM (SELECT unnest($2::int[]) AS id ORDER BY 1) alumnos`,
+      [BLOQUEO_PAQUETE, alumnos],
+    );
   }
 
   private async ensureStudentAccountingAccounts(

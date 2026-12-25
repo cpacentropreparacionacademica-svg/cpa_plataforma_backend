@@ -2,10 +2,11 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../errors/error-negocio';
-import { toHttpDatabaseException } from '../utils/database-error.util';
+import { esConflictoPasajero, toHttpDatabaseException } from '../utils/database-error.util';
 import { SolicitudIdempotente } from './idempotencia.decorator';
 
 const SIN_SESION = '0';
+const INTENTOS = 3;
 const PURGA_CADA_MS = 60 * 60 * 1000;
 
 /** JSON con las claves ordenadas: el mismo contenido da siempre la misma huella. */
@@ -55,13 +56,13 @@ export class IdempotenciaService {
     trabajo: (manager: EntityManager) => Promise<T>,
   ): Promise<T> {
     try {
-      if (!solicitud?.clave) return await this.dataSource.transaction(trabajo);
+      if (!solicitud?.clave) return await this.transaccion(trabajo);
 
       const idUsuario = solicitud.idUsuario ?? SIN_SESION;
       const { clave } = solicitud;
       const huella = huellaDe(operacion, contenido);
 
-      const resultado = await this.dataSource.transaction(async (manager) => {
+      const resultado = await this.transaccion(async (manager) => {
         if (await this.reservar(manager, idUsuario, clave, operacion, huella)) {
           const respuesta = await trabajo(manager);
           await manager.query(
@@ -78,6 +79,18 @@ export class IdempotenciaService {
       return resultado.respuesta;
     } catch (error) {
       throw toHttpDatabaseException(error) ?? error;
+    }
+  }
+
+  /** Repite la transacción completa si PostgreSQL la deshizo por un choque con otra. */
+  private async transaccion<T>(trabajo: (manager: EntityManager) => Promise<T>): Promise<T> {
+    for (let intento = 1; ; intento += 1) {
+      try {
+        return await this.dataSource.transaction(trabajo);
+      } catch (error) {
+        if (intento >= INTENTOS || !esConflictoPasajero(error)) throw error;
+        await new Promise((seguir) => setTimeout(seguir, 20 * intento + Math.random() * 80));
+      }
     }
   }
 
