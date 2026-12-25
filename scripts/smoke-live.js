@@ -16,8 +16,12 @@ function loadEnvFile(filePath) {
 loadEnvFile(path.resolve(process.cwd(), '.env'));
 
 const baseUrl = (process.env.SMOKE_BASE_URL || process.env.API_BASE_URL || process.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
-const login = process.env.SMOKE_LOGIN || process.env.TEST_USER_EMAIL || 'pablo.admin@cpa.com';
-const password = process.env.SMOKE_PASSWORD || process.env.TEST_USER_PASSWORD || 'PabloAdmin2026!';
+const login = process.env.SMOKE_LOGIN || process.env.TEST_USER_EMAIL;
+const password = process.env.SMOKE_PASSWORD || process.env.TEST_USER_PASSWORD;
+if (!login || !password) {
+  console.error('Define SMOKE_LOGIN y SMOKE_PASSWORD para ejecutar el smoke contra un servidor.');
+  process.exit(1);
+}
 
 const criticalRoutes = [
   '/api/health',

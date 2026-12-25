@@ -96,6 +96,25 @@ function requireSeedPassword(variableNames) {
 }
 
 /**
+ * SHA-256 de las claves iniciales publicadas en el repositorio. Misma lista que
+ * `src/common/security/password-policy.ts`; una prueba comprueba que coinciden.
+ */
+const RETIRED_PASSWORD_HASHES = [
+  '89e5c3c5101fe178aace4586f09da37648ac3b21bd57135ca3e99b6ace9cfd63',
+  'a531e5f8d7ae8b3b6649c76d729621e879d4eb4c3b4b57b0a4f61b35bdba4b6e',
+  '6e97d5a01ae1afc34261511da5d51b7a94016be1f70d547680fee6f3ff48edc6',
+  'e720b546415d9adc8dc7d64ad81b77a772d293d512aaa961a7d1c7f0f1908c0d',
+];
+
+function assertPasswordAllowed(password, variableName) {
+  if (String(password).length < 12) throw new Error(`${variableName} debe tener al menos 12 caracteres.`);
+  const digest = crypto.createHash('sha256').update(String(password)).digest('hex');
+  if (RETIRED_PASSWORD_HASHES.includes(digest)) {
+    throw new Error(`${variableName} es una clave publicada en el repositorio. Usa otra.`);
+  }
+}
+
+/**
  * Cliente PostgreSQL con verificación de certificado.
  *
  * `rejectUnauthorized: false` desactivaba la validación del certificado, dejando la
@@ -121,6 +140,8 @@ function createSecurePgClient(applicationName = 'cpa-seed') {
 }
 
 module.exports = {
+  RETIRED_PASSWORD_HASHES,
+  assertPasswordAllowed,
   hashPassword,
   isProduction,
   assertNotProduction,
