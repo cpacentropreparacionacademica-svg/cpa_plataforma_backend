@@ -113,6 +113,36 @@ describe('Nadie entrega más acceso del que tiene', () => {
     expect((await send('post', '/api/seguridad/usuario-permiso', token, granted)).status).toBe(201);
   });
 
+  it('escribir el identificador de otra forma no evita la comprobación', async () => {
+    const token = await tokenOf(users.general);
+    const role = Number(await roleId('SUPER_ADMIN'));
+    const missing = Number(await permissionId('SISTEMA.TOKEN_ACCION.REVOCAR'));
+    const own = Number(await permissionId('SISTEMA.ROLES.GESTIONAR'));
+    const forms = (id: number) => [`+${id}`, `0x${id.toString(16)}`, String(id).padStart(22, '0')];
+    const statuses: number[] = [];
+    const attempt = async (method: 'post' | 'patch', url: string, body: object) =>
+      statuses.push((await send(method, url, token, body)).status);
+
+    for (const id_rol of forms(role)) {
+      const item = { id_persona: IDS.general, id_rol };
+      await attempt('post', '/api/seguridad/usuario-rol', item);
+      await attempt('post', '/api/seguridad/usuario-rol/batch', { items: [item] });
+      await attempt('post', '/api/seguridad/usuario-rol/batch/process', { mode: 'create', items: [item] });
+      await attempt('patch', `/api/seguridad/rol/${encodeURIComponent(id_rol)}`, { descripcion: 'Otra' });
+    }
+    for (const id_permiso of forms(missing)) {
+      await attempt('post', '/api/seguridad/usuario-permiso', { id_persona: IDS.general, id_permiso });
+      await attempt('post', '/api/seguridad/rol-permiso', { id_rol: await roleId('ADMIN_GENERAL'), id_permiso });
+    }
+    for (const id of forms(own))
+      await attempt('patch', `/api/seguridad/permiso/${encodeURIComponent(id)}`, { codigo: 'OTRO.CODIGO' });
+    for (const id of forms(IDS.superusuario)) {
+      await attempt('patch', `/api/personas/usuario/${encodeURIComponent(id)}`, { tipo_usuario: 'OTRO' });
+      await attempt('patch', '/api/personas/usuario/batch', { items: [{ id_persona: id, tipo_usuario: 'OTRO' }] });
+    }
+    expect(statuses).toEqual(statuses.map(() => 400));
+  });
+
   it('varios ingresos simultáneos con un hash antiguo entran todos', async () => {
     const legacy = await createTestUser(db, IDS.legado);
     await db.query('UPDATE persona.persona_usuario SET contrasena_hash = $2 WHERE id_persona = $1', [

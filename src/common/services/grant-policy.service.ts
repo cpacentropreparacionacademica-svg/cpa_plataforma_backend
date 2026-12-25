@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 
@@ -38,7 +38,7 @@ export class GrantPolicyService {
   ): Promise<void> {
     const table = `${resource.schema}.${resource.tableName}`;
     if (!actorId || !GOVERNED_TABLES.has(table) || (await this.isSuperUser(actorId))) return;
-    const field = (name: string): unknown => ids[name] ?? payload[name];
+    const field = (name: string): unknown => assertPlainIdentifier(ids[name] ?? payload[name]);
 
     switch (table) {
       case 'persona.persona_usuario':
@@ -51,14 +51,14 @@ export class GrantPolicyService {
         return this.assertOwnsAll(actorId, { roleIds: [field('id_rol')] });
       case 'seguridad.rol':
         // Editar un rol incluye reactivarlo; crearlo vacío no concede nada.
-        return ids.id_rol === undefined ? undefined : this.assertOwnsAll(actorId, { roleIds: [ids.id_rol] });
+        return ids.id_rol === undefined ? undefined : this.assertOwnsAll(actorId, { roleIds: [field('id_rol')] });
       case 'seguridad.rol_permiso':
       case 'seguridad.usuario_permiso':
         return this.assertOwnsAll(actorId, { permissionIds: [field('id_permiso')] });
       default:
         // seguridad.permiso: cambiar el código de un permiso propio lo convierte en otro.
         if (ids.id_permiso !== undefined && payload.codigo !== undefined) {
-          await this.assertSamePermissionCode(ids.id_permiso, payload.codigo);
+          await this.assertSamePermissionCode(field('id_permiso'), payload.codigo);
         }
     }
   }
@@ -143,6 +143,15 @@ function isExplicitlyFalse(value: unknown): boolean {
   );
 }
 
+/**
+ * PostgreSQL lee un mismo número escrito de muchas formas. Lo que esta regla no sepa
+ * reconocer no se puede comprobar, así que se rechaza. Si falta, lo reclama la escritura.
+ */
+function assertPlainIdentifier(value: unknown): unknown {
+  if (value === undefined || value === null || value === '' || isIdentifier(value)) return value;
+  throw new BadRequestException('El identificador debe ser un número entero sin signos ni prefijos.');
+}
+
 function isIdentifier(value: unknown): value is string | number {
-  return /^\d{1,18}$/.test(String(value ?? '').trim());
+  return /^\d{1,19}$/.test(String(value ?? '').trim());
 }

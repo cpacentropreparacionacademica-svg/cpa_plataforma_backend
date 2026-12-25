@@ -43,6 +43,16 @@ describe('Lectura de planillas', () => {
     expect(() => readSpreadsheetRows({ buffer, originalname: 'a.xlsx' })).toThrow('demasiado grande al abrirlo');
   });
 
+  it.each(['el método de compresión', 'la cantidad de partes'])(
+    'mide lo mismo que abre aunque el archivo se contradiga en %s',
+    (field) => {
+      const buffer = zipOf(Buffer.alloc(40 * 1024 * 1024, 97));
+      const signature = field === 'la cantidad de partes' ? [0x50, 0x4b, 0x05, 0x06] : [0x50, 0x4b, 0x01, 0x02];
+      buffer.writeUInt16LE(0, buffer.lastIndexOf(Buffer.from(signature)) + 10);
+      expect(() => readSpreadsheetRows({ buffer, originalname: 'a.xlsx' })).toThrow('demasiado grande al abrirlo');
+    },
+  );
+
   it('rechaza un CSV de millones de columnas y un xlsx cortado', () => {
     const wide = Buffer.alloc(1024 * 1024, ',');
     expect(() => readSpreadsheetRows({ buffer: wide, originalname: 'a.csv' })).toThrow('columnas');
