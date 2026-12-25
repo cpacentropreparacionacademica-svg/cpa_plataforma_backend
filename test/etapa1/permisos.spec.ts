@@ -34,7 +34,7 @@ const RUTAS = [
   ['post', 'contabilidad/reportes/periodos'],
   ['post', 'contabilidad/reportes/periodos/1/cerrar'],
   ['post', 'contabilidad/reportes/periodos/1/reabrir'],
-  ['post', 'administracion/empleado-registro-pago'],
+  ['post', 'administracion/empleado-registro-pago/registrar'],
   ['post', 'administracion/empleado/registrar'],
 ] as const;
 
