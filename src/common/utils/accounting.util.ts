@@ -23,7 +23,9 @@ export function redondear(valor: number, decimales = 2): number {
 /** Redondea a dos decimales y rechaza importes no numéricos. */
 export function toMoneyNumber(value: unknown): number {
   const numberValue = Number(value ?? 0);
-  if (!Number.isFinite(numberValue)) {
+  // `Number(true)` es 1 y `Number([10])` es 10: un importe solo puede ser número o texto.
+  const esImporte = value === undefined || value === null || ['number', 'string'].includes(typeof value);
+  if (!esImporte || !Number.isFinite(numberValue)) {
     throw new BadRequestException('Los importes deben ser numéricos.');
   }
   return redondear(numberValue);

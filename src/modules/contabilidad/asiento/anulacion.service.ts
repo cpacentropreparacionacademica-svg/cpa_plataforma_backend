@@ -4,7 +4,7 @@ import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
 import { sumMovimientos, toMoneyNumber, toOptionalString } from '../../../common/utils/accounting.util';
-import { exigirFecha, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
+import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { AnulacionRepository } from './anulacion.repository';
 import { AsientoService } from './asiento.service';
 import { AnularBody, COLUMNAS_CABECERA, Fila } from './asiento.types';
@@ -154,7 +154,7 @@ export class AnulacionService {
       const hoy = hoyLaPaz();
       return hoy < fechaOriginal ? fechaOriginal : hoy;
     }
-    const fecha = exigirFecha(solicitada, 'fecha_transaccion');
+    const fecha = exigirFechaContable(solicitada, 'fecha_transaccion');
     if (fecha < fechaOriginal) {
       throw new ErrorNegocio(
         HttpStatus.UNPROCESSABLE_ENTITY,

@@ -11,7 +11,7 @@ import {
   toOptionalPositiveInt,
   toOptionalString,
 } from '../../common/utils/accounting.util';
-import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { exigirFechaContable, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { AsientoService } from '../contabilidad/asiento/asiento.service';
 
 type Fila = Record<string, unknown>;
@@ -147,7 +147,7 @@ export class PagoEmpleadoService {
     const idEmpleado = toOptionalPositiveInt(payload.id_empleado);
     if (!idEmpleado) throw this.falta('id_empleado', 'Elige a qué empleado se le paga.');
 
-    const fechaPago = toOptionalString(payload.fecha_pago) ? exigirFecha(payload.fecha_pago, 'fecha_pago') : hoyLaPaz();
+    const fechaPago = toOptionalString(payload.fecha_pago) ? exigirFechaContable(payload.fecha_pago, 'fecha_pago') : hoyLaPaz();
     const anio = this.entero(payload.anio, 'anio', Number(fechaPago.slice(0, 4)), 2000, 2200);
     const mes = this.entero(payload.mes, 'mes', Number(fechaPago.slice(5, 7)), 1, 12);
 

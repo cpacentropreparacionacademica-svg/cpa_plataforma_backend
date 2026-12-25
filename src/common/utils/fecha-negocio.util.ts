@@ -58,6 +58,21 @@ export function exigirFecha(valor: unknown, campo: string): string {
 }
 
 /**
+ * Fecha de un documento contable. Un año mal tecleado (1999, 2062) no toca ningún periodo
+ * abierto y el asiento quedaría perdido fuera de los reportes.
+ */
+export function exigirFechaContable(valor: unknown, campo: string): string {
+  const fecha = exigirFecha(valor, campo);
+  const maxima = hoyLaPaz(new Date(Date.now() + 366 * 24 * 60 * 60 * 1000));
+  if (fecha >= '2000-01-01' && fecha <= maxima) return fecha;
+  throw new ErrorNegocio(
+    HttpStatus.BAD_REQUEST,
+    `La fecha ${fecha} no parece correcta: revisa el año. Se admite desde 2000 hasta un año después de hoy.`,
+    { code: 'FECHA_INVALIDA', field: campo },
+  );
+}
+
+/**
  * Normaliza lo que llega para una columna sin zona. Una hora con zona se convierte a la
  * hora de pared de La Paz; sin zona, ya lo es.
  */

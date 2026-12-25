@@ -58,6 +58,7 @@ export class VentaClaseService {
       solicitud,
       payload,
       async (manager) => {
+        await this.cuentas.prepararLote(manager, items);
         const registros: Fila[] = [];
         for (let index = 0; index < items.length; index += 1) {
           try {
@@ -119,6 +120,13 @@ export class VentaClaseService {
       authUserId,
     );
     const total = toMoneyNumber(detalle.monto_total);
+    if (total <= 0) {
+      throw new ErrorNegocio(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        `La fila ${numeroLinea} queda en 0 después del descuento: no hay nada que cobrar ni que contabilizar.`,
+        { code: 'REGLA_NO_CUMPLIDA', field: 'monto_descuento' },
+      );
+    }
     const pagos = this.resolverPagos(item, total, numeroLinea, warnings);
 
     const venta = await this.repository.insertTransaccionVenta(

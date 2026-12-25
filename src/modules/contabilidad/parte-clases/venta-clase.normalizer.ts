@@ -1,7 +1,7 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { conIndice, ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt, toOptionalString } from '../../../common/utils/accounting.util';
-import { exigirFecha, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
+import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { normalizarMotivoClase } from '../../../common/utils/motivo-clase.util';
 import { VentaClaseBody, VentaClaseItem } from './venta-clase.types';
 
@@ -46,7 +46,7 @@ export class VentaClaseNormalizer {
     }
 
     const item = raw as Record<string, unknown>;
-    const fecha = exigirFecha(item.fecha ?? item.fecha_transaccion ?? inheritedFecha ?? hoyLaPaz(), 'fecha');
+    const fecha = exigirFechaContable(item.fecha ?? item.fecha_transaccion ?? inheritedFecha ?? hoyLaPaz(), 'fecha');
     this.assertNoFiscalAmount(item.porcentaje_impuesto, `items[${index}].porcentaje_impuesto`);
     this.assertNoFiscalAmount(item.monto_impuesto ?? item.iva ?? item.impuesto, `items[${index}].monto_impuesto`);
     const montoEfectivo = toMoneyNumber(item.monto_efectivo ?? item.efectivo ?? 0);
@@ -56,10 +56,24 @@ export class VentaClaseNormalizer {
     const montoPagoDeclarado = toMoneyNumber(montoEfectivo + montoQr + montoCxc + montoPaquete);
     const cantidad = this.toPositiveNumber(item.cantidad ?? 1, `items[${index}].cantidad`);
     const precioUnitarioRaw = item.precio_unitario ?? item.precio ?? item.monto_unitario;
-    const precioUnitario =
-      precioUnitarioRaw === undefined || precioUnitarioRaw === null || precioUnitarioRaw === ''
-        ? toMoneyNumber(montoPagoDeclarado / cantidad)
-        : toMoneyNumber(precioUnitarioRaw);
+    const sinPrecio = precioUnitarioRaw === undefined || precioUnitarioRaw === null || precioUnitarioRaw === '';
+    const precioUnitario = toMoneyNumber(sinPrecio ? montoPagoDeclarado / cantidad : precioUnitarioRaw);
+
+    // El descuento y el recargo se declaran; nunca se deducen de lo que se pagó. Si falta
+    // dinero, la fila no cuadra y quien registra decide si es deuda o descuento.
+    const porcentajeDescuento = toMoneyNumber(item.porcentaje_descuento ?? 0);
+    const bruto = toMoneyNumber(cantidad * precioUnitario);
+    let montoDescuento = Math.max(
+      toMoneyNumber(item.monto_descuento ?? 0),
+      toMoneyNumber((bruto * porcentajeDescuento) / 100),
+    );
+    let montoRecargo = toMoneyNumber(item.monto_recargo ?? item.recargo ?? 0);
+    // Sin precio, este sale de dividir lo pagado: 100 entre 3 horas deja un centavo suelto
+    // que se ajusta para que el total sea exactamente lo cobrado.
+    if (sinPrecio && montoDescuento === 0 && montoRecargo === 0) {
+      montoRecargo = Math.max(toMoneyNumber(montoPagoDeclarado - bruto), 0);
+      montoDescuento = Math.max(toMoneyNumber(bruto - montoPagoDeclarado), 0);
+    }
 
     for (const [label, value] of [
       ['monto_efectivo', montoEfectivo],
@@ -67,6 +81,9 @@ export class VentaClaseNormalizer {
       ['monto_cxc', montoCxc],
       ['monto_paquete', montoPaquete],
       ['precio_unitario', precioUnitario],
+      ['porcentaje_descuento', porcentajeDescuento],
+      ['monto_descuento', montoDescuento],
+      ['monto_recargo', montoRecargo],
     ] as const) {
       if (value < 0) throw datoInvalido(`items[${index}].${label} no puede ser negativo.`, label);
     }
@@ -104,9 +121,9 @@ export class VentaClaseNormalizer {
       observaciones: toOptionalString(item.observaciones),
       cantidad,
       precioUnitario,
-      porcentajeDescuento: toMoneyNumber(item.porcentaje_descuento ?? 0),
-      montoDescuento: this.inferMontoDescuento(cantidad, precioUnitario, montoPagoDeclarado, item),
-      montoRecargo: this.inferMontoRecargo(cantidad, precioUnitario, montoPagoDeclarado, item),
+      porcentajeDescuento,
+      montoDescuento,
+      montoRecargo,
       montoEfectivo,
       montoQr,
       montoCxc,
@@ -114,50 +131,6 @@ export class VentaClaseNormalizer {
       montoPagoDeclarado,
       moneda: toOptionalString(item.moneda)?.slice(0, 3).toUpperCase() || 'BOB',
     };
-  }
-
-  private inferMontoDescuento(
-    cantidad: number,
-    precioUnitario: number,
-    montoPagoDeclarado: number,
-    item: Record<string, unknown>,
-  ): number {
-    const explicit = toMoneyNumber(item.monto_descuento ?? 0);
-    const porcentaje = toMoneyNumber(item.porcentaje_descuento ?? 0);
-    const bruto = toMoneyNumber(cantidad * precioUnitario);
-    const porcentajeMonto = toMoneyNumber((bruto * porcentaje) / 100);
-    const baseDiscount = Math.max(explicit, porcentajeMonto);
-    const explicitRecargo = toMoneyNumber(item.monto_recargo ?? item.recargo ?? 0);
-
-    if (montoPagoDeclarado > 0 && baseDiscount === 0 && explicitRecargo === 0 && montoPagoDeclarado < bruto) {
-      return toMoneyNumber(bruto - montoPagoDeclarado);
-    }
-
-    return toMoneyNumber(baseDiscount);
-  }
-
-  private inferMontoRecargo(
-    cantidad: number,
-    precioUnitario: number,
-    montoPagoDeclarado: number,
-    item: Record<string, unknown>,
-  ): number {
-    const explicit = toMoneyNumber(item.monto_recargo ?? item.recargo ?? 0);
-    const explicitDiscount = toMoneyNumber(item.monto_descuento ?? 0);
-    const porcentaje = toMoneyNumber(item.porcentaje_descuento ?? 0);
-    const bruto = toMoneyNumber(cantidad * precioUnitario);
-
-    if (
-      montoPagoDeclarado > 0 &&
-      explicit === 0 &&
-      explicitDiscount === 0 &&
-      porcentaje === 0 &&
-      montoPagoDeclarado > bruto
-    ) {
-      return toMoneyNumber(montoPagoDeclarado - bruto);
-    }
-
-    return explicit;
   }
 
   private assertNoFiscalAmount(value: unknown, label: string): void {

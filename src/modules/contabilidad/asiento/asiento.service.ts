@@ -10,7 +10,7 @@ import {
   sumMovimientos,
   toMoneyNumber,
 } from '../../../common/utils/accounting.util';
-import { exigirFecha, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
+import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { COLUMNAS_CABECERA, COLUMNAS_REVERSION, Fila } from './asiento.types';
 
 /** Registro de asientos: cabecera y movimientos nacen juntos y cuadrados, o no nacen. */
@@ -75,7 +75,7 @@ export class AsientoService {
       cabecera[columna] = valor;
     }
     if (cabecera.fecha_transaccion) {
-      cabecera.fecha_transaccion = exigirFecha(cabecera.fecha_transaccion, 'fecha_transaccion');
+      cabecera.fecha_transaccion = exigirFechaContable(cabecera.fecha_transaccion, 'fecha_transaccion');
     }
     return cabecera;
   }
