@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { AddressInfo, createServer, Socket } from 'net';
 import Redis from 'ioredis';
 import { AttemptLimiterService } from '../src/common/security/attempt-limiter.service';
 import { RedisService } from '../src/common/services/redis.service';
@@ -51,6 +52,42 @@ suite('Contador de intentos en Redis', () => {
     await limiter.reset('devolver');
     await limiter.refund('devolver');
     expect(await client.exists(`${prefix}:devolver`)).toBe(0);
+  });
+
+  it('un Redis colgado cuesta una espera, no una por petición', async () => {
+    const sockets: Socket[] = [];
+    const server = createServer((socket) => {
+      sockets.push(socket);
+      // Responde al saludo y a PING, como un Redis que se queda sin atender el resto.
+      socket.on('data', (data) => {
+        for (const command of data
+          .toString()
+          .toLowerCase()
+          .match(/\r\n(info|client|ping)\r\n/g) ?? [])
+          socket.write(command.includes('ping') ? '+PONG\r\n' : '+OK\r\n');
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const values: Record<string, string> = {
+      REDIS_URL: `redis://127.0.0.1:${port}`,
+      REDIS_CONNECT_TIMEOUT_MS: '300',
+      REDIS_COMMAND_TIMEOUT_MS: '300',
+    };
+    const config = { get: (key: string, fallback?: unknown) => values[key] ?? fallback } as unknown as ConfigService;
+    const hung = new RedisService(config);
+    const local = new AttemptLimiterService(config, hung);
+    try {
+      await local.increment('colgado', 60000);
+      const start = Date.now();
+      for (let index = 0; index < 10; index += 1) await local.increment('colgado', 60000);
+      expect(Date.now() - start).toBeLessThan(250);
+      expect((await local.increment('colgado', 60000)).count).toBe(12);
+    } finally {
+      server.close();
+      sockets.forEach((socket) => socket.destroy());
+      await hung.onModuleDestroy();
+    }
   });
 
   it('agotado el cupo informa cuánto falta', async () => {

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AttemptLimiterService } from '../../common/security/attempt-limiter.service';
+import { AttemptLimiterService, TooManyAttemptsException } from '../../common/security/attempt-limiter.service';
 import { rateLimitIp } from '../../common/utils/client-ip.util';
 import { sha256 } from '../../common/utils/crypto.util';
 import { getPositiveInteger } from '../../config/runtime-config.util';
@@ -30,8 +30,14 @@ export class LoginThrottleService {
 
     if (params.knownDeviceToken) {
       const ownKey = `login:device:${account}:${sha256(params.knownDeviceToken).slice(0, 32)}`;
-      await this.limiter.reserve(ownKey, maximum, this.windowMs(), LOGIN_MESSAGE);
-      return { ownKey };
+      try {
+        await this.limiter.reserve(ownKey, maximum, this.windowMs(), LOGIN_MESSAGE);
+        return { ownKey };
+      } catch (error) {
+        // Quien copie el token puede gastar su cupo, pero no dejar fuera al dueño: agotado,
+        // el intento se cuenta como el de cualquier dispositivo desconocido.
+        if (!(error instanceof TooManyAttemptsException)) throw error;
+      }
     }
 
     const ip = rateLimitIp(params.ip);

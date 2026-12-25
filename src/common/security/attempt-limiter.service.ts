@@ -36,10 +36,14 @@ export class AttemptLimiterService {
     return { ...this.store.increment(key, windowMs, maximumBuckets) };
   }
 
-  /** Reserva un intento; si el cupo está agotado lanza 429. */
+  /**
+   * Reserva un intento; si el cupo está agotado lanza 429. El intento rechazado se devuelve:
+   * si no, los reintentos de quien espera irían llenando un cupo que comparte con otros.
+   */
   async reserve(key: string, maximum: number, windowMs: number, message: string): Promise<void> {
     const bucket = await this.increment(key, windowMs);
     if (bucket.count > maximum) {
+      await this.refund(key);
       throw new TooManyAttemptsException(message, Math.max(1, Math.ceil((bucket.resetAt - Date.now()) / 1000)));
     }
   }

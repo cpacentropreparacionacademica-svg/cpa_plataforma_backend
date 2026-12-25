@@ -94,6 +94,8 @@ LOGIN_RATE_LIMIT_IP_MAX=30
 
 ## Orden y comprobación
 
+Mientras la API no vea la IP real, 30 claves equivocadas en 15 minutos, sumando a todas las personas, bloquean el ingreso de todas. Hasta completar los pasos 1 a 3, definir `LOGIN_RATE_LIMIT_IP_MAX=200`; el cupo de 10 por cuenta sigue vigente. Después, quitar la variable.
+
 Aplicar nginx y Traefik, después `TRUST_PROXY`, y solo entonces abrir el acceso público.
 
 1. Desde una red externa, entrar al sistema enviando además una cabecera inventada:
