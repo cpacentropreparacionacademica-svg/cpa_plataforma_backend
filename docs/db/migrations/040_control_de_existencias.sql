@@ -10,7 +10,7 @@
 --      movimiento ligado al original.
 --   6. El costo de una salida lo fija el sistema según el método del producto, y la salida
 --      que agota las existencias se lleva todo el valor: sin mercadería no queda valor.
---   7. Lo que ya sirvió para costear una venta contabilizada (compra, costo, método) no se
+--   7. Lo que ya sirvió para costear una venta o una salida (compra, costo, método) no se
 --      cambia después: se corrige con un movimiento de ajuste.
 --
 -- Datos: no se modifica ninguna fila. Las reglas aplican a movimientos nuevos, así que un
@@ -20,7 +20,10 @@ BEGIN;
 
 ALTER TABLE inventario.movimiento_detalle
   ADD COLUMN IF NOT EXISTS costo_total numeric(18,2),
-  ADD COLUMN IF NOT EXISTS id_movimiento_origen bigint;
+  ADD COLUMN IF NOT EXISTS id_movimiento_origen bigint,
+  -- Cuándo se registró, aunque la fecha del movimiento sea otra. Lo anterior queda en NULL.
+  ADD COLUMN IF NOT EXISTS fecha_registro timestamptz;
+ALTER TABLE inventario.movimiento_detalle ALTER COLUMN fecha_registro SET DEFAULT now();
 
 DO $$
 BEGIN
@@ -29,11 +32,23 @@ BEGIN
       ADD CONSTRAINT movimiento_detalle_id_movimiento_origen_fkey
         FOREIGN KEY (id_movimiento_origen) REFERENCES inventario.movimiento_detalle (id_movimiento),
       ADD CONSTRAINT ck_movimiento_detalle_costo_total CHECK (costo_total IS NULL OR costo_total >= 0),
+      -- 'NaN' es mayor que cualquier número: pasa «> 0» y deja el saldo del producto en NaN para siempre.
+      ADD CONSTRAINT ck_movimiento_detalle_numeros CHECK (
+        cantidad <> 'NaN' AND costo_unitario IS DISTINCT FROM 'NaN' AND costo_total IS DISTINCT FROM 'NaN') NOT VALID,
       -- NOT VALID: se exige a lo nuevo sin bloquear por espacios inexistentes antiguos.
       ADD CONSTRAINT movimiento_detalle_id_espacio_entrada_fkey
         FOREIGN KEY (id_espacio_entrada) REFERENCES infraestructura.espacio (id_espacio) NOT VALID,
       ADD CONSTRAINT movimiento_detalle_id_espacio_salida_fkey
         FOREIGN KEY (id_espacio_salida) REFERENCES infraestructura.espacio (id_espacio) NOT VALID;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_bien_lote_costos_numericos') THEN
+    ALTER TABLE inventario.bien_lote ADD CONSTRAINT ck_bien_lote_costos_numericos CHECK (
+      costo_compra_unitario IS DISTINCT FROM 'NaN' AND precio_compra_unitario IS DISTINCT FROM 'NaN') NOT VALID;
+    ALTER TABLE inventario.bien ADD CONSTRAINT ck_bien_costo_numerico CHECK (costo_referencia IS DISTINCT FROM 'NaN') NOT VALID;
   END IF;
 END $$;
 
@@ -161,7 +176,7 @@ BEGIN
 END $fn$;
 
 -- Costo de un movimiento. Una entrada vale lo que costó; una salida, lo que dicen los libros
--- según el método del producto. p_cantidad_previa y p_valor_previo descuentan el efecto que
+-- según el método del producto (0 si entró sin costo). p_cantidad_previa y p_valor_previo descuentan el efecto que
 -- el propio movimiento ya tenía cuando se está corrigiendo.
 CREATE OR REPLACE FUNCTION inventario.fn_costo_movimiento(
   p_signo int, p_bien bigint, p_lote bigint, p_cantidad numeric, p_costo_unitario numeric,
@@ -182,7 +197,8 @@ BEGIN
     FROM inventario.bien b JOIN inventario.v_stock_bien s ON s.id_bien = b.id_bien
    WHERE b.id_bien = p_bien;
 
-  IF p_signo >= 0 OR COALESCE(v_cantidad, 0) <= 0 OR v_valor <= 0 THEN
+  -- Un valor negativo solo viene de antes de esta regla; ahí se usa el costo unitario.
+  IF p_signo >= 0 OR COALESCE(v_cantidad, 0) <= 0 OR v_valor < 0 THEN
     RETURN round(p_cantidad * v_unitario, 2);
   END IF;
   IF p_cantidad >= v_cantidad THEN RETURN v_valor; END IF;
@@ -190,7 +206,7 @@ BEGIN
     SELECT s.cantidad_disponible - p_cantidad_previa, s.valor_libros - p_valor_previo
       INTO v_cantidad_lote, v_valor_lote
       FROM inventario.v_stock_bien_lote s WHERE s.id_lote = p_lote;
-    IF v_cantidad_lote > 0 AND v_valor_lote > 0 THEN
+    IF v_cantidad_lote > 0 AND v_valor_lote >= 0 THEN
       RETURN LEAST(round(v_valor_lote * LEAST(p_cantidad / v_cantidad_lote, 1), 2), v_valor);
     END IF;
   END IF;
@@ -229,6 +245,8 @@ BEGIN
         || 'Un traspaso necesita espacio de salida y de entrada.';
   END IF;
 
+  IF TG_OP = 'INSERT' THEN NEW.fecha_registro := now(); END IF;
+
   -- Un bien a la vez, siempre en el mismo orden: dos salidas simultáneas no leen el mismo saldo.
   PERFORM 1 FROM inventario.bien b
     WHERE b.id_bien IN (CASE WHEN TG_OP <> 'INSERT' THEN OLD.id_bien END, CASE WHEN TG_OP <> 'DELETE' THEN NEW.id_bien END)
@@ -248,11 +266,27 @@ BEGIN
   END IF;
   IF TG_OP <> 'INSERT' AND v_cambia_valor AND (v_signo_antes <> 0 OR v_signo <> 0) AND EXISTS (
        SELECT 1 FROM inventario.movimiento_detalle md JOIN inventario.bien b ON b.id_bien = md.id_bien
-        WHERE md.id_bien = OLD.id_bien AND md.id_movimiento > OLD.id_movimiento AND md.id_transaccion IS NOT NULL
+        WHERE md.id_bien = OLD.id_bien AND md.id_movimiento > OLD.id_movimiento
+          AND (md.id_transaccion IS NOT NULL OR inventario.fn_signo_movimiento(
+                 md.tipo_movimiento, md.id_espacio_entrada, md.id_espacio_salida, md.estado_registro) < 0)
           AND (COALESCE(b.metodo_valuacion, 'PROM') = 'PROM' OR md.id_lote IS NOT DISTINCT FROM OLD.id_lote)) THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_documento_contabilizado',
-      MESSAGE = 'Después de este movimiento hubo ventas contabilizadas que usaron su costo. '
+      MESSAGE = 'Después de este movimiento hubo ventas o salidas que usaron su costo. '
         || 'No lo edites: registra una ENTRADA o SALIDA de ajuste.';
+  END IF;
+
+  -- Un lote de otro producto no movería el saldo de ninguno de los dos.
+  IF v_signo <> 0 AND v_cambia_valor AND EXISTS (
+       SELECT 1 FROM inventario.bien_lote l WHERE l.id_lote = NEW.id_lote AND l.id_bien <> NEW.id_bien) THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_lote_de_otro_producto', COLUMN = 'id_lote',
+      MESSAGE = 'El lote elegido es de otro producto.';
+  END IF;
+  -- Lo que entre a un lote dado de baja no se vería ni podría venderse.
+  IF v_signo > 0 AND v_cambia_valor AND EXISTS (
+       SELECT 1 FROM inventario.bien_lote l
+        WHERE l.id_lote = NEW.id_lote AND lower(COALESCE(l.estado_registro, 'activo')) <> 'activo') THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_lote_inactivo', COLUMN = 'id_lote',
+      MESSAGE = 'El lote está dado de baja y no recibe existencias. Reactívalo o elige otro lote.';
   END IF;
 
   -- Una venta y su devolución ya traen su costo exacto; el resto lo calcula la base.
@@ -292,17 +326,20 @@ BEGIN
   RETURN NULL;
 END $fn$;
 
--- ¿Alguna venta contabilizada ya se costeó contando con este lote? Con promedio, basta una
--- venta del producto posterior a la compra; con PEPS o UEPS, una que saliera de él.
+-- ¿Alguna venta o salida ya se costeó contando con este lote? Con promedio, basta una
+-- posterior a la compra; con PEPS o UEPS, una que saliera de él.
 CREATE OR REPLACE FUNCTION inventario.fn_lote_ya_costeado(p_bien bigint, p_lote bigint, p_registro timestamptz)
 RETURNS boolean LANGUAGE sql STABLE AS $fn$
   SELECT EXISTS (
     SELECT 1 FROM inventario.movimiento_detalle md
       JOIN inventario.bien b ON b.id_bien = md.id_bien
-      JOIN contabilidad.transaccion t ON t.id_transaccion = md.id_transaccion
+      LEFT JOIN contabilidad.transaccion t ON t.id_transaccion = md.id_transaccion
      WHERE md.id_bien = p_bien
+       AND (md.id_transaccion IS NOT NULL OR inventario.fn_signo_movimiento(
+              md.tipo_movimiento, md.id_espacio_entrada, md.id_espacio_salida, md.estado_registro) < 0)
        AND (md.id_lote = p_lote
-            OR (COALESCE(b.metodo_valuacion, 'PROM') = 'PROM' AND t.fecha_registro >= COALESCE(p_registro, '-infinity'::timestamptz))));
+            OR (COALESCE(b.metodo_valuacion, 'PROM') = 'PROM' AND COALESCE(t.fecha_registro, md.fecha_registro, md.fecha_movimiento)
+                    >= COALESCE(p_registro, '-infinity'::timestamptz))));
 $fn$;
 
 CREATE OR REPLACE FUNCTION inventario.fn_lote_antes()
@@ -327,7 +364,7 @@ BEGIN
          (OLD.id_bien, OLD.cantidad_compra, COALESCE(OLD.costo_compra_unitario, OLD.precio_compra_unitario, v_referencia, 0)))
      AND inventario.fn_lote_ya_costeado(OLD.id_bien, OLD.id_lote, OLD.fecha_registro) THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_documento_contabilizado',
-      MESSAGE = format('El lote %s ya sirvió para costear ventas contabilizadas: su producto, cantidad y costo no '
+      MESSAGE = format('El lote %s ya sirvió para costear ventas o salidas: su producto, cantidad y costo no '
         || 'pueden cambiar. Registra una ENTRADA o SALIDA de ajuste.', OLD.lote_codigo);
   END IF;
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
@@ -338,7 +375,7 @@ RETURNS trigger LANGUAGE plpgsql AS $fn$
 BEGIN
   IF lower(COALESCE(NEW.estado_registro, 'activo')) = 'activo' THEN
     PERFORM inventario.fn_exigir_existencias(OLD.id_bien, OLD.id_lote);
-  -- Un lote inactivo sale de las existencias. Si ya hubo ventas que contaron con él, hacerlo
+  -- Un lote inactivo sale de las existencias. Si ya hubo salidas que contaron con él, hacerlo
   -- con saldo pendiente borraría mercadería sin asiento.
   ELSIF lower(COALESCE(OLD.estado_registro, 'activo')) = 'activo'
     AND inventario.fn_saldo_existencias(NEW.id_bien, NEW.id_lote) + NEW.cantidad_compra <> 0

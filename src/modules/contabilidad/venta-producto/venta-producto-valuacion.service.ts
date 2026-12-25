@@ -87,9 +87,12 @@ export class VentaProductoValuacionService {
     return { lotes, cantidad, valor: this.valorDe(bien, lotes, cantidad) };
   }
 
-  /** Lo que queda en libros; si el historial lo dejó sin valor, el costo de los lotes. */
+  /**
+   * Lo que queda en libros, que puede ser 0 si entró sin costo. Solo un valor negativo
+   * (historial anterior a la migración 040) se reemplaza por el costo de los lotes.
+   */
   private valorDe(bien: BienVendible, lotes: LoteDisponible[], cantidad: number): number {
-    if (bien.valorTotal && bien.valorTotal > 0 && bien.cantidadDisponible > 0) {
+    if (bien.valorTotal !== undefined && bien.valorTotal >= 0 && bien.cantidadDisponible > 0) {
       return (bien.valorTotal * cantidad) / bien.cantidadDisponible;
     }
     const enLotes = lotes.reduce((total, lote) => total + lote.disponible, 0);
@@ -128,7 +131,7 @@ export class VentaProductoValuacionService {
       const { idLote, costoUnitario, disponible, valor } = lote as LoteDisponible;
       const antes = redondear(disponible * costoUnitario, CENTAVOS);
       const despues = redondear(redondear(disponible - cantidad, MILLONESIMAS) * costoUnitario, CENTAVOS);
-      const enLibros = valor && valor > 0 ? valor : antes;
+      const enLibros = valor !== undefined && valor >= 0 ? valor : antes;
       const agotaLote = redondear(disponible - cantidad, MILLONESIMAS) === 0;
       const propio = agotaLote ? enLibros : Math.min(redondear(antes - despues, CENTAVOS), enLibros);
       const costoTotal = agotaProducto && indice === partes.length - 1 ? restante : Math.min(propio, restante);
@@ -169,7 +172,8 @@ export class VentaProductoValuacionService {
     partes.forEach((parte, indice) => {
       if (!parte.lote) return;
       parte.lote.disponible = redondear(parte.lote.disponible - parte.cantidad, MILLONESIMAS);
-      if (parte.lote.valor) parte.lote.valor = redondear(parte.lote.valor - consumos[indice].costoTotal, CENTAVOS);
+      if (parte.lote.valor !== undefined)
+        parte.lote.valor = redondear(parte.lote.valor - consumos[indice].costoTotal, CENTAVOS);
     });
     estado.lotes = estado.lotes.filter((lote) => lote.disponible > 0);
     estado.cantidad = redondear(estado.cantidad - cantidad, MILLONESIMAS);

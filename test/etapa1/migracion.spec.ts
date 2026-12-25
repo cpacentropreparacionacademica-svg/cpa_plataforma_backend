@@ -39,6 +39,7 @@ async function migrarHastaAnterior(cliente: Client): Promise<void> {
   }
 }
 
+// Un importe en coma flotante es exacto hasta quince cifras: así se compara.
 async function fotografiar(sql: (consulta: string) => Promise<Fila[]>): Promise<Fila> {
   const tablas = await sql(
     `SELECT schemaname || '.' || tablename AS tabla FROM pg_tables
@@ -52,8 +53,8 @@ async function fotografiar(sql: (consulta: string) => Promise<Fila[]>): Promise<
     (SELECT sum(monto_total)::text FROM contabilidad.transaccion_detalle_venta) AS lineas,
     (SELECT sum(cantidad)::text || '/' || sum(cantidad * costo_unitario)::text FROM inventario.movimiento_detalle) AS inventario,
     (SELECT string_agg(to_char(hora_salida, 'YYYY-MM-DD HH24:MI'), ',' ORDER BY id_clase) FROM servicios_educativos.clase_por_hora) AS salidas,
-    (SELECT string_agg(concat_ws('/', haber_basico_pagado::float8, comisiones_totales_pagadas::float8,
-              otros_cargos_pagados::float8, indemnizacion_total_pagada::float8), ',' ORDER BY id_pago)
+    (SELECT string_agg(concat_ws('/', haber_basico_pagado::numeric::float8, comisiones_totales_pagadas::numeric::float8,
+              otros_cargos_pagados::numeric::float8, indemnizacion_total_pagada::numeric::float8), ',' ORDER BY id_pago)
        FROM administracion.empleado_registro_pago) AS sueldos`);
   return { conteos, sumas };
 }
@@ -137,6 +138,19 @@ it('un producto con saldo negativo antiguo se corrige con una entrada y vuelve a
     tipo_movimiento: 'ENTRADA',
   });
   expect((await vender()).status).toBe(201);
+});
+
+it('avisa de lo que conserva o retira', async () => {
+  const [{ directos }] = await e.sql(`SELECT count(*)::int AS directos FROM seguridad.usuario_permiso`);
+  expect(directos).toBe(0);
+  for (const aviso of [
+    'motivo fuera de la lista',
+    'haber_basico_pagado tiene importes',
+    'Reabrir periodos',
+    '810050',
+  ]) {
+    expect(e.migracion).toContain(aviso);
+  }
 });
 
 it('el diagnóstico para el contador corre completo y no escribe', async () => {

@@ -143,7 +143,7 @@ export class VentaClaseNormalizer {
   }
 
   private toPositiveNumber(value: unknown, label: string): number {
-    const parsed = Number(value ?? 0);
+    const parsed = ['number', 'string'].includes(typeof value) ? Number(value) : NaN;
     if (!Number.isFinite(parsed) || parsed <= 0) {
       throw new BadRequestException(`${label} debe ser un número positivo.`);
     }

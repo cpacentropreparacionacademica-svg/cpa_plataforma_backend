@@ -89,6 +89,9 @@ export function prepararPayload(
   return resultado;
 }
 
+/** PostgreSQL también acepta 'NaN', '0x1' o '1_0'. Un NaN guardado contamina todas las sumas. */
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
 function convertir(tabla: Tabla, columna: Columna, valor: unknown): unknown {
   const { columnName, dataType } = columna;
   if (dataType === 'timestamp without time zone') return aHoraDeNegocio(valor, columnName);
@@ -96,6 +99,12 @@ function convertir(tabla: Tabla, columna: Columna, valor: unknown): unknown {
     // El frontend a veces devuelve la fecha con hora (`2026-06-25T00:00:00.000Z`).
     const texto = valor instanceof Date ? valor.toISOString() : String(valor).trim();
     return exigirFecha(/^\d{4}-\d{2}-\d{2}T/.test(texto) ? texto.slice(0, 10) : texto, columnName);
+  }
+  if (['numeric', 'double precision', 'real'].includes(dataType) && !DECIMAL.test(String(valor).trim())) {
+    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `${etiquetaCampo(columnName)} debe ser un número.`, {
+      code: 'DATO_INVALIDO',
+      field: columnName,
+    });
   }
   if (tabla.tableName === 'clase_por_hora' && columnName === 'motivo') return normalizarMotivoClase(valor);
   return valor;

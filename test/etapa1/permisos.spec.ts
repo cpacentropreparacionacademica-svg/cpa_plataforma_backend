@@ -62,6 +62,39 @@ it('el contador cierra; solo dirección reabre', async () => {
   await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.ADMIN_GENERAL });
 });
 
+it('ni un permiso directo ni otro rol permiten reabrir', async () => {
+  const periodo = await e.ok(
+    'post',
+    'contabilidad/reportes/periodos',
+    { anio: 2026, mes: 4 },
+    { usuario: usuarios.ADMIN_GENERAL },
+  );
+  const ruta = `contabilidad/reportes/periodos/${periodo.id_periodo}`;
+  await e.ok('post', `${ruta}/cerrar`, {}, { usuario: usuarios.CONTADOR_GENERAL });
+  await e.sql(
+    `INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
+     SELECT $1, id_permiso, true FROM seguridad.permiso WHERE codigo = 'CONTABILIDAD.PERIODO.REABRIR'`,
+    [usuarios.CONTADOR_GENERAL],
+  );
+  await e.sql(
+    `INSERT INTO seguridad.rol_permiso (id_rol, id_permiso) SELECT r.id_rol, p.id_permiso
+       FROM seguridad.rol r, seguridad.permiso p
+      WHERE r.codigo::text = 'CONTADOR' AND p.codigo = 'CONTABILIDAD.PERIODO.REABRIR'`,
+  );
+  const { AuthRepository } = await import('../../src/modules/auth/auth.repository');
+  const verPermisos = async (id: number) =>
+    (await e.app.get(AuthRepository, { strict: false }).getEffectivePermissionsByIdPersona(String(id))).map(
+      (p) => p.codigo,
+    );
+  const motivo = { motivo: 'Sin autorización de dirección' };
+  for (const rol of ['CONTADOR_GENERAL', 'CONTADOR']) {
+    expect((await e.llamar('post', `${ruta}/reabrir`, motivo, { usuario: usuarios[rol] })).status).toBe(403);
+    expect(await verPermisos(usuarios[rol])).not.toContain('CONTABILIDAD.PERIODO.REABRIR');
+  }
+  expect(await verPermisos(usuarios.ADMIN_GENERAL)).toContain('CONTABILIDAD.PERIODO.REABRIR');
+  await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.ADMIN_GENERAL });
+});
+
 it('el cajero vende, pero no anula ni asienta', async () => {
   const cajero = { usuario: usuarios.CAJERO };
   expect((await e.llamar('post', 'contabilidad/venta-producto/registrar', {}, cajero)).status).toBe(400);

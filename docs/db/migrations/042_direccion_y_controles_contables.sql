@@ -6,16 +6,38 @@
 --      cuenta de ingreso ni un sueldo se carga a un activo.
 --   3. El saldo de paquete de un alumno nunca queda negativo, venga de donde venga el asiento.
 --
--- Datos: solo retira permisos de roles; no modifica configuración ni asientos. Una cuenta
+-- Datos: solo retira permisos; no modifica configuración ni asientos. Una cuenta
 -- operativa mal elegida antes de esta regla se conserva y se corrige en su pantalla.
 
 BEGIN;
 
-DELETE FROM seguridad.rol_permiso rp
- USING seguridad.rol r, seguridad.permiso p
- WHERE rp.id_rol = r.id_rol AND rp.id_permiso = p.id_permiso
-   AND p.codigo IN ('CONTABILIDAD.PERIODO.REABRIR', 'CONTAB.CIERRE_PERIODO.REVERTIR')
-   AND r.codigo::text NOT IN ('SUPER_ADMIN', 'ADMIN_GENERAL');
+-- La API tampoco acepta este permiso por otra vía (PermissionService): aquí se retira lo que
+-- ya estaba concedido, por rol o directo a una persona, y se informa.
+DO $$
+DECLARE
+  v_roles text;
+  v_personas text;
+BEGIN
+  WITH retirado AS (
+    DELETE FROM seguridad.rol_permiso rp
+     USING seguridad.rol r, seguridad.permiso p
+     WHERE rp.id_rol = r.id_rol AND rp.id_permiso = p.id_permiso
+       AND p.codigo IN ('CONTABILIDAD.PERIODO.REABRIR', 'CONTAB.CIERRE_PERIODO.REVERTIR')
+       AND r.codigo::text NOT IN ('SUPER_ADMIN', 'ADMIN_GENERAL')
+    RETURNING r.codigo::text AS codigo
+  ) SELECT string_agg(DISTINCT codigo, ', ') INTO v_roles FROM retirado;
+  WITH retirado AS (
+    DELETE FROM seguridad.usuario_permiso up
+     USING seguridad.permiso p
+     WHERE up.id_permiso = p.id_permiso AND up.permitido
+       AND p.codigo IN ('CONTABILIDAD.PERIODO.REABRIR', 'CONTAB.CIERRE_PERIODO.REVERTIR')
+    RETURNING up.id_persona
+  ) SELECT string_agg(DISTINCT id_persona::text, ', ') INTO v_personas FROM retirado;
+  IF v_roles IS NOT NULL OR v_personas IS NOT NULL THEN
+    RAISE WARNING 'Reabrir periodos es solo de dirección. Se retiró el permiso a los roles [%] y a las personas con id [%].',
+      COALESCE(v_roles, 'ninguno'), COALESCE(v_personas, 'ninguna');
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_tipo_cuenta_operativa()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
