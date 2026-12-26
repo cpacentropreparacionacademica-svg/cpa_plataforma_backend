@@ -225,6 +225,7 @@ describe('Primer año, desde la apertura de mayo', () => {
         .then((r) => r, (error) => error); // prettier-ignore
       expect(respuesta.status).toBe(200);
       expect(respuesta.headers['content-disposition']).toMatch(/balance-de-(apertura|cierre)-2026\.xlsx/);
+      expect(respuesta.headers['cache-control']).toBe('no-store');
       expect(respuesta.headers['content-type']).toMatch(/spreadsheetml/);
     }
     const { BalancesService } = await import('../../src/modules/contabilidad/gestion/balances.service');

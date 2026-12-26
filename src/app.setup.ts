@@ -1,6 +1,6 @@
 import compression, { filter as compressionFilter } from 'compression';
 import cookieParser from 'cookie-parser';
-import { json, urlencoded } from 'express';
+import { json, NextFunction, Request, Response, urlencoded } from 'express';
 import helmet from 'helmet';
 import { ForbiddenException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +22,8 @@ export function configureApplication(app: INestApplication): void {
   expressApplication.disable('x-powered-by');
   expressApplication.set('trust proxy', getTrustProxy(config));
   app.setGlobalPrefix(config.get<string>('API_PREFIX', 'api'));
+  // Va primero para que lo lleven también los errores, el cuerpo rechazado y las descargas.
+  app.use(sinCache);
   app.use(json({ limit: config.get<string>('JSON_BODY_LIMIT', '1mb'), strict: true }));
   app.use(urlencoded({ extended: false, limit: config.get<string>('URL_ENCODED_BODY_LIMIT', '256kb') }));
   app.use(cookieParser());
@@ -74,4 +76,10 @@ export function configureApplication(app: INestApplication): void {
   // Sin ClassSerializerInterceptor: las respuestas son objetos simples y copiarlas campo por campo
   // costaba más que la consulta en listas grandes. Lo sensible lo quita ResponseEnvelopeInterceptor.
   app.useGlobalInterceptors(new ResponseEnvelopeInterceptor());
+}
+
+/** Nada de lo que responde la API se guarda en el equipo ni en servidores intermedios. */
+function sinCache(_request: Request, response: Response, next: NextFunction): void {
+  response.setHeader('Cache-Control', 'no-store');
+  next();
 }
