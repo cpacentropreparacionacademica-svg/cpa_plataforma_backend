@@ -89,6 +89,8 @@ const DATOS = `
   ${cita(9902, '2026-06-02', 'NO_ASISTIO', '33.75, false, NULL')}
   ${cita(9903, '2026-06-03', 'CANCELADA', "33.75, true, 'AVISO_ALUMNO'")}
   ${cita(9904, '2026-06-04', 'PROGRAMADA').replace('ASISTIO', 'PROGRAMADO')}
+  UPDATE servicios_educativos.cita_estudiante
+     SET descuento_monto = 60, descuento_motivo = 'Beca', descuento_por = 990001 WHERE id_cita = 9904;
   SET session_replication_role = origin;`;
 
 describe('Sobre una base con cobros y clases anteriores', () => {
@@ -159,6 +161,14 @@ describe('Sobre una base con cobros y clases anteriores', () => {
     });
     const todas = await e.ok('post', 'contabilidad/liquidaciones/previa', { ...cuerpo, incluir_sin_calendario: true });
     expect(todas).toMatchObject({ subtotal: '135.00' });
+  });
+
+  it('un descuento que ya había lo autorizó administración: no vuelve a esperar permiso', async () => {
+    const [previo] = await e.sql(
+      `SELECT descuento_monto::text AS monto, descuento_por_autorizar::text AS pendiente, descuento_autorizado::text AS autorizado,
+              descuento_resuelto_por::int AS por FROM servicios_educativos.cita_estudiante WHERE id_cita = 9904`,
+    );
+    expect(previo).toEqual({ monto: '60.00', pendiente: '0.00', autorizado: '60.00', por: 990001 });
   });
 
   it('volver a aplicar los archivos no cambia nada', async () => {
