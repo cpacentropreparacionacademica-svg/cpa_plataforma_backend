@@ -66,6 +66,9 @@ export class CancelarCitasService {
         };
       });
       const tardias = despues.filter((cita) => cita.cancelacion_fuera_de_plazo);
+      for (const { inicio } of tardias) {
+        await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [inicio.slice(0, 10)]);
+      }
       if (tardias.length) await this.repositorio.guardarAlumnos(manager, sesion.idPersona, tardias);
       await this.repositorio.guardar(manager, sesion.idPersona, despues);
       for (const { id_cita } of tardias) {

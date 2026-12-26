@@ -11,8 +11,9 @@
 --   * efectivo + QR + paquete + debe + descuento = precio, por alumno y al centavo;
 --   * cada corrección es una versión nueva; las anteriores quedan completas;
 --   * quien declaró no confirma, y lo confirmado solo vuelve atrás si su asiento se anuló;
---   * una cita tiene una sola declaración viva, y una referencia de QR un solo documento;
---   * una clase del calendario no se cobra además por el parte de clases.
+--   * una cita tiene una sola declaración viva, y una referencia de QR un solo documento.
+-- Que una clase del calendario no se cobre además por el parte lo garantiza la 064: la declaración
+-- no crea ventas, así que nadie necesita saltarse esa regla.
 --
 -- Datos: las faltas y cancelaciones tardías con cargo que ya existían reciben su declaración
 -- (el cargo entero como deuda). Las clases cerradas antes de esta migración pasan a OBSERVADA con
@@ -178,22 +179,6 @@ CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON con
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_historial_inmutable();
 CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON contabilidad.declaracion_evento
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_historial_inmutable();
-
--- Una clase del calendario se cobra por su declaración. Sin esto, el parte la cobraría otra vez.
-CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_clase_sin_declaracion()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
-DECLARE
-  v_numero text;
-BEGIN
-  SELECT c.numero INTO v_numero FROM servicios_educativos.cita c WHERE c.id_clase = NEW.id_clase_por_hora;
-  IF FOUND THEN
-    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_clase_se_declara', COLUMN = 'id_clase_por_hora',
-      MESSAGE = format('La clase %s se agendó en el calendario: se cobra al confirmar lo que declaró el tutor.', v_numero);
-  END IF;
-  RETURN NEW;
-END $fn$;
-CREATE OR REPLACE TRIGGER trg_clase_sin_declaracion BEFORE INSERT ON contabilidad.transaccion_venta
-  FOR EACH ROW WHEN (NEW.id_clase_por_hora IS NOT NULL) EXECUTE FUNCTION contabilidad.fn_exigir_clase_sin_declaracion();
 
 SELECT seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass)
   FROM unnest(ARRAY['referencia_qr', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;

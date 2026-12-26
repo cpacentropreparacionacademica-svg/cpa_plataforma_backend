@@ -12,6 +12,7 @@ import { OrigenCobro, UnionCobro } from '../union-cobro';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { DictadoService, EnLugar } from './dictado.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
+import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
 interface CierreFila {
@@ -23,6 +24,7 @@ interface CierreFila {
 
 const EN_BLANCO = { falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, minutos_paquete: 0, debe: '0.00' };
 const ABIERTAS: Array<'EN_CURSO' | 'OBSERVADA'> = ['EN_CURSO', 'OBSERVADA'];
+const nadieVino = (alumnos: AlumnoCierreDto[]) => alumnos.every(({ falta: falto }) => falto);
 const conSegundos = (momento: string) => (momento.length === 16 ? `${momento}:00` : momento);
 
 /** Cerrar una clase, corregir una observada y registrar una que ya se dictó. */
@@ -33,6 +35,7 @@ export class CierreService {
     private readonly repositorio: CitasRepository,
     private readonly dictado: DictadoService,
     private readonly union: UnionCobro,
+    private readonly reglas: ReglasService,
   ) {}
 
   /**
@@ -92,6 +95,15 @@ export class CierreService {
         [cita.id_clase],
       )) as Array<{ inicio: string }>;
       const fin = await this.horaDeFin(turno, id, inicio, cuerpo);
+      const deOtroDia = turno.hoy !== inicio.slice(0, 10);
+      if (deOtroDia) await this.dictado.exigirPeriodoAbierto(turno, inicio.slice(0, 10));
+      if (nadieVino(cuerpo.alumnos)) {
+        this.dictado.exigirEspera(turno.ahora, cita, await this.reglas.vigente(manager, inicio.slice(0, 10)));
+        await this.asistencia(turno, id, cuerpo.alumnos);
+        await this.dictado.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
+        if (cuerpo.motivo_en_lugar && deOtroDia) await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
+        return this.declarar(turno, id, fin, cuerpo, 'FALTA');
+      }
       await manager.query(`SELECT set_config('cpa.agenda_motor', 'si', true)`);
       await manager.query(
         `UPDATE servicios_educativos.clase_por_hora
@@ -107,9 +119,7 @@ export class CierreService {
           WHERE id_cita = $1`,
         [id, sinConfirmar, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
       );
-      if (cuerpo.motivo_en_lugar && turno.hoy !== inicio.slice(0, 10)) {
-        await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
-      }
+      if (cuerpo.motivo_en_lugar && deOtroDia) await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
       return this.declarar(turno, id, fin, cuerpo);
     });
   }
@@ -124,18 +134,22 @@ export class CierreService {
       const mensaje = 'Solo se corrige una clase observada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA', 'CANCELADA'], mensaje);
       const vista = await this.motor.vista(turno, id);
+      const fin = vista.hora_fin_real ?? cita.fin;
       const cancelada = cita.estado === 'CANCELADA';
       if (cancelada && !(await this.cargoObservado(turno, id))) throw sinTransicion(mensaje);
       this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
-      if (!cancelada) await this.asistencia(turno, id, cuerpo.alumnos);
-      const destino = cancelada ? 'CANCELADA' : cita.id_clase ? 'POR_CONFIRMAR' : 'NO_ASISTIO';
+      if (cancelada) return this.declarar(turno, id, fin, cuerpo, 'CANCELACION_TARDIA');
+      await this.asistencia(turno, id, cuerpo.alumnos);
+      if (nadieVino(cuerpo.alumnos)) {
+        await this.dictado.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
+        return this.declarar(turno, id, fin, cuerpo, 'FALTA');
+      }
       await turno.manager.query(
         `UPDATE servicios_educativos.cita
-            SET estado = $2, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3 WHERE id_cita = $1`,
-        [id, destino, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
+            SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2 WHERE id_cita = $1`,
+        [id, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
       );
-      const origen = cancelada ? 'CANCELACION_TARDIA' : cita.id_clase ? 'CLASE' : 'FALTA';
-      return this.declarar(turno, id, vista.hora_fin_real ?? cita.fin, cuerpo, origen);
+      return this.declarar(turno, id, fin, cuerpo);
     });
   }
 
@@ -148,7 +162,7 @@ export class CierreService {
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
       if (ahora < cita.fin) throw sinTransicion('Esta clase todavía no termina. Iníciala en lugar del tutor.');
       this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
-      if (cuerpo.alumnos.every((alumno) => alumno.falta)) {
+      if (nadieVino(cuerpo.alumnos)) {
         throw regla('REGLA_NO_CUMPLIDA', 'alumnos', 'Si faltaron todos, regístralo con «Nadie vino».');
       }
       const desde = conSegundos(cuerpo.hora_inicio_real);

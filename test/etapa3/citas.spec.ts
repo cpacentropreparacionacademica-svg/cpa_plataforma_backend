@@ -13,6 +13,7 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
     // Cada prueba empieza con la agenda vacía.
     await s.reloj(`${LUNES}T08:00:00`);
     await s.e.sql(`TRUNCATE servicios_educativos.cita, servicios_educativos.agenda_ocupacion CASCADE`);
+    await s.e.sql(`DELETE FROM servicios_educativos.clase_por_hora`);
   });
 
   const coord = () => ({ usuario: s.coordinacion });

@@ -150,8 +150,9 @@ export class AgendaConsultaService {
       `SELECT v.id_evento::text AS id, to_char(v.fecha AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha,
               v.tipo, v.estado_anterior, v.estado, v.version, ${PERSONA('p')} AS por, v.motivo, v.en_lugar_del_tutor, v.datos
          FROM servicios_educativos.cita_evento v LEFT JOIN persona.persona p ON p.id_persona = v.id_usuario
-        WHERE v.id_cita = $1 ORDER BY v.id_evento`,
-      [id],
+        WHERE v.id_cita = $1 AND ($2::text IS NULL OR v.datos->>'id_tutor' = $2) ORDER BY v.id_evento`,
+      // Antes de pasar a este tutor la clase era de otro, con sus alumnos.
+      [id, sesion.soloLoMio ? sesion.idTutor : null],
     ) as Promise<Fila[]>;
   }
 
@@ -181,7 +182,8 @@ export class AgendaConsultaService {
     return this.dataSource.query(
       `SELECT b.id_bloqueo::text AS id, CASE WHEN b.id_tutor IS NULL THEN 'AULA' ELSE 'TUTOR' END AS tipo,
               COALESCE(b.id_tutor, b.id_aula)::text AS id_recurso, COALESCE(e.nombre, ${PERSONA('p')}) AS nombre,
-              ${MINUTO('b.inicio')} AS desde, ${MINUTO('b.fin')} AS hasta, b.motivo
+              ${MINUTO('b.inicio')} AS desde, ${MINUTO('b.fin')} AS hasta,
+              CASE WHEN $3::bigint IS NULL OR b.id_tutor = $3 THEN b.motivo ELSE 'Aula no disponible' END AS motivo
          FROM servicios_educativos.bloqueo_agenda b
          LEFT JOIN infraestructura.espacio e ON e.id_espacio = b.id_aula
          LEFT JOIN persona.persona_tutor t ON t.id_tutor = b.id_tutor

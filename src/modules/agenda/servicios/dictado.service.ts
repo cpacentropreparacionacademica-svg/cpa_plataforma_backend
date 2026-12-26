@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
+import type { Reglas } from '../dominio/tipos';
 import { conflicto, falta, regla, sinTransicion } from '../agenda.errores';
 import { aCentavos } from '../dominio/dinero';
 import { sumarMinutos } from '../dominio/fechas';
@@ -75,10 +76,7 @@ export class DictadoService {
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
       const fecha = cita.inicio.slice(0, 10);
       const reglas = await this.reglas.vigente(manager, fecha);
-      const desde = sumarMinutos(cita.inicio, reglas.minutos_espera_falta);
-      if (ahora < desde) {
-        throw conflicto('AUN_NO_SE_PUEDE_MARCAR', `Espera a los alumnos hasta las ${hora(desde)} antes de marcarlo.`);
-      }
+      this.exigirEspera(ahora, cita, reglas);
       if (sesion.soloLoMio && hoy !== fecha) {
         throw conflicto('FECHA_PASADA', 'Esta clase es de otro día. Pide a coordinación que la registre.');
       }
@@ -140,6 +138,7 @@ export class DictadoService {
 
   /** La clase dictada. Con varios alumnos es una sola: el tutor cobra sus minutos una vez. */
   async crearClase({ manager, sesion }: Turno, cita: CitaFila, desde: string, hasta: string | null): Promise<string> {
+    await manager.query(`SELECT set_config('cpa.agenda_motor', 'si', true)`);
     const [{ id_clase }] = (await manager.query(
       `INSERT INTO servicios_educativos.clase_por_hora
          (id_aula, id_estudiante, id_tutor, id_materia_tree, motivo, hora_llegada, hora_salida, estado_operativo, id_usuario_creador)
@@ -156,6 +155,7 @@ export class DictadoService {
         sesion.idPersona,
       ],
     )) as Array<{ id_clase: string }>;
+    await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
     return id_clase;
   }
 
@@ -167,6 +167,39 @@ export class DictadoService {
         WHERE id_cita = $1 AND atraso_registrado IS NULL`,
       [id, motivo, sesion.idPersona],
     );
+  }
+
+  exigirEspera(ahora: string, cita: CitaFila, { minutos_espera_falta }: Reglas): void {
+    const desde = sumarMinutos(cita.inicio, minutos_espera_falta);
+    if (ahora >= desde) return;
+    throw conflicto('AUN_NO_SE_PUEDE_MARCAR', `Espera a los alumnos hasta las ${hora(desde)} antes de marcarlo.`);
+  }
+
+  /**
+   * Se inició pero no vino nadie: vale lo mismo que «nadie vino». La clase queda anulada para
+   * que el tutor cobre su porcentaje y no, además, los minutos.
+   */
+  async dejarSinClase(
+    { manager, sesion }: Turno,
+    cita: CitaFila,
+    fin: string,
+    motivo: string | undefined,
+  ): Promise<void> {
+    const reglas = await this.reglas.vigente(manager, cita.inicio.slice(0, 10));
+    await manager.query(
+      `UPDATE servicios_educativos.cita
+          SET estado = 'NO_ASISTIO', id_clase = NULL, pago_tutor_cargo = $2, fin_sin_confirmar = false,
+              cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3 WHERE id_cita = $1`,
+      [cita.id_cita, pagoPorCargo(cita, reglas), sesion.idPersona, motivo ?? null],
+    );
+    if (!cita.id_clase) return;
+    await manager.query(`SELECT set_config('cpa.agenda_motor', 'si', true)`);
+    await manager.query(
+      `UPDATE servicios_educativos.clase_por_hora 
+          SET estado_operativo = 'ANULADA', hora_salida = COALESCE(hora_salida, $3), id_usuario_modificacion = $2 WHERE id_clase = $1`,
+      [cita.id_clase, sesion.idPersona, fin],
+    );
+    await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
   }
 
   async exigirPeriodoAbierto({ manager }: Turno, fecha: string): Promise<void> {

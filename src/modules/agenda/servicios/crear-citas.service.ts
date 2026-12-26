@@ -106,6 +106,11 @@ export class CrearCitasService {
     if (plan.fecha === undefined || plan.inicio === undefined || plan.fin === undefined) {
       throw falta(plan.fecha === undefined ? 'fecha' : 'hora_inicio', 'Indica la fecha y las horas.');
     }
+    if (sesion.soloLoMio) {
+      // Antes de mirar nada: el choque diría el nombre y las horas de un alumno que no es suyo.
+      const alumnos = plan.alumnos.filter((id) => !previo?.alumnos.includes(id));
+      await this.pedidos.referencias(db, sesion, { alumnos });
+    }
     const planes = await this.planes(db, plan as Plan, cuerpo.repeticion, hoy);
     const reglas = await this.reglas.porFecha(
       db,
@@ -143,10 +148,17 @@ export class CrearCitasService {
   }
 
   /** Marca de clase atrasada, con su motivo. Nulo si la hora no pasó. */
-  async atraso({ manager, sesion, ahora }: Turno, plan: Plan, motivo: string | null | undefined) {
+  async atraso(
+    { manager, sesion, ahora }: Turno,
+    plan: Plan,
+    motivo: string | null | undefined,
+    yaMarcada: string | null = null,
+  ) {
     if (aMomento(plan.fecha, plan.inicio) >= ahora) return null;
-    if (!motivo) throw falta('motivo_atraso', 'Escribe por qué se registra tarde.');
+    if (!motivo && !yaMarcada) throw falta('motivo_atraso', 'Escribe por qué se registra tarde.');
     await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [plan.fecha]);
+    // La marca no se borra ni se reescribe: vale la primera.
+    if (yaMarcada) return null;
     const [{ registrado }] = (await manager.query(
       `SELECT (${AHORA} AT TIME ZONE 'America/La_Paz')::text AS registrado`,
     )) as Array<{ registrado: string }>;

@@ -93,6 +93,19 @@ COMMENT ON TABLE servicios_educativos.agenda_regla IS
 INSERT INTO servicios_educativos.agenda_regla (vigente_desde) VALUES ('2000-01-01')
 ON CONFLICT (vigente_desde) DO NOTHING;
 
+-- Sin una regla que cubra cualquier fecha la agenda no se puede leer ni escribir.
+CREATE OR REPLACE FUNCTION servicios_educativos.fn_conservar_primera_regla()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+BEGIN
+  IF OLD.vigente_desde <= DATE '2000-01-01' AND (TG_OP = 'DELETE' OR NEW.vigente_desde > DATE '2000-01-01') THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_agenda_regla_primera', COLUMN = 'vigente_desde',
+      MESSAGE = 'La primera regla cubre todas las fechas y no se mueve ni se borra. Para cambiar desde un día, crea otra.';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_conservar_primera_regla BEFORE UPDATE OR DELETE ON servicios_educativos.agenda_regla
+  FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_conservar_primera_regla();
+
 -- ── Tarifas ──────────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS servicios_educativos.tarifa_clase (
@@ -115,7 +128,7 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.tarifa_clase (
   CONSTRAINT ck_tarifa_clase_vigencia CHECK (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde)
 );
 COMMENT ON TABLE servicios_educativos.tarifa_clase IS
-  'Precio por hora para el alumno. Sin materia, tutor ni estudiante es la general. Manda la del estudiante, luego la del tutor, luego la de la materia; entre iguales, la más reciente.';
+  'Precio por hora para el alumno. Sin materia, tutor ni estudiante es la general. Manda la del estudiante, luego la del tutor, luego la de la materia; entre iguales, la más reciente. Con el mismo inicio, la del tema exacto.';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tarifa_clase_vigencia ON servicios_educativos.tarifa_clase
   (COALESCE(id_materia_tree, 0), COALESCE(id_tutor, 0), COALESCE(id_estudiante, 0), vigente_desde)
   WHERE LOWER(estado_registro) = 'activo';
@@ -133,7 +146,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
      AND (t.id_estudiante = p_estudiante OR t.id_tutor = p_tutor OR de_tarifa.nombre = de_clase.nombre
           OR num_nonnulls(t.id_materia_tree, t.id_tutor, t.id_estudiante) = 0)
    ORDER BY (t.id_estudiante IS NOT NULL) DESC, (t.id_tutor IS NOT NULL) DESC,
-            (t.id_materia_tree IS NOT NULL) DESC, t.vigente_desde DESC
+            (t.id_materia_tree IS NOT NULL) DESC, t.vigente_desde DESC,
+            (t.id_materia_tree IS NOT DISTINCT FROM p_materia) DESC, t.id_tarifa_clase DESC
    LIMIT 1
 $fn$;
 

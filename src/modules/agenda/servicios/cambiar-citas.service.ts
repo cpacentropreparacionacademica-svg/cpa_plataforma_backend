@@ -62,10 +62,17 @@ export class CambiarCitasService {
       await this.exigirLibre(turno, pasos, nuevas, reglas);
       const atraso =
         pasos.length === 1 && this.empiezaAntes(pasos[0])
-          ? await this.altas.atraso(turno, pasos[0].plan, cambios.motivo_atraso)
+          ? await this.altas.atraso(turno, pasos[0].plan, cambios.motivo_atraso, tocada.atraso_registrado)
           : null;
 
-      const { series, idSerie } = await this.serieDe(turno, tocada, alcance, citas, pasos[0], cambios);
+      const { series, idSerie } = await this.serieDe(
+        turno,
+        tocada,
+        alcance,
+        citas,
+        pasos[0],
+        nuevas.length ? cambios.repeticion : null,
+      );
       const alumnos = await this.alumnos(turno, pasos, nuevas, reglas);
       const despues = pasos.map(
         ({ antes, plan }, i): CitaFila => ({
@@ -106,13 +113,24 @@ export class CambiarCitasService {
   }
 
   /** La tocada primero. De su serie, solo lo que falta por dictar. */
-  async alcanzadas({ manager, ahora }: Turno, tocada: CitaFila, alcance: AlcanceSerie = 'ESTA'): Promise<CitaFila[]> {
+  async alcanzadas(
+    { manager, ahora, sesion }: Turno,
+    tocada: CitaFila,
+    alcance: AlcanceSerie = 'ESTA',
+  ): Promise<CitaFila[]> {
     if (alcance === 'ESTA' || !tocada.id_serie) return [tocada];
     const otras = await this.repositorio.leer(
       manager,
       `c.id_serie = $1 AND c.id_cita <> $2 AND c.estado = 'PROGRAMADA' AND c.estado_registro = 'Activo'
-         AND c.inicio > $3 AND ($4::timestamp IS NULL OR c.inicio >= $4)`,
-      [tocada.id_serie, tocada.id_cita, ahora, alcance === 'SIGUIENTES' ? tocada.inicio : null],
+         AND c.inicio > $3 AND ($4::timestamp IS NULL OR c.inicio >= $4) AND ($5::bigint IS NULL OR c.id_tutor = $5)`,
+      [
+        tocada.id_serie,
+        tocada.id_cita,
+        ahora,
+        alcance === 'SIGUIENTES' ? tocada.inicio : null,
+        // Coordinación pudo dar alguna clase de la serie a otro tutor: esa no es suya.
+        sesion.soloLoMio ? sesion.idTutor : null,
+      ],
     );
     return [tocada, ...otras];
   }
@@ -120,6 +138,10 @@ export class CambiarCitasService {
   private pasos({ hoy }: Turno, tocada: CitaFila, citas: CitaFila[], cambios: CambiosCitaAgendaDto): Cambio[] {
     const fecha = cambios.fecha && this.pedidos.fechaReal(cambios.fecha, 'fecha', hoy);
     const corre = fecha ? diasEntre(tocada.inicio.slice(0, 10), fecha) : 0;
+    // La hora se corre lo mismo en todas: una que ya se había movido conserva su diferencia.
+    const { inicio, fin } = planDe(tocada);
+    const correInicio = cambios.hora_inicio ? aMinutos(cambios.hora_inicio) - inicio : 0;
+    const correFin = cambios.hora_fin ? aMinutos(cambios.hora_fin) - fin : 0;
     return citas.map((antes) => {
       const previo = planDe(antes);
       return {
@@ -127,8 +149,8 @@ export class CambiarCitasService {
         previo,
         plan: {
           fecha: sumarDias(previo.fecha, corre),
-          inicio: cambios.hora_inicio ? aMinutos(cambios.hora_inicio) : previo.inicio,
-          fin: cambios.hora_fin ? aMinutos(cambios.hora_fin) : previo.fin,
+          inicio: previo.inicio + correInicio,
+          fin: previo.fin + correFin,
           idTutor: cambios.id_tutor ?? previo.idTutor,
           idAula: cambios.id_aula ?? previo.idAula,
           idMateria: cambios.id_materia ?? previo.idMateria,
@@ -238,7 +260,7 @@ export class CambiarCitasService {
     alcance: AlcanceSerie,
     citas: CitaFila[],
     { previo, plan }: Cambio,
-    { repeticion }: CambiosCitaAgendaDto,
+    repeticion: CambiosCitaAgendaDto['repeticion'],
   ): Promise<{ series: SerieFila[]; idSerie: string | null }> {
     if (repeticion) {
       const dias = conSuDia(repeticion.dias, plan);

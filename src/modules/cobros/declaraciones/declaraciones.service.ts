@@ -190,10 +190,10 @@ export class DeclaracionesService extends UnionCobro {
     const guardada = previa
       ? await manager.query(
           `UPDATE contabilidad.declaracion_cobro
-              SET estado = 'POR_CONFIRMAR', version = version + 1, declarada_por = $2, declarada_motivo = $3, observacion = NULL,
+              SET estado = 'POR_CONFIRMAR', version = version + 1, origen = $4, declarada_por = $2, declarada_motivo = $3, observacion = NULL,
                   efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL, id_usuario_modificacion = $2
             WHERE id_declaracion = $1 ${devuelve}`,
-          [previa.id, idPersona, motivoEnLugar],
+          [previa.id, idPersona, motivoEnLugar, origen],
         )
       : await manager.query(
           `INSERT INTO contabilidad.declaracion_cobro
