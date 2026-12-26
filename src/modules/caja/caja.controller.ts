@@ -1,12 +1,15 @@
-import { Controller, Get, Param, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
+import { Idempotente, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import type { AlcancePersona } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { Alcance, SoloLoMio } from '../../common/propiedad/solo-lo-mio.decorator';
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { CajaService } from './caja.service';
-import { MIS_MOVIMIENTOS, MIS_VENTAS } from './recursos-propios';
+import { CierreCajaService } from './cierre-caja.service';
+import { CerrarCajaDto } from './dto/cierre-caja.dto';
+import { MIS_CIERRES, MIS_MOVIMIENTOS, MIS_VENTAS } from './recursos-propios';
 
 type Consulta = Record<string, unknown>;
 const VER = 'CAJA.MIS_VENTAS.VER';
@@ -19,6 +22,7 @@ export class CajaController {
   constructor(
     private readonly propios: RecursoPropioService,
     private readonly caja: CajaService,
+    private readonly cierres: CierreCajaService,
   ) {}
 
   @Get('resumen')
@@ -56,5 +60,34 @@ export class CajaController {
   @SoloLoMio(VER, 'persona')
   movimiento(@Alcance() alcance: AlcancePersona, @Param('id') id: string) {
     return this.propios.obtener(MIS_MOVIMIENTOS, alcance, id);
+  }
+
+  @Get('cierres')
+  @SoloLoMio(VER, 'persona')
+  misCierres(@Alcance() alcance: AlcancePersona, @Query() query: Consulta) {
+    return this.propios.listar(MIS_CIERRES, alcance, query);
+  }
+
+  /** Lo esperado y lo ya cerrado de un día, por tienda. */
+  @Get('cierres/dia')
+  @SoloLoMio(VER, 'persona')
+  delDia(@Alcance() alcance: AlcancePersona, @Query('fecha') fecha?: string) {
+    return this.cierres.delDia(alcance, fecha);
+  }
+
+  @Get('cierres/:id')
+  @SoloLoMio(VER, 'persona')
+  cierre(@Alcance() alcance: AlcancePersona, @Param('id') id: string) {
+    return this.propios.obtener(MIS_CIERRES, alcance, id);
+  }
+
+  @Post('cierres')
+  @SoloLoMio('CAJA.MI_CIERRE.CERRAR', 'persona')
+  cerrar(
+    @Alcance() alcance: AlcancePersona,
+    @Body() dto: CerrarCajaDto,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.cierres.cerrar(alcance, dto, solicitud);
   }
 }

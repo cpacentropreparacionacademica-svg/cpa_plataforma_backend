@@ -19,7 +19,26 @@ export async function exigirPersona(manager: EntityManager, idPersona: number | 
   );
 }
 
-/** El correo identifica a una persona: si ya está registrado, se usa esa ficha. */
+/**
+ * Avisos de un alta con el correo de otra persona. Se acepta: una familia puede compartirlo. Si
+ * ambas llegaran a tener usuario, la base lo impide, porque con el correo también se entra.
+ */
+export async function avisosDeCorreo(manager: EntityManager, persona: Fila): Promise<string[]> {
+  if (!persona.email) return [];
+  const otras = (await manager.query(
+    `SELECT id_persona FROM persona.persona
+      WHERE persona.fn_dato_de_acceso(email) = persona.fn_dato_de_acceso($1) AND id_persona <> $2
+      ORDER BY id_persona LIMIT 6`,
+    [persona.email, persona.id_persona],
+  )) as Fila[];
+  if (!otras.length) return [];
+  const numeros = otras.slice(0, 5).map(({ id_persona }) => String(id_persona));
+  const quienes = numeros.length === 1 ? `la persona ${numeros[0]}` : `las personas ${numeros.join(', ')}`;
+  const mas = otras.length > numeros.length ? ' y otras' : '';
+  return [`Ese correo también es de ${quienes}${mas}. Si es la misma persona, usa esa ficha en vez de tener dos.`];
+}
+
+/** Para una cuenta el correo sirve de entrada: si ya está registrado, se usa esa ficha. */
 export async function exigirCorreoLibre(manager: EntityManager, email: unknown): Promise<void> {
   if (!email) return;
   const [otra] = (await manager.query(

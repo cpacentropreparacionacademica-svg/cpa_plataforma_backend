@@ -29,6 +29,10 @@ const ACCION = { create: 'Crear', read: 'Ver', update: 'Editar' } as const;
 const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string]> = [
   ['ADMINISTRACION.EMPLEADO.REGISTRAR', 'Dar de alta a un empleado con su ficha laboral'],
   ['AUDITORIA.VER', 'Consultar el registro de auditoría'],
+  ['CAJA.CIERRES.REABRIR', 'Autorizar la reapertura de un cierre de caja (solo dirección)'],
+  ['CAJA.CIERRES.REVISAR', 'Marcar como revisado un cierre de caja'],
+  ['CAJA.CIERRES.VER', 'Ver los cierres de caja de todos'],
+  ['CAJA.MI_CIERRE.CERRAR', 'Cerrar mi caja y declarar lo contado', 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR'],
   ['CAJA.MIS_VENTAS.VER', 'Ver mis ventas y los cobros de mi caja', 'CONTABILIDAD.TRANSACCION_VENTA.READ'],
   ['CONTABILIDAD.BALANCE_COMPROBACION.READ', 'Ver el balance de comprobación'],
   ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],

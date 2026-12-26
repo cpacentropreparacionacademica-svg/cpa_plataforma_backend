@@ -126,10 +126,13 @@ cuentas ganan sobre la configuración global.
     "monto_efectivo": 40,
     "monto_qr": 0,
     "efectivo_recibido": 50,
-    "cambio": 10
+    "cambio": 10,
+    "warnings": []
   }
 }
 ```
+
+`warnings` avisa si la caja de ese día ya estaba cerrada: la venta se registra y queda como posterior al cierre.
 
 ### Errores frecuentes
 
@@ -140,6 +143,8 @@ cuentas ganan sobre la configuración global.
 | QR de más | `El cobro por QR (50) supera el total de la venta (40).` |
 | Producto ajeno a tienda | `... no está marcado como producto de tienda y no puede venderse en caja.` |
 | Periodo cerrado | 409 `PERIODO_CERRADO`. |
+| Varias tiendas activas y no se dijo cuál | 400 `VARIAS_TIENDAS`, campo `id_tienda`. |
+| Ninguna tienda activa | 400 `SIN_TIENDA_ACTIVA`, campo `id_tienda`. |
 
 Las líneas repetidas del mismo producto se suman antes de comprobar existencias. Las
 cuentas contables que envíe el cliente se ignoran. Para no registrar dos veces un doble

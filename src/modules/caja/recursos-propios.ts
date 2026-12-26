@@ -1,6 +1,5 @@
 import type { RecursoPropio } from '../../common/propiedad/recurso-propio.service';
-
-const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
+import { COLUMNAS_CIERRE, DESDE_CIERRE, hora } from './cierre-caja.consulta';
 
 /** Mi caja: lo que esta persona vendió en tienda. Una venta antigua sin autor no es de nadie. */
 const VENTA = `contabilidad.transaccion t
@@ -49,17 +48,7 @@ export const MIS_VENTAS: RecursoPropio = {
 export const MIS_MOVIMIENTOS: RecursoPropio = {
   nombre: 'el movimiento',
   tabla: 'contabilidad.transaccion',
-  desde: `(
-    SELECT t.id_transaccion AS id, 'COBRO' AS tipo, t.id_transaccion AS id_venta, t.fecha_transaccion AS fecha,
-           t.fecha_registro, t.glosa, v.monto_efectivo AS efectivo, v.monto_qr AS qr, v.moneda, t.id_usuario_creador AS cajero
-      FROM ${VENTA} WHERE ${ES_DE_CAJA}
-    UNION ALL
-    SELECT r.id_transaccion, 'ANULACION', t.id_transaccion, r.fecha_transaccion,
-           r.fecha_registro, r.glosa, -v.monto_efectivo, -v.monto_qr, v.moneda, t.id_usuario_creador
-      FROM ${VENTA}
-      JOIN contabilidad.transaccion r ON r.id_transaccion_revertida = t.id_transaccion
-       AND LOWER(COALESCE(r.estado_registro, 'activo')) = 'activo'
-     WHERE ${ES_DE_CAJA}) m`,
+  desde: 'contabilidad.v_movimiento_caja m',
   llave: 'm.id',
   titular: 'idPersona',
   pertenece: 'm.cajero = $1',
@@ -74,12 +63,34 @@ export const MIS_MOVIMIENTOS: RecursoPropio = {
     qr: 'm.qr',
     total: 'm.efectivo + m.qr',
     moneda: 'm.moneda',
+    id_tienda: 'm.id_tienda',
+    id_cierre: 'm.id_cierre',
+    posterior_al_cierre: 'm.posterior',
   },
   filtros: {
     desde: { sql: 'm.fecha >= $?::date', tipo: 'fecha' },
     hasta: { sql: 'm.fecha <= $?::date', tipo: 'fecha' },
     tipo: { sql: 'm.tipo = UPPER($?::text)', tipo: 'texto' },
+    id_tienda: { sql: 'm.id_tienda = $?::bigint', tipo: 'entero' },
   },
   busqueda: `CONCAT_WS(' ', m.id_venta, m.glosa)`,
   orden: 'm.fecha_registro DESC',
+};
+
+/** Los cierres de mi caja, también los que se reabrieron. */
+export const MIS_CIERRES: RecursoPropio = {
+  nombre: 'el cierre',
+  tabla: 'contabilidad.cierre_caja',
+  desde: DESDE_CIERRE,
+  llave: 'c.id_cierre',
+  titular: 'idPersona',
+  pertenece: 'c.id_cajero = $1',
+  columnas: COLUMNAS_CIERRE,
+  filtros: {
+    desde: { sql: 'c.fecha >= $?::date', tipo: 'fecha' },
+    hasta: { sql: 'c.fecha <= $?::date', tipo: 'fecha' },
+    estado: { sql: 'c.estado = UPPER($?::text)', tipo: 'texto' },
+    id_tienda: { sql: 'c.id_tienda = $?::bigint', tipo: 'entero' },
+  },
+  orden: 'c.fecha DESC, c.id_cierre DESC',
 };

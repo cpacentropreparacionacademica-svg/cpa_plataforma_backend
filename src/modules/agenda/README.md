@@ -58,3 +58,4 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - Con venta vigente, una clase no cambia de horario, tutor ni alumno.
 - Quien escribe en `clase_por_hora` o `transaccion_venta` por una cita lo declara con `cpa.agenda_motor` en su transacción.
 - Orden de bloqueos: turno de la agenda, clases, alumno. `trg_agenda_turno` lo toma antes que las filas en toda tabla de la agenda; quien haga `SELECT … FOR UPDATE` sobre ellas llama antes a `fn_agenda_turno()`.
+- Anular una venta toma, en este orden, turno de la agenda, mercadería, asiento y turno de la caja. Vender toma los mismos sin la agenda, y cerrar la caja solo el último.

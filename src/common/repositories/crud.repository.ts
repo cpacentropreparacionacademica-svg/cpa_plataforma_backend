@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
+import { busquedaPorPersona, textoBuscado } from './busqueda-persona';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
 import { columnaDeAutor, leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
@@ -188,13 +189,20 @@ export class CrudRepository {
       filters.push(`${qualify(key)} = $${values.length}`);
     }
 
+    const buscado = resource.personaJoin ? textoBuscado(effectiveQuery.search) : '';
+    if (buscado) {
+      values.push(buscado);
+      filters.push(busquedaPorPersona(columnNames, `$${values.length}`));
+    }
+
     const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
     const orderBy = typeof effectiveQuery.orderBy === 'string' && columnNames.has(effectiveQuery.orderBy) ? effectiveQuery.orderBy : resource.primaryKeys[0];
     const orderDir = String(effectiveQuery.orderDir || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
     const selectColumns = resource.personaJoin ? `c.*, ${this.personaSelectColumns()}` : '*';
     const fromSql = resource.personaJoin ? `${table} c ${this.personaJoinClause(resource)}` : `${table}`;
-    const countFromSql = resource.personaJoin ? `${table} c` : `${table}`;
+    // Contar no necesita a la persona base, salvo que se busque por su nombre.
+    const countFromSql = buscado || !resource.personaJoin ? fromSql : `${table} c`;
 
     const countRows = await this.dataSource.query(`SELECT COUNT(*)::int AS count FROM ${countFromSql} ${whereSql}`, values) as Array<{ count: number }>;
     const rows = toRows(await this.dataSource.query(
