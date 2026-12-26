@@ -190,15 +190,17 @@ class Motor {
     });
   }
 
+  /** Otras parejas igual de buenas. Deja de buscar cuando ya son demasiadas para elegir. */
   private iguales(par: Par, pares: Pares): Par[] {
-    const otros = [...(pares.deLinea.get(par.linea.id) ?? []), ...(pares.deItem.get(par.item.id) ?? [])];
-    return otros.filter(
-      (otro) =>
-        otro !== par &&
-        otro.puntaje >= par.puntaje &&
-        !this.tablero.esSeguro('b', otro.linea) &&
-        !this.tablero.esSeguro('l', otro.item),
-    );
+    const otros: Par[] = [];
+    for (const lista of [pares.deLinea.get(par.linea.id) ?? [], pares.deItem.get(par.item.id) ?? []]) {
+      for (const otro of lista) {
+        if (otro === par || otro.puntaje < par.puntaje) continue;
+        if (this.tablero.esSeguro('b', otro.linea) || this.tablero.esSeguro('l', otro.item)) continue;
+        if (otros.push(otro) > MAX_ALTERNATIVAS) return otros;
+      }
+    }
+    return otros;
   }
 
   /** Solo coinciden monto y fecha. Con muchas opciones no se propone ninguna: sería adivinar. */

@@ -87,6 +87,17 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
             FROM contabilidad.v_cuadre_auxiliares WHERE diferencia <> 0 AND entidad_tipo <> 'SIN_TITULAR' AND $1::date <= $2::date`,
   },
   {
+    codigo: 'BANCO_SIN_CONCILIAR',
+    titulo: 'Bancos conciliados',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay meses sin conciliar con el extracto del banco. Puedes cerrar igual y conciliarlos después.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat(b.nombre, ' ', to_char(m, 'MM/YYYY'))", 'm, b.nombre')}
+            FROM contabilidad.cuenta_bancaria b
+            CROSS JOIN LATERAL generate_series(date_trunc('month', GREATEST(COALESCE(b.desde, $1::date), $1::date))::timestamp, $2::timestamp, interval '1 month') m
+           WHERE b.activa AND NOT EXISTS (SELECT 1 FROM contabilidad.conciliacion_cierre c
+             WHERE c.id_cuenta_bancaria = b.id_cuenta_bancaria AND c.mes = m::date AND c.estado = 'CERRADA')`,
+  },
+  {
     codigo: 'SIN_APERTURA',
     titulo: 'Balance de apertura registrado',
     nivel: 'ADVIERTE',

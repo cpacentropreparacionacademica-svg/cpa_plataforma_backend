@@ -111,17 +111,20 @@ export class Nombres {
     const escrito = { conocidas, corregidas, enOrden: palabrasDeNombre(linea) };
     this.palabrasDe.set(linea.id, escrito);
     const personas = new Set<string>();
-    const vistos = new Map<AliasListo, number>();
-    for (const palabra of conocidas) {
-      for (const listo of this.porPalabra.get(palabra) ?? []) vistos.set(listo, (vistos.get(listo) ?? 0) + 1);
-    }
-    for (const [listo, veces] of vistos) {
-      if (veces >= 2 && this.comparar(listo, escrito) !== 'DEBIL') personas.add(listo.alias.id);
+    // Hacen falta dos palabras: quien solo comparte la más común (Flores, Rojas) no hace falta mirarlo.
+    const quienes = [...conocidas].map((palabra) => this.porPalabra.get(palabra) as Set<AliasListo>);
+    const masComun = quienes.reduce((a, b) => (b.size > a.size ? b : a), new Set<AliasListo>());
+    const candidatos = new Set(quienes.filter((grupo) => grupo !== masComun).flatMap((grupo) => [...grupo]));
+    for (const listo of candidatos) {
+      const fuerza = this.comparar(listo, escrito);
+      if (fuerza && fuerza !== 'DEBIL') personas.add(listo.alias.id);
     }
     const reglas = new Map<string, number>();
-    for (const palabra of escritas) {
+    // Una regla editada a mano puede usar cualquier palabra del detalle.
+    const todas = new Set(palabras(linea.detalle));
+    for (const palabra of todas) {
       for (const regla of reglasPor.get(palabra) ?? []) {
-        if (cumplePatron(regla.patron, escritas)) reglas.set(regla.id_persona, regla.veces);
+        if (cumplePatron(regla.patron, todas)) reglas.set(regla.id_persona, regla.veces);
       }
     }
     this.aprendidas.set(linea.id, reglas);
@@ -137,8 +140,9 @@ export class Nombres {
   }
 
   private comparar({ alias, nombres, apellidos }: AliasListo, escrito: Escrito): Fuerza | null {
-    const hay = (lista: string[]) => [...new Set(lista)].filter((p) => escrito.conocidas.has(p));
-    const [suyos, familia] = [hay(nombres), hay(apellidos)];
+    const hay = (lista: string[]) => lista.filter((p, i) => escrito.conocidas.has(p) && lista.indexOf(p) === i);
+    const suyos = hay(nombres);
+    const familia = hay(apellidos);
     if (alias.rol === 'proveedor') return suyos.length >= 2 ? 'FUERTE' : null;
     if (!suyos.length || !familia.length) return familia.length ? 'DEBIL' : null;
     const exactas = [...suyos, ...familia].every((palabra) => !escrito.corregidas.has(palabra));
