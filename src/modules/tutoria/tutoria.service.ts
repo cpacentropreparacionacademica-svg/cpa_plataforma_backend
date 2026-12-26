@@ -43,14 +43,16 @@ export class TutoriaService {
   /** La hora la pone el servidor: el tutor no decide cuánto duró su clase. */
   cerrarClase(alcance: AlcanceTutor, id: string): Promise<Fila> {
     return this.enTransaccion(async (manager) => {
+      // El turno de la agenda va antes que la fila, como en el parte.
+      await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
       const clase = await this.propios.exigirParaEscribir(manager, MIS_CLASES, alcance, id);
       if (clase.estado !== 'ABIERTA') throw conflicto('Esta clase ya no está abierta.', 'CLASE_NO_ABIERTA');
-      const [{ de_hoy, empezada }] = (await manager.query(
-        `SELECT hora_llegada::date = CURRENT_DATE AS de_hoy, hora_llegada < LOCALTIMESTAMP AS empezada
+      const [{ a_tiempo, empezada }] = (await manager.query(
+        `SELECT LOCALTIMESTAMP <= servicios_educativos.fn_limite_de_la_clase(hora_llegada) AS a_tiempo, hora_llegada < LOCALTIMESTAMP AS empezada
            FROM servicios_educativos.clase_por_hora WHERE id_clase = $1`,
         [id],
-      )) as Array<{ de_hoy: boolean; empezada: boolean }>;
-      if (!de_hoy || !empezada) {
+      )) as Array<{ a_tiempo: boolean; empezada: boolean }>;
+      if (!a_tiempo || !empezada) {
         throw conflicto(
           'Solo puedes cerrar una clase el mismo día y después de su hora de inicio. Pide a coordinación que la corrija.',
           'CLASE_FUERA_DE_FECHA',

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { exigirPermisoDePago } from '../../modules/personas/pago-tutor';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { cubre } from '../permisos/permisos.catalogo';
 import { CuentaDeAcceso, leerCuentaDeAcceso } from '../permisos/permisos-efectivos';
@@ -111,6 +112,9 @@ export class GrantPolicyService {
         // El catálogo sale del código: aquí solo se corrige una descripción.
         field('id_permiso');
         throw new ForbiddenException('Solo un superusuario puede modificar el catálogo de permisos.');
+      case 'persona.persona_tutor':
+        await exigirPermisoDePago(this.dataSource, actor.permisos, field('id_tutor'), payload);
+        return this.assertPersonChange(actor, actorId, await this.personOf(resource, field), payload, true);
       case 'persona.persona':
         return this.assertPersonChange(actor, actorId, field('id_persona'), payload, false);
       default:
@@ -279,11 +283,7 @@ const isExplicitlyTrue = (value: unknown): boolean => ['true', '1'].includes(Str
 
 /** PostgreSQL acepta muchas formas de «verdadero» ('t', 'yes', 'on'...): solo pasa lo que es falso. */
 function isExplicitlyFalse(value: unknown): boolean {
-  return ['', 'false', '0'].includes(
-    String(value ?? '')
-      .trim()
-      .toLowerCase(),
-  );
+  return ['', 'false', '0'].includes(normalize(STATUS, value));
 }
 
 /**

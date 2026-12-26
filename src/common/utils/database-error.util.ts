@@ -77,7 +77,7 @@ function errorDeRestriccion(error: ErrorPostgres, status: HttpStatus, code: stri
   const conocido = MENSAJES_RESTRICCION[error.constraint ?? ''] ?? {};
   const fields = conocido.fields ?? (conocido.field ? [conocido.field] : campos);
   const message = conocido.message ?? (esMensajePropio(error) ? (error.message as string) : general);
-  return new ErrorNegocio(conocido.status ?? status, message, { code: conocido.code ?? code, fields });
+  return new ErrorNegocio(conocido.status ?? status, message, { code: conocido.code ?? code, fields }, error);
 }
 
 /**
@@ -151,6 +151,8 @@ export function toHttpDatabaseException(original: unknown): HttpException | null
       return new ErrorNegocio(BAD_REQUEST, 'Uno de los datos enviados tiene un tipo que no corresponde.', {
         code: 'DATO_INVALIDO',
       });
+    case '23P01':
+      return errorDeRestriccion(error, CONFLICT, 'CONFLICTO', 'Se cruza con algo que ya está registrado.', []);
     case '55000':
       return errorDeRestriccion(error, CONFLICT, 'CONFLICTO', 'La operación no es posible en el estado actual.', []);
     case 'P0001':

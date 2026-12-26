@@ -779,3 +779,20 @@ Ver contrato completo en:
 docs/endpoints/venta-producto-tienda.md
 docs/db/venta-producto-tienda.md
 ```
+
+## Agenda
+
+Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda` (todos, según permiso).
+
+| Ruta | Uso |
+| --- | --- |
+| `GET configuracion`, `GET agenda`, `GET agenda/cambios` | Catálogos y reglas, calendario por rango y novedades desde un cursor |
+| `GET por-regularizar` | Clases en curso de un día anterior que nadie cerró: las cierra coordinación, con motivo |
+| `GET citas/:id`, `GET citas/:id/historial`, `GET estudiantes` | Detalle, historial y búsqueda |
+| `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
+| `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
+| `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
+| `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
+| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `PUT citas/:id/descuentos`, `feriados`, `GET choques-previos` | Coordinación y administración |
+
+Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
