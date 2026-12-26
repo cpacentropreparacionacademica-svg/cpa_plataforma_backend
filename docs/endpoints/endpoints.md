@@ -798,3 +798,21 @@ Rutas bajo `/api/contabilidad/gestiones`. Las marcadas con 🔑 exigen `Idempote
 | `GET /:id/cierres`, `/balance-cierre`, `/balance-cierre/exportar` | `CONTABILIDAD.GESTION.READ` | Cierres hechos y balance de cierre |
 
 Los reportes contables aceptan `idGestion` y no se vacían al cerrar. Los impuestos no se calculan: los registra el contador como ajuste.
+
+## Conciliación de banco y QR
+
+Rutas bajo `/api/contabilidad/conciliacion`. Las marcadas con 🔑 exigen `Idempotency-Key`. Detalle en `src/modules/contabilidad/conciliacion/README.md`.
+
+| Ruta | Permiso | Para qué |
+|---|---|---|
+| `GET /cuentas`, `/cuentas-contables`, `POST /cuentas`, `PUT /cuentas/:id` | `READ` / `GESTIONAR` | Cuentas bancarias y las cuentas del libro que reúne cada una |
+| `GET` y `PUT /cuentas/:id/partidas-iniciales` | `READ` / `GESTIONAR` | Lo que quedó en camino antes del primer extracto |
+| `POST /cuentas/:id/extractos/previa`, 🔑 `POST /cuentas/:id/extractos` | `GESTIONAR` | Reconocer el archivo sin guardar, y guardarlo (`archivo` y `datos`) |
+| `GET /cuentas/:id/extractos`, 🔑 `POST /extractos/:id/anular` | `READ` / `GESTIONAR` | Extractos subidos |
+| `GET /cuentas/:id/propuestas?vista=SEGURO` | `READ` | Seguros, probables y sin pareja, con el porqué |
+| 🔑 `POST /cuentas/:id/confirmar-seguros`, `/cuentas/:id/emparejamientos`, `/emparejamientos/:id/deshacer` | `GESTIONAR` | Confirmar y deshacer |
+| 🔑 `POST /cuentas/:id/asientos` | `GESTIONAR` | Registrar lo que solo está en el banco |
+| `GET /reglas`, `PUT /reglas/:id`, `POST /reglas/:id/eliminar` | `READ` / `GESTIONAR` | Lo aprendido |
+| `GET /cuentas/:id/avisos`, `POST /cuentas/:id/avisos/visto` | `READ` / `GESTIONAR` | QR que no llegó, monto distinto, referencia repetida, posible duplicado |
+| `GET /cuentas/:id/meses`, `/cuentas/:id/resumen?mes=2026-06`, 🔑 `POST /cuentas/:id/cerrar` | `READ` / `GESTIONAR` | Cuadre y cierre del mes |
+| 🔑 `POST /cierres/:id/reabrir` | `REABRIR` | Con `motivo`. Dirección, y nunca quien lo cerró |
