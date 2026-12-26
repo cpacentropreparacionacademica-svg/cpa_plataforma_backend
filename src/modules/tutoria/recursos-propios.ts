@@ -31,6 +31,7 @@ export const MIS_CLASES: RecursoPropio = {
     hora_llegada: hora('c.hora_llegada'),
     hora_salida: hora('c.hora_salida'),
     estado: 'c.estado_operativo',
+    atrasada: 'c.atraso_registrado IS NOT NULL',
     precio: PRECIO_DE_LA_CLASE,
   },
   filtros: {
@@ -105,7 +106,7 @@ export const MIS_HORARIOS: RecursoPropio = {
   orden: 'cv.fecha_inicio DESC NULLS LAST',
 };
 
-/** Asignado por coordinación, con una clase conmigo o inscrito en un curso que dicto. */
+/** Asignado por coordinación, con una clase o una cita conmigo, o inscrito en un curso que dicto. */
 const ES_MI_ESTUDIANTE = `
   EXISTS (SELECT 1 FROM servicios_educativos.tutor_estudiante te
            WHERE te.id_estudiante = pe.id_persona AND te.id_tutor = $1 AND ${activo('te')}
@@ -116,7 +117,10 @@ const ES_MI_ESTUDIANTE = `
   OR EXISTS (SELECT 1 FROM servicios_educativos.inscripcion_curso i
                JOIN servicios_educativos.clase_curso cc ON cc.id_curso_version = i.id_curso_version
               WHERE i.id_estudiante = pe.id_persona AND i.estado <> 'RETIRADA' AND ${activo('i')}
-                AND cc.id_tutor = $1 AND cc.estado_registro IS NOT FALSE)`;
+                AND cc.id_tutor = $1 AND cc.estado_registro IS NOT FALSE)
+  OR EXISTS (SELECT 1 FROM servicios_educativos.cita_estudiante ce JOIN servicios_educativos.cita ci USING (id_cita)
+              WHERE ce.id_estudiante = pe.id_persona AND ce.estado <> 'RETIRADO' AND ci.id_tutor = $1
+                AND ci.estado_registro = 'Activo' AND ci.estado NOT IN ('CANCELADA', 'REPROGRAMADA'))`;
 
 /**
  * Del estudiante el tutor ve cuatro cosas: nombre, materias, precio de su clase y saldo de
@@ -129,8 +133,11 @@ export const MIS_ESTUDIANTES: RecursoPropio = {
   llave: 'pe.id_persona',
   pertenece: `pe.estado_registro IS NOT FALSE AND (${ES_MI_ESTUDIANTE})`,
   columnas: {
+    id: 'pe.id_persona::text',
     id_estudiante: 'pe.id_persona',
     nombre: nombreDe('alumno'),
+    // Los paquetes por horas llegan con la etapa 4 (`UnionCobro.saldos`).
+    saldo_paquete_minutos: '0',
     materias: `ARRAY(SELECT DISTINCT m.nombre FROM servicios_educativos.clase_por_hora c
       JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
      WHERE c.id_estudiante = pe.id_persona AND c.id_tutor = $1 AND c.estado_operativo <> 'ANULADA' AND ${activo('c')}
@@ -146,7 +153,7 @@ export const MIS_ESTUDIANTES: RecursoPropio = {
   },
   filtros: {},
   busqueda: nombreDe('alumno'),
-  orden: '2',
+  orden: '3',
 };
 
 export const MIS_PAGOS: RecursoPropio = {

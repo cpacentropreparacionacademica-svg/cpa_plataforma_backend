@@ -57,7 +57,13 @@ it('toda ruta está clasificada', () => {
       .map(nombre)
       .sort(),
   ).toEqual(SOLO_SESION);
-  expect(rutas.filter((r) => r.metodo === 'delete' && !r.soloSesion).map(nombre)).toEqual([]);
+  // Nada se borra de verdad: estas tres dan de baja y dejan rastro.
+  expect(
+    rutas
+      .filter((r) => r.metodo === 'delete' && !r.soloSesion)
+      .map(nombre)
+      .sort(),
+  ).toEqual(['delete agenda/bloqueos/:id', 'delete agenda/feriados/:id', 'delete tutor/bloqueos/:id']);
   expect(rutas.length).toBeGreaterThan(700);
 });
 
@@ -103,6 +109,20 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['get contabilidad/transaccion', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['get infraestructura/tienda', ['DIRECCION', 'ADMINISTRACION', 'CAJERO', 'AUDITOR_LECTURA']],
   ['get auditoria', ['DIRECCION', 'AUDITOR_LECTURA']],
+  ['get tutor/agenda', ['TUTOR_DOCENTE']],
+  ['post tutor/citas/1/cerrar', ['TUTOR_DOCENTE']],
+  ['get agenda/agenda', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['post agenda/citas', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO']],
+  ['post agenda/citas/1/iniciar', ['COORDINADOR_ACADEMICO']],
+  ['post agenda/citas/1/registrar-dictada', ['COORDINADOR_ACADEMICO']],
+  ['put agenda/citas/1/descuentos', ['DIRECCION', 'ADMINISTRACION']],
+  ['post servicios_educativos/tarifa-clase', ['DIRECCION', 'ADMINISTRACION']],
+  ['patch servicios_educativos/pago-tutor-general/1', ['DIRECCION', 'ADMINISTRACION']],
+  [
+    'get servicios_educativos/pago-tutor-general',
+    ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR', 'AUDITOR_LECTURA'],
+  ],
+  ['get tutor/por-regularizar', ['TUTOR_DOCENTE']],
 ];
 
 it.each(ACORDADO)('%s: solo %p', async (linea, esperados) => {
