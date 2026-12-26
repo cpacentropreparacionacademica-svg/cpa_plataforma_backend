@@ -38,12 +38,23 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
   curso, agendada o por hora, o un bloqueo a esa hora, `409 HORARIO_OCUPADO`. Los feriados vuelven en `avisos`. Un grupo con el mismo curso, fechas y horas responde
   `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
+- **Compra.** `destino` decide la cuenta: `VENTA` entra a existencias al costo con el que después sale en la venta, `USO` es gasto y `ACTIVO` es
+  mobiliario o equipo (`clasificacion`, de `GET compra/opciones`). `efectivo`, `banco` y `por_pagar` suman `costo_total` (`422 PAGO_NO_CUADRA`). Lo
+  que se cuenta y es para usar entra sin valor: ya es gasto.
+- **Efectivo de una caja.** Con `caja` (`id_cajero`, `id_tienda`) el pago se descuenta del cierre de esa caja. Si ya estaba cerrada, queda como
+  movimiento posterior y la respuesta trae `caja_cerrada: true`.
+- **Proveedores.** `GET por-pagar` dice cuánto se debe a cada uno. `POST proveedor/:id/pago` cubre la compra elegida o las más antiguas, sin pasar
+  del saldo (`409 MAYOR_AL_SALDO`).
 - **Repetidos.** Una compra o una deuda igual a otra responde `409 YA_EXISTE` en `es_otra`; se confirma con
   `es_otra: true`.
 - **Dos personas a la vez.** `deuda/:id/cuota` acepta `cuotas_vistas` y `empleado-registro-pago/registrar`, `pagos_vistos`:
   lo que veía quien paga. Si ya no coincide, `409 DEUDA_CAMBIO` o `409 PAGOS_CAMBIARON`. Sin el dato no se compara.
-- **Compra.** Suma existencias y su costo. No registra el gasto en caja ni en contabilidad.
 - **Conteo.** Se envía lo contado (`contadas`) y lo que mostraba el sistema (`segun_sistema`). Si las existencias
-  cambiaron entre tanto, `409 EXISTENCIAS_CAMBIARON`.
-- **Deudas.** La cuota propuesta es una ayuda; manda lo que diga el banco. El capital pagado nunca supera el saldo. Ni la
-  deuda ni la cuota generan asiento.
+  cambiaron entre tanto, `409 EXISTENCIAS_CAMBIARON`. Pide `motivo`; la diferencia genera su asiento al costo.
+- **Deudas.** La cuota propuesta es una ayuda; manda lo que diga el banco. El capital pagado nunca supera el saldo.
+  `motivo`: `PRESTAMO` (entra a `medio`), `COMPRA_CREDITO` (va a su `clasificacion`) o `SALDO_APERTURA`, que ya está en los libros y no se
+  contabiliza otra vez. La cuota separa capital, interés y cargos.
+- **Anular.** `POST documentos/:tipo/:id/anular` revierte asiento, existencias, deuda y caja juntos; da igual pedirlo desde el asiento. Si la mercadería
+  ya se vendió, `409 EXISTENCIAS_USADAS` dice qué hacer.
+- **Registros sin asiento.** Lo anterior no se contabiliza solo: `GET sin-asiento` lo lista y contabilidad decide. `GET inventario-y-mayor` explica la
+  diferencia entre el valor del inventario y su cuenta.

@@ -1,213 +1,258 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
-import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { DineroService, Linea, Salida } from './dinero.service';
 import { Cuerpo } from './dominio/cuerpo';
+import { aTexto, importeObligatorio, PagoDeCompra, repartirPago } from './dominio/importe';
+import { ExistenciasService } from './existencias.service';
+import { ProveedoresService } from './proveedores.service';
 import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
 
 const { CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 
-/** Lo que entra a la tienda, el conteo de lo que hay y a quién se le compra. */
+/** VENTA entra a existencias; USO es gasto; ACTIVO es mobiliario o equipo. */
+const DESTINOS = ['VENTA', 'USO', 'ACTIVO'] as const;
+type Destino = (typeof DESTINOS)[number];
+
+interface Comprado {
+  destino: Destino;
+  detalle: string;
+  cantidad: number | null;
+  total: number;
+  /** Lo que vale en existencias: lo que es para usar ya es gasto y entra sin valor. */
+  enExistencias: number;
+  producto?: Fila;
+  cuenta: number;
+  clasificacion: string | null;
+}
+
+/** Lo que el centro compra: qué era, cómo se pagó y su asiento. */
 @Injectable()
 export class ComprasService {
   constructor(
-    private readonly dataSource: DataSource,
     private readonly registro: RegistroService,
+    private readonly dinero: DineroService,
+    private readonly existencias: ExistenciasService,
+    private readonly proveedores: ProveedoresService,
   ) {}
 
-  /** Productos con existencias, para contarlos o sumarles una compra. */
-  async existenciasActuales() {
-    const data = (await this.dataSource.query(
-      `SELECT id_bien, nombre, sku AS codigo, trim_scale(COALESCE(cantidad_disponible, 0))::text AS existencias
-         FROM inventario.v_stock_bien b
-        WHERE ${activo('b')} AND (controla_inventario_loteable OR controla_inventario_no_loteable)
-        ORDER BY nombre, id_bien LIMIT 5000`,
-    )) as Fila[];
-    return { success: true, message: 'Existencias.', data };
-  }
-
-  async registrarProveedor(datos: unknown, solicitud: SolicitudIdempotente) {
-    const data = await this.registro.ejecutar('proveedor', datos, solicitud, (tarea, cuerpo) =>
-      this.nuevoProveedor(tarea, cuerpo),
-    );
-    return { success: true, message: `${data.nombre} quedó registrado.`, data };
-  }
-
-  /** Compra de un producto que ya existe o de uno nuevo. Suma existencias; no registra el gasto. */
-  async registrarCompra(datos: unknown, solicitud: SolicitudIdempotente) {
+  async registrar(datos: unknown, solicitud: SolicitudIdempotente) {
     const data = await this.registro.ejecutar('compra', datos, solicitud, async (tarea, cuerpo) => {
-      const cantidad =
-        cuerpo.entero('cantidad', 1, 1_000_000) ?? cuerpo.falta('cantidad', 'Escribe cuántas unidades llegaron.');
-      const total = cuerpo.decimalObligatorio('costo_total', 'Escribe cuánto costó todo.');
-      const fecha = cuerpo.fechaDeDocumento('fecha_compra', hoyLaPaz()) ?? hoyLaPaz();
-      const vence = cuerpo.fecha('fecha_vencimiento');
-      if (vence && vence < fecha)
-        throw cuerpo.error(
-          'fecha_vencimiento',
-          'Vence antes de la compra. Revisa la fecha.',
-          'FECHA_INVALIDA',
-          UNPROCESSABLE_ENTITY,
-        );
+      const destino = cuerpo.opcionObligatoria('destino', DESTINOS, 'Elige para qué es la compra.');
+      const total = importeObligatorio(cuerpo, 'costo_total', 'Escribe cuánto costó todo.', destino !== 'VENTA');
+      const fecha = await this.dinero.fecha(tarea, cuerpo, 'fecha_compra');
+      const fechas = {
+        vence: this.noAntes(cuerpo, 'fecha_vencimiento', fecha, 'Vence antes de la compra. Revisa la fecha.'),
+        limite: this.noAntes(cuerpo, 'fecha_limite', fecha, 'La fecha para pagar es anterior a la compra.'),
+      };
+      const pago = repartirPago(cuerpo, total);
+      const caja = await this.dinero.caja(tarea, cuerpo, pago.efectivo, fecha);
+      const proveedor = await this.proveedores.elegir(tarea, cuerpo);
+      if (pago.porPagar && !proveedor) cuerpo.falta('id_proveedor', 'Elige a quién se le queda debiendo.');
 
-      const { manager, actor } = tarea;
-      const nuevo = cuerpo.parte('proveedor');
-      const proveedor = nuevo ? (await this.nuevoProveedor(tarea, nuevo)).id_proveedor : cuerpo.id('id_proveedor');
-      if (proveedor && !nuevo) await this.exigirProveedor(tarea, cuerpo, proveedor);
-      const producto = await this.producto(tarea, cuerpo, { total, cantidad });
-      if (!cuerpo.si('es_otra'))
-        await this.exigirSinRepetir(tarea, cuerpo, [producto.id_bien, fecha, proveedor, cantidad, total]);
-      if (producto.controla_inventario_loteable) {
-        await manager.query(
-          `INSERT INTO inventario.bien_lote
-             (id_bien, lote_codigo, fecha_compra, id_proveedor_compra, cantidad_compra, costo_compra_unitario, fecha_vencimiento, id_usuario_creador)
-           SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (COALESCE(max(substring(lote_codigo from '^\\d{8}-(\\d{1,6})$')::int), 0) + 1),
-                  $2, $3, $4, round($5::numeric / $4::int, 4), $6, $7
-             FROM inventario.bien_lote WHERE id_bien = $1 AND lote_codigo LIKE to_char($2::date, 'YYYYMMDD') || '-%'`,
-          [producto.id_bien, fecha, proveedor, cantidad, total, vence, actor ?? null],
-        );
-      } else {
-        await this.registro.exigir(tarea, 'INVENTARIO.MOVIMIENTO_DETALLE.CREATE', 'mover existencias');
-        await manager.query(
-          `INSERT INTO inventario.movimiento_detalle (id_bien, cantidad, tipo_movimiento, costo_unitario, fecha_movimiento, id_usuario_creador)
-           VALUES ($1, $2::numeric, 'ENTRADA', round($3::numeric / $2::numeric, 4), $4::date::timestamp AT TIME ZONE 'America/La_Paz', $5)`,
-          [producto.id_bien, cantidad, total, fecha, actor ?? null],
-        );
-      }
+      const comprado = await this.comprado(tarea, cuerpo, destino, total);
+      if (!cuerpo.si('es_otra')) await this.exigirSinRepetir(tarea, cuerpo, comprado, { fecha, proveedor });
+      const numero = await this.dinero.numero(tarea.manager, 'CO', fecha);
+      const asiento = await this.asentar(tarea, {
+        numero,
+        fecha,
+        proveedor,
+        comprado,
+        pago,
+        salida: { ...pago, caja },
+      });
+      const entrada = await this.entrar(tarea, comprado, { fecha, vence: fechas.vence, proveedor, asiento });
+      const [{ id_compra }] = (await tarea.manager.query(
+        `INSERT INTO contabilidad.compra (numero, fecha, destino, id_proveedor, detalle, cantidad, id_bien, id_lote, id_movimiento,
+           clasificacion, id_cuenta, total, efectivo, banco, por_pagar, fecha_limite, id_transaccion, id_usuario_creador)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id_compra`,
+        [
+          numero,
+          fecha,
+          destino,
+          proveedor,
+          comprado.detalle,
+          comprado.cantidad,
+          comprado.producto?.id_bien ?? null,
+          entrada.lote,
+          entrada.movimiento,
+          comprado.clasificacion,
+          comprado.cuenta,
+          ...[total, pago.efectivo, pago.banco, pago.porPagar].map(aTexto),
+          pago.porPagar ? fechas.limite : null,
+          asiento,
+          tarea.actor ?? null,
+        ],
+      )) as Fila[];
       return {
-        id_bien: String(producto.id_bien),
-        producto: producto.nombre,
-        codigo: producto.sku,
-        cantidad,
-        existencias: await this.existencias(tarea, producto.id_bien),
+        id_compra: String(id_compra),
+        numero,
+        id_transaccion: asiento,
+        destino,
+        detalle: comprado.detalle,
+        cantidad: comprado.cantidad,
+        total: total / 100,
+        por_pagar: pago.porPagar / 100,
+        caja_cerrada: await this.dinero.cajaCerrada(tarea.manager, asiento),
+        ...(comprado.producto && {
+          id_bien: String(comprado.producto.id_bien),
+          producto: comprado.producto.nombre,
+          codigo: comprado.producto.sku,
+          existencias: await this.existencias.cuantasHay(tarea, comprado.producto.id_bien),
+        }),
       };
     });
-    return { success: true, message: `Entraron ${data.cantidad} de ${data.producto}.`, data };
+    return { success: true, message: `Compra ${data.numero} registrada.`, data };
   }
 
-  /** Dos personas anotando la misma boleta: la segunda lo ve y decide. El producto ya está bloqueado. */
-  private async exigirSinRepetir({ manager }: Tarea, cuerpo: Cuerpo, compra: unknown[]): Promise<void> {
-    const iguales = (await manager.query(
-      `SELECT 1 FROM inventario.bien_lote l
-        WHERE l.id_bien = $1 AND l.fecha_compra = $2 AND l.id_proveedor_compra IS NOT DISTINCT FROM $3::int
-          AND l.cantidad_compra = $4 AND l.costo_compra_unitario = round($5::numeric / $4::int, 4) AND ${activo('l')}
+  private async comprado(tarea: Tarea, cuerpo: Cuerpo, destino: Destino, total: number): Promise<Comprado> {
+    const conProducto = destino === 'VENTA' || Boolean(cuerpo.id('id_bien') ?? cuerpo.parte('producto'));
+    const cantidad = cuerpo.entero('cantidad', 1, 1_000_000);
+    if (destino === 'ACTIVO' && conProducto)
+      throw cuerpo.error(
+        'id_bien',
+        'El mobiliario y los equipos no son productos de la tienda. Escribe qué compraste.',
+        'DESTINO_NO_CORRESPONDE',
+        UNPROCESSABLE_ENTITY,
+      );
+    if (!conProducto) {
+      const detalle = cuerpo.textoObligatorio('detalle', 200, 'Escribe qué se compró.');
+      const tipo = await this.dinero.clasificacion(tarea, cuerpo, [destino === 'USO' ? 'GASTO' : 'ACTIVO']);
+      return { destino, detalle, cantidad, total, enExistencias: 0, cuenta: tipo.cuenta, clasificacion: tipo.codigo };
+    }
+    if (!cantidad) return cuerpo.falta('cantidad', 'Escribe cuántas unidades llegaron.');
+    const tipo = destino === 'USO' ? await this.dinero.clasificacion(tarea, cuerpo, ['GASTO']) : null;
+    const enExistencias = tipo ? 0 : total;
+    const producto = await this.producto(tarea, cuerpo, {
+      seVende: !tipo,
+      unitario: (enExistencias / 100 / cantidad).toFixed(4),
+    });
+    return {
+      destino,
+      detalle: String(producto.nombre),
+      cantidad,
+      total,
+      enExistencias,
+      producto,
+      cuenta: tipo?.cuenta ?? (await this.existencias.cuentaExistencias(tarea, producto)),
+      clasificacion: tipo?.codigo ?? null,
+    };
+  }
+
+  /** Dos personas anotando la misma boleta: la segunda espera, lo ve y decide. */
+  private async exigirSinRepetir(
+    tarea: Tarea,
+    cuerpo: Cuerpo,
+    { destino, detalle, cantidad, total, enExistencias, producto }: Comprado,
+    { fecha, proveedor }: { fecha: string; proveedor: string | null },
+  ): Promise<void> {
+    await this.registro.deAUno(tarea, `compra ${fecha} ${total}`);
+    const iguales = (await tarea.manager.query(
+      `SELECT 1 FROM contabilidad.compra c
+        WHERE c.estado = 'VIGENTE' AND c.fecha = $1 AND c.id_proveedor IS NOT DISTINCT FROM $2::int
+          AND c.cantidad IS NOT DISTINCT FROM $3::int AND c.total = $4::numeric AND c.destino = $5
+          AND c.id_bien IS NOT DISTINCT FROM $6::bigint AND ${comparable('c.detalle')} = ${comparable('$7::text')}
         UNION ALL
-       SELECT 1 FROM inventario.movimiento_detalle m
-        WHERE m.id_bien = $1 AND m.id_lote IS NULL AND m.tipo_movimiento = 'ENTRADA' AND m.cantidad = $4
-          AND (m.fecha_movimiento AT TIME ZONE 'America/La_Paz')::date = $2
-          AND m.costo_unitario = round($5::numeric / $4::int, 4)
+       SELECT 1 FROM inventario.bien_lote l
+        WHERE l.id_bien = $6::bigint AND l.fecha_compra = $1 AND l.id_proveedor_compra IS NOT DISTINCT FROM $2::int
+          AND l.cantidad_compra = $3::int AND l.costo_compra_unitario = round($8::numeric / $3::int, 4) AND ${activo('l')}
         LIMIT 1`,
-      compra,
+      [fecha, proveedor, cantidad, aTexto(total), destino, producto?.id_bien ?? null, detalle, aTexto(enExistencias)],
     )) as unknown[];
     if (!iguales.length) return;
     throw cuerpo.error(
       'es_otra',
-      'Ya está registrada una compra igual: el mismo producto, día, cantidad y costo. Confirma solo si llegó otra vez.',
+      'Ya está registrada una compra igual: lo mismo, el mismo día y por el mismo monto. Confirma solo si es otra.',
       'YA_EXISTE',
       CONFLICT,
     );
   }
 
-  /** Se envía lo contado; la diferencia la calcula el servidor sobre lo que hay en ese instante. */
-  async ajustarExistencias(datos: unknown, solicitud: SolicitudIdempotente) {
-    const data = await this.registro.ejecutar('ajuste-existencias', datos, solicitud, async (tarea, cuerpo) => {
-      const idBien = cuerpo.idObligatorio('id_bien', 'Elige el producto.');
-      const contadas = cuerpo.entero('contadas', 0, 1_000_000) ?? cuerpo.falta('contadas', 'Escribe cuántas contaste.');
-      const segunSistema = cuerpo.decimal('segun_sistema', { decimales: 6 });
-      const producto = await this.bloquearProducto(tarea, cuerpo, idBien);
-      const antes = Number(await this.existencias(tarea, idBien));
-      if (segunSistema !== null && Number(segunSistema) !== antes) {
-        throw cuerpo.error(
-          'contadas',
-          `Mientras contabas, las existencias cambiaron a ${antes}. Revisa y vuelve a guardar.`,
-          'EXISTENCIAS_CAMBIARON',
-          CONFLICT,
-        );
-      }
-      if (contadas === antes) {
-        throw cuerpo.error(
-          'contadas',
-          'Es la misma cantidad que tiene el sistema: no hay nada que corregir.',
-          'SIN_CAMBIOS',
-          UNPROCESSABLE_ENTITY,
-        );
-      }
-      if (contadas > antes) await this.entrar(tarea, producto, contadas - antes);
-      else await this.sacar(tarea, producto, antes - contadas);
-      return {
-        id_bien: idBien,
-        producto: producto.nombre,
-        antes,
-        ahora: Number(await this.existencias(tarea, idBien)),
-      };
-    });
-    return { success: true, message: `${data.producto}: ahora hay ${data.ahora}.`, data };
-  }
-
-  /** Lo que sobra entra al último lote; sin lotes, al producto. */
-  private async entrar({ manager, actor }: Tarea, producto: Fila, cantidad: number): Promise<void> {
-    await manager.query(
-      `INSERT INTO inventario.movimiento_detalle (id_bien, id_lote, cantidad, tipo_movimiento, id_usuario_creador)
-       VALUES ($1, (SELECT l.id_lote FROM inventario.bien_lote l WHERE l.id_bien = $1 AND ${activo('l')}
-                     ORDER BY l.fecha_compra DESC, l.id_lote DESC LIMIT 1), $2, 'ENTRADA', $3)`,
-      [producto.id_bien, cantidad, actor ?? null],
-    );
-  }
-
-  /** Lo que falta sale primero de lo que antes vence y antes se compró. */
-  private async sacar({ manager, actor }: Tarea, producto: Fila, cantidad: number): Promise<void> {
-    const lotes = (await manager.query(
-      `SELECT id_lote, cantidad_disponible FROM inventario.v_stock_bien_lote
-        WHERE id_bien = $1 AND cantidad_disponible > 0 ORDER BY fecha_vencimiento NULLS LAST, fecha_compra, id_lote`,
-      [producto.id_bien],
-    )) as Fila[];
-    let falta = cantidad;
-    const salidas: Array<[lote: unknown, cantidad: number]> = [];
-    for (const lote of lotes) {
-      const sale = Math.min(falta, Number(lote.cantidad_disponible));
-      if (sale > 0) salidas.push([lote.id_lote, sale]);
-      falta -= sale;
+  private async asentar(
+    tarea: Tarea,
+    compra: {
+      numero: string;
+      fecha: string;
+      proveedor: string | null;
+      comprado: Comprado;
+      pago: PagoDeCompra;
+      salida: Salida;
+    },
+  ): Promise<string | null> {
+    const { comprado, fecha, pago } = compra;
+    if (!comprado.total) {
+      await this.dinero.exigirMesAbierto(tarea.manager, fecha);
+      return null;
     }
-    if (falta > 0) salidas.push([null, falta]);
-    for (const [lote, sale] of salidas) {
-      await manager.query(
-        `INSERT INTO inventario.movimiento_detalle (id_bien, id_lote, cantidad, tipo_movimiento, id_usuario_creador)
-         VALUES ($1, $2, $3, 'SALIDA', $4)`,
-        [producto.id_bien, lote, sale, actor ?? null],
+    const lineas: Linea[] = [
+      { cuenta: comprado.cuenta, debe: comprado.total },
+      ...(await this.dinero.lineasDeSalida(tarea.manager, compra.salida)),
+      { cuenta: await this.dinero.cuenta(tarea.manager, 'PASIVO_PROVEEDORES'), haber: pago.porPagar },
+    ];
+    const cuantos = comprado.cantidad ? `${comprado.cantidad} × ` : '';
+    return this.dinero.contabilizar(tarea, {
+      tipo: 'BIEN',
+      subTipo: 'COMPRA',
+      fecha,
+      glosa: `Compra ${compra.numero}: ${cuantos}${comprado.detalle}`,
+      lineas,
+      referencias: { id_bien: comprado.producto?.id_bien, id_proveedor: compra.proveedor },
+      salida: compra.salida,
+    });
+  }
+
+  /** Suma las existencias por el mismo importe que se cargó en el asiento. */
+  private async entrar(
+    { manager, actor }: Tarea,
+    { producto, cantidad, enExistencias }: Comprado,
+    compra: { fecha: string; vence: string | null; proveedor: string | null; asiento: string | null },
+  ): Promise<{ lote: string | null; movimiento: string | null }> {
+    if (!producto) return { lote: null, movimiento: null };
+    const costo = aTexto(enExistencias);
+    if (producto.controla_inventario_loteable) {
+      const [{ id_lote }] = (await manager.query(
+        `INSERT INTO inventario.bien_lote (id_bien, lote_codigo, fecha_compra, id_proveedor_compra, cantidad_compra,
+           costo_compra_unitario, costo_compra_total, fecha_vencimiento, id_usuario_creador)
+         SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (COALESCE(max(substring(lote_codigo from '^\\d{8}-(\\d{1,6})$')::int), 0) + 1),
+                $2, $3, $4, round($5::numeric / $4::int, 4), $5::numeric, $6, $7
+           FROM inventario.bien_lote WHERE id_bien = $1 AND lote_codigo LIKE to_char($2::date, 'YYYYMMDD') || '-%' RETURNING id_lote`,
+        [producto.id_bien, compra.fecha, compra.proveedor, cantidad, costo, compra.vence, actor ?? null],
+      )) as Fila[];
+      return { lote: String(id_lote), movimiento: null };
+    }
+    await this.registro.exigir({ manager, actor }, 'INVENTARIO.MOVIMIENTO_DETALLE.CREATE', 'mover existencias');
+    const [{ id_movimiento }] = (await manager.query(
+      `INSERT INTO inventario.movimiento_detalle
+         (id_bien, cantidad, tipo_movimiento, costo_unitario, costo_total, fecha_movimiento, id_transaccion, id_usuario_creador)
+       VALUES ($1, $2::numeric, 'ENTRADA', round($3::numeric / $2::numeric, 6), $3::numeric,
+               $4::date::timestamp AT TIME ZONE 'America/La_Paz', $5, $6) RETURNING id_movimiento`,
+      [producto.id_bien, cantidad, costo, compra.fecha, enExistencias ? compra.asiento : null, actor ?? null],
+    )) as Fila[];
+    return { lote: null, movimiento: String(id_movimiento) };
+  }
+
+  private noAntes(cuerpo: Cuerpo, campo: string, fecha: string, mensaje: string): string | null {
+    const valor = cuerpo.fecha(campo);
+    if (!valor || valor >= fecha) return valor;
+    throw cuerpo.error(campo, mensaje, 'FECHA_INVALIDA', UNPROCESSABLE_ENTITY);
+  }
+
+  private async producto(tarea: Tarea, cuerpo: Cuerpo, compra: { seVende: boolean; unitario: string }): Promise<Fila> {
+    const elegido = cuerpo.id('id_bien');
+    if (elegido) {
+      const producto = await this.existencias.bloquearProducto(tarea, cuerpo, elegido);
+      if (Boolean(producto.es_producto_tienda) === compra.seVende) return producto;
+      throw cuerpo.error(
+        'id_bien',
+        compra.seVende
+          ? 'Ese producto no se vende en la tienda. Elige «Para usar», o márcalo a la venta en su ficha.'
+          : 'Ese producto es de la tienda. Elige «Para vender», o escribe qué compraste sin elegirlo.',
+        'DESTINO_NO_CORRESPONDE',
+        UNPROCESSABLE_ENTITY,
       );
     }
-  }
-
-  private async existencias({ manager }: Tarea, idBien: unknown): Promise<string> {
-    const [fila] = (await manager.query(
-      `SELECT trim_scale(COALESCE(cantidad_disponible, 0))::text AS hay FROM inventario.v_stock_bien WHERE id_bien = $1`,
-      [idBien],
-    )) as Fila[];
-    return String(fila?.hay ?? 0);
-  }
-
-  private async bloquearProducto({ manager }: Tarea, cuerpo: Cuerpo, idBien: string): Promise<Fila> {
-    const [producto] = (await manager.query(
-      `SELECT id_bien, sku, nombre, controla_inventario_loteable FROM inventario.bien b
-        WHERE id_bien = $1 AND ${activo('b')} AND (controla_inventario_loteable OR controla_inventario_no_loteable)
-          FOR NO KEY UPDATE`,
-      [idBien],
-    )) as Fila[];
-    if (producto) return producto;
-    throw cuerpo.error(
-      'id_bien',
-      'El producto elegido ya no está disponible o no lleva existencias.',
-      'REFERENCIA_INEXISTENTE',
-      UNPROCESSABLE_ENTITY,
-    );
-  }
-
-  private async producto(tarea: Tarea, cuerpo: Cuerpo, compra: { total: string; cantidad: number }): Promise<Fila> {
-    const elegido = cuerpo.id('id_bien');
-    if (elegido) return this.bloquearProducto(tarea, cuerpo, elegido);
     const nuevo = cuerpo.parte('producto') ?? cuerpo.falta('id_bien', 'Elige el producto o crea uno.');
     const nombre = nuevo.textoObligatorio('nombre', 180, 'Escribe el nombre del producto.');
-    const enTienda = nuevo.si('se_vende');
-    const precio = enTienda
+    const precio = compra.seVende
       ? nuevo.decimalObligatorio('precio', 'Escribe a cuánto se vende.', { positivo: true })
       : nuevo.decimal('precio');
     const categoria = nuevo.texto('categoria', 100);
@@ -228,40 +273,10 @@ export class ComprasService {
       `WITH n AS (SELECT nextval('inventario.bien_id_bien_seq') AS id)
        INSERT INTO inventario.bien
          (id_bien, sku, nombre, categoria, tipo, controla_inventario_loteable, es_producto_tienda, precio_referencia, costo_referencia, id_usuario_creador)
-       SELECT id, 'P-' || lpad(id::text, GREATEST(5, length(id::text)), '0'), $1, $2, 'MERCADERIA', true, $3, $4, round($5::numeric / $6::int, 4), $7 FROM n
-       RETURNING id_bien, sku, nombre, controla_inventario_loteable`,
-      [nombre, categoria, enTienda, precio, compra.total, compra.cantidad, tarea.actor ?? null],
+       SELECT id, 'P-' || lpad(id::text, GREATEST(5, length(id::text)), '0'), $1, $2, 'MERCADERIA', true, $3, $4, $5, $6 FROM n
+       RETURNING id_bien, sku, nombre, controla_inventario_loteable, es_producto_tienda, id_cuenta_existencias`,
+      [nombre, categoria, compra.seVende, precio, compra.unitario, tarea.actor ?? null],
     )) as Fila[];
     return creado;
-  }
-
-  private async nuevoProveedor(tarea: Tarea, cuerpo: Cuerpo) {
-    const nombre = cuerpo.textoObligatorio('nombre', 180, 'Escribe el nombre.');
-    const [telefono, categoria] = [cuerpo.texto('telefono', 100), cuerpo.texto('categoria', 100)];
-    await this.registro.exigir(tarea, 'PERSONAS.PROVEEDOR.CREATE', 'registrar proveedores');
-    await this.registro.deAUno(tarea, `proveedor ${nombre}`);
-    const [igual] = (await tarea.manager.query(
-      `SELECT nombre_proveedor FROM persona.proveedor p WHERE ${comparable('p.nombre_proveedor')} = ${comparable('$1::text')} AND ${activo('p')} LIMIT 1`,
-      [nombre],
-    )) as Fila[];
-    if (igual) throw cuerpo.error('nombre', `Ya está registrado: ${igual.nombre_proveedor}.`, 'YA_EXISTE', CONFLICT);
-    const [fila] = (await tarea.manager.query(
-      `INSERT INTO persona.proveedor (nombre_proveedor, telefono, categoria, id_usuario_creador) VALUES ($1, $2, $3, $4) RETURNING id_proveedor`,
-      [nombre, telefono, categoria, tarea.actor ?? null],
-    )) as Fila[];
-    return { id_proveedor: String(fila.id_proveedor), nombre };
-  }
-
-  private async exigirProveedor({ manager }: Tarea, cuerpo: Cuerpo, id: string): Promise<void> {
-    const filas = (await manager.query(`SELECT 1 FROM persona.proveedor p WHERE id_proveedor = $1 AND ${activo('p')}`, [
-      id,
-    ])) as unknown[];
-    if (!filas.length)
-      throw cuerpo.error(
-        'id_proveedor',
-        'El proveedor elegido ya no está disponible.',
-        'REFERENCIA_INEXISTENTE',
-        UNPROCESSABLE_ENTITY,
-      );
   }
 }

@@ -68,6 +68,15 @@ npm run test:smoke
 | POST | `/api/registros/deuda` | tarea guiada (`registros.md`) | `-` | DEUDA.DEUDA.CREATE |
 | POST | `/api/registros/deuda/:id/cuota` | tarea guiada (`registros.md`) | `-` | DEUDA.PAGO.CREATE |
 | POST | `/api/registros/aula` | tarea guiada (`registros.md`) | `-` | INFRAESTRUCTURA.ESPACIO.CREATE |
+| GET | `/api/registros/compra/opciones` | compras y deudas (`registros.md`) | `-` | INVENTARIO.BIEN_LOTE.CREATE |
+| GET | `/api/registros/deuda/opciones` | compras y deudas (`registros.md`) | `-` | DEUDA.DEUDA.READ |
+| GET | `/api/registros/por-pagar` | compras y deudas (`registros.md`) | `-` | DEUDA.DEUDA.READ |
+| POST | `/api/registros/proveedor/:id/pago` | compras y deudas (`registros.md`) | `-` | DEUDA.PAGO.CREATE |
+| GET | `/api/registros/documentos` | compras y deudas (`registros.md`) | `-` | CONTABILIDAD.LIBRO_MAYOR.READ |
+| POST | `/api/registros/documentos/:tipo/:id/anular` | compras y deudas (`registros.md`) | `-` | CONTABILIDAD.TRANSACCION.REVERT |
+| GET | `/api/registros/sin-asiento` | compras y deudas (`registros.md`) | `-` | CONTABILIDAD.LIBRO_MAYOR.READ |
+| POST | `/api/registros/sin-asiento` | compras y deudas (`registros.md`) | `-` | CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS |
+| GET | `/api/registros/inventario-y-mayor` | compras y deudas (`registros.md`) | `-` | CONTABILIDAD.LIBRO_MAYOR.READ |
 | GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
 | GET | `/api/onboarding/tutoriales/progreso` | avance propio en los tutoriales | `-` | sesión |
 | PUT | `/api/onboarding/tutoriales/progreso/:tutorialId` | guarda el avance propio en un tutorial | `-` | sesión |

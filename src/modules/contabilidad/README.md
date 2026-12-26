@@ -3,6 +3,7 @@
 Módulo NestJS migrado desde routers Express. Expone únicamente los recursos definidos originalmente para `contabilidad`.
 
 Recursos expuestos:
+
 - `archivos-transaccion` → `contabilidad.transaccion`
 - `centro-costo` → `contabilidad.cuenta`
 - `centro-costo-mapa` → `contabilidad.centro_costo`

@@ -14,6 +14,10 @@ export interface MensajeRestriccion {
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
+  ck_pago_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'importe' },
+  ck_cuota_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'capital_amortizado' },
+  ck_cuota_con_asiento: { code: 'REGLA_NO_CUMPLIDA', status: 409, field: 'id_deuda' },
+  ck_deuda_anulada: { code: 'DEUDA_ANULADA', status: 409, field: 'id_deuda' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
   ck_documento_contabilizado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_movimiento_cuenta_activa: { code: 'CUENTA_INACTIVA', status: 422, field: 'id_cuenta' },
@@ -171,6 +175,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ux_periodo_contable_codigo: { message: 'Ese periodo contable ya existe.', field: 'mes' },
   ux_transaccion_reversion_unica: { message: 'Ese asiento ya fue revertido.', code: 'DOCUMENTO_CONTABILIZADO' },
   ck_transaccion_venta_referencia: { message: 'La venta debe indicar qué se vendió o en qué tienda.' },
+  uq_regularizacion_vigente: { message: 'El contador ya revisó ese registro.', code: 'YA_REVISADO', status: 409 },
   ux_movimiento_detalle_devolucion: { message: 'Esa salida de inventario ya fue devuelta.' },
 };
 

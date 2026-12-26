@@ -1,3 +1,4 @@
+import { hoyLaPaz } from '../../src/common/utils/fecha-negocio.util';
 import { randomUUID } from 'crypto';
 import { crearEscuela, crearEstudiante, crearProducto, unico } from '../etapa1/datos';
 import { crearEntorno, Entorno, Fila } from '../etapa1/entorno';
@@ -240,7 +241,7 @@ describe('Compras, deudas y sueldos anotados por dos personas', () => {
       controla_inventario_loteable: lotes,
       controla_inventario_no_loteable: !lotes,
     });
-    const compra = { id_bien, cantidad: 3, costo_total: '10' };
+    const compra = { destino: 'VENTA', id_bien, cantidad: 3, costo_total: '10', efectivo: '10' };
     const envios = await Promise.all([enviar('compra', compra), enviar('compra', compra, 'DIRECCION')]);
     expect(estados(envios)).toEqual([201, 409]);
     expect(envios.find(({ status }) => status === 409)?.body.error.field).toBe('es_otra');
@@ -249,33 +250,41 @@ describe('Compras, deudas y sueldos anotados por dos personas', () => {
 
   it('se puede seguir comprando aunque se haya borrado un ingreso, y un costo imposible no entra', async () => {
     const id_bien = await crearProducto(e);
-    for (const costo_total of ['10', '11']) await enviar('compra', { id_bien, cantidad: 1, costo_total });
+    const compra = (costo_total: string) => ({
+      destino: 'VENTA',
+      id_bien,
+      cantidad: 1,
+      costo_total,
+      efectivo: costo_total,
+    });
+    // Ingresos de antes, sin asiento: los de ahora no se pueden borrar.
+    await e.sql(
+      `INSERT INTO inventario.bien_lote (id_bien, lote_codigo, fecha_compra, cantidad_compra, costo_compra_unitario)
+       SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || n, $2, 1, 10 + n FROM generate_series(1, 2) n`,
+      [id_bien, hoyLaPaz()],
+    );
     await e.sql(
       `DELETE FROM inventario.bien_lote WHERE id_lote = (SELECT min(id_lote) FROM inventario.bien_lote WHERE id_bien = $1)`,
       [id_bien],
     );
-    expect((await pedir('compra', { id_bien, cantidad: 1, costo_total: '12' }))[0]).toBe(201);
-    expect(await pedir('compra', { id_bien, cantidad: 1, costo_total: '99999999999999' })).toEqual([
-      400,
-      'DATO_INVALIDO',
-      'costo_total',
-    ]);
+    expect((await pedir('compra', compra('15')))[0]).toBe(201);
+    expect(await pedir('compra', compra('99999999999999'))).toEqual([400, 'DATO_INVALIDO', 'costo_total']);
   });
 
   it('la misma deuda y la misma cuota se avisan; ninguna cuota es de antes de la deuda', async () => {
     const { id_proveedor } = (await enviar('proveedor', { nombre: unico('Banco') })).body.data;
-    const deuda = { id_proveedor, monto: '1000', plazo_meses: 10 };
+    const deuda = { motivo: 'PRESTAMO', medio: 'BANCO', id_proveedor, monto: '1000', plazo_meses: 10 };
     const envios = await Promise.all([enviar('deuda', deuda, 'CONTADOR'), enviar('deuda', deuda, 'ADMIN_GENERAL')]);
     expect(estados(envios)).toEqual([201, 409]);
     const { id_deuda } = envios.filter(({ status }) => status === 201)[0].body.data;
-    const cuota = { capital: '100', cuotas_vistas: 0 };
+    const cuota = { capital: '100', medio: 'BANCO', cuotas_vistas: 0 };
     const cuotas = await Promise.all(
       ['CONTADOR', 'ADMIN_GENERAL'].map((rol) => enviar(`deuda/${id_deuda}/cuota`, cuota, rol)),
     );
     expect(estados(cuotas)).toEqual([201, 409]);
     expect(cuotas.find(({ status }) => status === 409)?.body.error.code).toBe('DEUDA_CAMBIO');
-    const vieja = { capital: '100', fecha_pago: '2020-01-01' };
-    expect(await pedir(`deuda/${id_deuda}/cuota`, vieja, 'CONTADOR')).toEqual([422, 'FECHA_INVALIDA', 'fecha_pago']);
+    const vieja = { capital: '100', medio: 'BANCO', fecha_pago: '2020-01-01' };
+    expect(await pedir(`deuda/${id_deuda}/cuota`, vieja, 'CONTADOR')).toEqual([422, 'ANTES_DE_APERTURA', 'fecha_pago']);
   });
 
   it('el mismo sueldo: el segundo se entera antes de pagar', async () => {

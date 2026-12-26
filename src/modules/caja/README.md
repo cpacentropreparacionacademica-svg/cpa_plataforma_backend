@@ -27,4 +27,4 @@ La diferencia se guarda y se muestra, y **no genera asiento**. Si se decide cont
 - una columna `id_transaccion` en `cierre_caja`, y agregarla a lo que `fn_proteger_cierre_caja` deja cambiar al revisar;
 - revertir ese asiento al reabrir.
 
-El efectivo en manos de tutores es otro circuito y no pasa por esta caja: `v_movimiento_caja` solo lee ventas `VENTA_PRODUCTO_TIENDA`.
+El efectivo en manos de tutores es otro circuito y no pasa por esta caja: `v_movimiento_caja` solo lee ventas `VENTA_PRODUCTO_TIENDA` y el efectivo que salió de la caja para pagar una compra o una deuda (`caja_salida`).
