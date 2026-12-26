@@ -779,3 +779,22 @@ Ver contrato completo en:
 docs/endpoints/venta-producto-tienda.md
 docs/db/venta-producto-tienda.md
 ```
+
+## Gestión contable: apertura, cierre y reapertura
+
+Rutas bajo `/api/contabilidad/gestiones`. Las marcadas con 🔑 exigen `Idempotency-Key`.
+
+| Ruta | Permiso | Para qué |
+|---|---|---|
+| `GET /`, `/sugerida`, `/:id` | `CONTABILIDAD.GESTION.READ` | Gestiones, fechas que se proponen y detalle con sus meses |
+| `POST /`, `PUT /:id` | `CONTABILIDAD.GESTION.GESTIONAR` | Crear o cambiar fechas |
+| `GET /:id/apertura`, `/exportar` | `CONTABILIDAD.GESTION.READ` | Balance de apertura, en pantalla o Excel |
+| 🔑 `PUT /:id/apertura` | `CONTABILIDAD.GESTION.GESTIONAR` | Corregir la primera apertura, mientras no se cierre un mes |
+| `GET /:id/ajustes`, 🔑 `POST` | `READ` / `GESTIONAR` | Ajustes de fin de año |
+| `GET /:id/control`, `POST /:id/control/:codigo` | `READ` / `GESTIONAR` | Lista de control y puntos que confirma el contador |
+| `GET /:id/previa` | `CONTABILIDAD.GESTION.READ` | Asientos que haría el cierre. No escribe |
+| 🔑 `POST /:id/cerrar` | `CONTABILIDAD.GESTION.CERRAR` | Cierre de resultados y balance, apertura y traslado, todo o nada |
+| 🔑 `POST /:id/reabrir` | `CONTABILIDAD.GESTION.REABRIR` | Revertir el paquete, con `motivo`. Solo Dirección |
+| `GET /:id/cierres`, `/balance-cierre`, `/balance-cierre/exportar` | `CONTABILIDAD.GESTION.READ` | Cierres hechos y balance de cierre |
+
+Los reportes contables aceptan `idGestion` y no se vacían al cerrar. Los impuestos no se calculan: los registra el contador como ajuste.

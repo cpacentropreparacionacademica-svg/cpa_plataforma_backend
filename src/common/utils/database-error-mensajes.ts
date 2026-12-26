@@ -7,7 +7,7 @@
 export interface MensajeRestriccion {
   message?: string;
   code?: string;
-  status?: 409 | 422;
+  status?: 403 | 409 | 422;
   field?: string;
   fields?: string[];
 }
@@ -91,6 +91,26 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   chk_tipo_vs_nivel: {
     message: 'El nivel de especialidad se indica solo para tutores de colegiales.',
     field: 'nivel_estudiante_especialidad',
+  },
+  // Gestión contable (080): el mensaje también lo escribe la base.
+  ck_asiento_de_gestion: { code: 'ASIENTO_DE_GESTION', status: 409 },
+  ck_meses_en_orden: { code: 'MESES_EN_ORDEN', status: 409 },
+  ck_mes_de_gestion: { code: 'EN_USO', status: 409 },
+  ck_gestion_cerrada: { code: 'GESTION_CERRADA', status: 409 },
+  ck_gestion_clases_abiertas: { code: 'CLASES_ABIERTAS', status: 409 },
+  ck_gestion_anterior: { code: 'GESTION_ANTERIOR_ABIERTA', status: 409 },
+  ck_gestion_posterior: { code: 'GESTION_POSTERIOR_CERRADA', status: 409 },
+  ck_gestion_fechas_fijas: { code: 'FECHAS_DEFINITIVAS', status: 409, field: 'fecha_inicio' },
+  ck_gestion_contigua: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'fecha_inicio' },
+  ck_gestion_fechas: {
+    message: 'La gestión va del primer día de un mes al último de otro, y dura hasta 12 meses.',
+    fields: ['fecha_inicio', 'fecha_fin'],
+  },
+  ux_gestion_anio: { message: 'Ya existe una gestión que termina ese año.', field: 'fecha_fin' },
+  ck_reabre_otra_persona: {
+    message: 'Quien cerró no puede reabrir: tiene que hacerlo otra persona.',
+    code: 'SEPARACION_DE_FUNCIONES',
+    status: 403,
   },
 
   // Personal

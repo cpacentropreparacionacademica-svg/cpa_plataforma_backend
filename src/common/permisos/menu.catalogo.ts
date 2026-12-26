@@ -61,6 +61,17 @@ const PROCESOS: Proceso[] = [
   ],
   [
     'contabilidad',
+    'gestiones',
+    'Gestiones contables',
+    {
+      ver: 'CONTABILIDAD.GESTION.READ',
+      gestionar: 'CONTABILIDAD.GESTION.GESTIONAR',
+      cerrar: 'CONTABILIDAD.GESTION.CERRAR',
+      reabrir: 'CONTABILIDAD.GESTION.REABRIR',
+    },
+  ],
+  [
+    'contabilidad',
     'periodos',
     'Periodos contables',
     {

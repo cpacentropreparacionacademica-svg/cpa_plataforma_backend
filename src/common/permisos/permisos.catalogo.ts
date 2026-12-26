@@ -33,6 +33,13 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],
   ['CONTABILIDAD.DASHBOARD.READ', 'Ver el resumen contable'],
   ['CONTABILIDAD.ESTADO_RESULTADOS.READ', 'Ver el estado de resultados'],
+  ['CONTABILIDAD.GESTION.CERRAR', 'Cerrar una gestión contable y abrir la siguiente'],
+  [
+    'CONTABILIDAD.GESTION.GESTIONAR',
+    'Crear la gestión, corregir la apertura, registrar ajustes y confirmar la lista de control',
+  ],
+  ['CONTABILIDAD.GESTION.READ', 'Ver la gestión contable, su apertura y su cierre'],
+  ['CONTABILIDAD.GESTION.REABRIR', 'Autorizar la reapertura de una gestión cerrada (solo dirección)'],
   ['CONTABILIDAD.LIBRO_DIARIO.READ', 'Ver el libro diario'],
   ['CONTABILIDAD.LIBRO_MAYOR.READ', 'Ver el libro mayor'],
   ['CONTABILIDAD.PERIODO.CERRAR', 'Cerrar un periodo contable'],
