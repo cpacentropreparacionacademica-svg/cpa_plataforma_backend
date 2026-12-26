@@ -110,7 +110,9 @@ describe('Lo que encontró la revisión', () => {
         alumnos: [{ falta: true, cargo: '52.50' }],
       });
       // Sin minutos reales por pagar: el tutor cobra su 50 %, no además la hora completa.
-      expect(await s.e.sql(`SELECT 1 FROM contabilidad.v_pendientes_pago_tutor`)).toEqual([]);
+      expect(
+        await s.e.sql(`SELECT id_clase, concepto, importe::text FROM contabilidad.v_pendientes_pago_tutor`),
+      ).toEqual([{ id_clase: null, concepto: 'FALTA', importe: '33.75' }]);
       expect(
         await s.e.sql(`SELECT 1 FROM servicios_educativos.clase_por_hora WHERE estado_operativo = 'ABIERTA'`),
       ).toEqual([]);
@@ -250,6 +252,8 @@ describe('Lo que encontró la revisión', () => {
       alumnos: [{ id: s.alumnos[0], falta: true, debe: '52.50' }],
     });
     expect(body.data).toMatchObject({ estado: 'NO_ASISTIO', pago_tutor_cargo: '33.75' });
-    expect(await s.e.sql(`SELECT 1 FROM contabilidad.v_pendientes_pago_tutor`)).toEqual([]);
+    expect(await s.e.sql(`SELECT id_clase, concepto, importe::text FROM contabilidad.v_pendientes_pago_tutor`)).toEqual(
+      [{ id_clase: null, concepto: 'FALTA', importe: '33.75' }],
+    );
   });
 });

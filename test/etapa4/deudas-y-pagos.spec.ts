@@ -1,5 +1,5 @@
 import { clave, LUNES } from '../etapa3/agenda';
-import { Cobros, crearCobros, error } from './cobros';
+import { cerrarMes, Cobros, crearCobros, error } from './cobros';
 
 jest.setTimeout(240000);
 
@@ -213,6 +213,17 @@ describe('Pago a tutores', () => {
     expect(await anular()).toMatchObject({ estado: 'ANULADO' });
     await s.cuadra();
     expect((await preparar()).body.data).toMatchObject({ numero: 'LQ-2027-0002', total: '67.50' });
+  });
+
+  it('con el mes cerrado, el devengo espera otra fecha y no deja nada a medias', async () => {
+    await confirmada([{ id: s.alumnos[0], efectivo: '105.00' }]);
+    await cerrarMes(s, '2027-03-01');
+    await s.reloj('2027-04-05T09:00:00');
+    const { id, version_fila } = (await preparar()).body.data;
+    const aprobar = (cuerpo = {}) => s.conta(`liquidaciones/${id}/aprobar`, { version_fila, ...cuerpo });
+    expect(error(await aprobar())).toEqual([409, 'PERIODO_CERRADO']);
+    expect(await s.leer(`liquidaciones/${id}`)).toMatchObject({ estado: 'BORRADOR', version_fila });
+    expect((await aprobar({ fecha: '2027-04-05' })).body.data).toMatchObject({ estado: 'APROBADO' });
   });
 
   it('dos personas preparan a la vez: una sola liquidación', async () => {
