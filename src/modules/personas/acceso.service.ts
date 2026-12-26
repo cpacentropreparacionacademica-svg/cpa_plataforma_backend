@@ -8,6 +8,7 @@ import { PasswordHasherService } from '../../common/security/password-hasher.ser
 import { assertPasswordPolicy, generateTemporaryPassword } from '../../common/security/password-policy';
 import { GrantPolicyService, puedeNombrar } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
+import { textoBuscado } from '../../common/repositories/busqueda-persona';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
 import { sinTildes } from '../../common/utils/sql.util';
@@ -154,7 +155,7 @@ export class AccesoService {
   /** Tutores y empleados activos que todavía no tienen usuario. */
   async candidatos(query: Record<string, unknown>) {
     const { limit, offset } = leerPaginacion(query);
-    const busqueda = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : '';
+    const busqueda = textoBuscado(query.search);
     const desde = `
       FROM persona.persona p
       LEFT JOIN persona.persona_tutor t ON t.id_persona = p.id_persona AND t.estado_registro IS NOT FALSE

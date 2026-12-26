@@ -1,3 +1,5 @@
+import { HttpStatus } from '@nestjs/common';
+import { ErrorNegocio } from '../errors/error-negocio';
 import { quoteIdentifier, sinTildes } from '../utils/sql.util';
 
 /** Lo que identifica a cada ficha además de su nombre. Se busca solo en las que lo tienen. */
@@ -17,6 +19,12 @@ export function busquedaPorPersona(columnas: ReadonlySet<string>, parametro: str
      WHERE strpos(${texto}, palabra) = 0)`;
 }
 
+/** Lo escrito en el buscador. Dos `search`, o uno con forma de lista, no se ignoran: devolverían todo. */
 export function textoBuscado(valor: unknown): string {
-  return typeof valor === 'string' ? valor.trim().slice(0, MAXIMO) : '';
+  if (valor === undefined || valor === null) return '';
+  if (typeof valor === 'string') return valor.normalize('NFC').trim().slice(0, MAXIMO);
+  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Escribe un solo texto para buscar.', {
+    code: 'PARAMETRO_INVALIDO',
+    field: 'search',
+  });
 }

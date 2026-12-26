@@ -6,7 +6,8 @@ import { IdempotenciaService } from '../../common/idempotencia/idempotencia.serv
 import { AlcancePersona, exigirAlcance } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
-import { CerrarCajaDto } from './dto/cierre-caja.dto';
+import { TOTALES } from './cierre-caja.consulta';
+import { CerrarCajaDto, explica } from './dto/cierre-caja.dto';
 import { MIS_CIERRES } from './recursos-propios';
 
 type Fila = Record<string, unknown>;
@@ -20,12 +21,10 @@ interface Esperado {
   anulaciones: number;
   efectivo: string;
   qr: string;
+  esperado: string;
   diferencia: string;
 }
 
-const TOTALES = `COUNT(*) FILTER (WHERE m.tipo = 'COBRO')::int AS ventas,
-  COUNT(*) FILTER (WHERE m.tipo = 'ANULACION')::int AS anulaciones,
-  COALESCE(SUM(m.efectivo), 0)::numeric(14,2) AS efectivo, COALESCE(SUM(m.qr), 0)::numeric(14,2) AS qr`;
 const DE_LA_CAJA = `FROM contabilidad.v_movimiento_caja m WHERE m.cajero = $1 AND m.id_tienda = $2 AND m.fecha = $3::date`;
 
 /** El cajero cuenta su efectivo y cierra su día. Lo esperado lo pone el servidor. */
@@ -85,25 +84,28 @@ export class CierreCajaService {
       );
     }
 
+    const fondo = dto.fondo_cambio ?? 0;
     const [esperado] = (await manager.query(
-      `SELECT t.*, ($4::numeric - t.efectivo)::numeric(14,2) AS diferencia FROM (SELECT ${TOTALES} ${DE_LA_CAJA}) t`,
-      [...clave, dto.efectivo_contado],
+      `SELECT t.*, ($5::numeric + t.efectivo)::numeric(14,2) AS esperado,
+              ($4::numeric - $5::numeric - t.efectivo)::numeric(14,2) AS diferencia
+         FROM (SELECT ${TOTALES} ${DE_LA_CAJA}) t`,
+      [...clave, dto.efectivo_contado, fondo],
     )) as Esperado[];
     if (esperado.ventas + esperado.anulaciones === 0) throw sinMovimientos();
     const cuadra = Number(esperado.diferencia) === 0;
-    if (!cuadra && (dto.motivo_diferencia?.length ?? 0) < 3) {
+    if (!cuadra && !explica(dto.motivo_diferencia)) {
       const sentido = Number(esperado.diferencia) > 0 ? 'Sobran' : 'Faltan';
       throw new ErrorNegocio(
         HttpStatus.UNPROCESSABLE_ENTITY,
-        `${sentido} Bs ${esperado.diferencia.replace('-', '')}: se esperaban Bs ${esperado.efectivo}. Cuenta otra vez o explica la diferencia.`,
+        `${sentido} Bs ${esperado.diferencia.replace('-', '')}: se esperaban Bs ${esperado.esperado}${fondo ? ', contando el fondo de cambio' : ''}. Cuenta otra vez o explica la diferencia.`,
         { code: 'DATO_OBLIGATORIO', field: 'motivo_diferencia' },
       );
     }
 
     const [{ id_cierre }] = (await manager.query(
       `INSERT INTO contabilidad.cierre_caja (numero, id_cajero, id_tienda, fecha, ventas, anulaciones,
-         efectivo_esperado, qr_esperado, efectivo_contado, motivo_diferencia)
-       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10) RETURNING id_cierre`,
+         efectivo_cobrado, qr_esperado, fondo_cambio, efectivo_contado, motivo_diferencia)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11) RETURNING id_cierre`,
       [
         await this.siguienteNumero(manager, caja.fecha.slice(0, 4)),
         ...clave,
@@ -111,6 +113,7 @@ export class CierreCajaService {
         esperado.anulaciones,
         esperado.efectivo,
         esperado.qr,
+        fondo,
         dto.efectivo_contado,
         cuadra ? null : dto.motivo_diferencia,
       ],

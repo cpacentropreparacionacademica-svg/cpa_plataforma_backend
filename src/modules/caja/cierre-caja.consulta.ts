@@ -1,5 +1,5 @@
 export const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
-const nombre = (alias: string) => `NULLIF(CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos), '')`;
+export const nombre = (alias: string) => `NULLIF(CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos), '')`;
 
 /** Un cierre con lo que pasó después de hacerlo. `pos` sale siempre de los movimientos: nadie lo anota. */
 export const DESDE_CIERRE = `contabilidad.cierre_caja c
@@ -16,6 +16,11 @@ export const DESDE_CIERRE = `contabilidad.cierre_caja c
 
 export const REQUIERE_REVISION = `(c.estado = 'CERRADO' OR (c.estado = 'REVISADO' AND pos.cantidad <> c.posteriores_revisados))`;
 
+/** Lo que suma una caja. El alias de `v_movimiento_caja` es `m`. */
+export const TOTALES = `COUNT(*) FILTER (WHERE m.tipo = 'COBRO')::int AS ventas,
+  COUNT(*) FILTER (WHERE m.tipo = 'ANULACION')::int AS anulaciones,
+  COALESCE(SUM(m.efectivo), 0)::numeric(14,2) AS efectivo, COALESCE(SUM(m.qr), 0)::numeric(14,2) AS qr`;
+
 export const COLUMNAS_CIERRE: Record<string, string> = {
   id_cierre: 'c.id_cierre',
   numero: 'c.numero',
@@ -25,6 +30,8 @@ export const COLUMNAS_CIERRE: Record<string, string> = {
   estado: 'c.estado',
   ventas: 'c.ventas',
   anulaciones: 'c.anulaciones',
+  fondo_cambio: 'c.fondo_cambio',
+  efectivo_cobrado: 'c.efectivo_cobrado',
   efectivo_esperado: 'c.efectivo_esperado',
   qr_esperado: 'c.qr_esperado',
   efectivo_contado: 'c.efectivo_contado',

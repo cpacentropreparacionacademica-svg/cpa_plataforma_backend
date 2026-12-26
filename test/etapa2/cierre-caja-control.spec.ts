@@ -58,7 +58,7 @@ describe('Control', () => {
     await t.vender(ana, 10);
     const viejo = (await t.cerrar(ana, 8, { motivo_diferencia: 'No encuentro dos' })).body.data;
     await t.vender(ana, 5);
-    expect(error(await t.reabrir(viejo.id_cierre, t.contador, ' '))).toEqual([400, 'DATO_INVALIDO', 'motivo']);
+    expect(error(await t.reabrir(viejo.id_cierre, t.direccion, ' '))).toEqual([400, 'DATO_INVALIDO', 'motivo']);
     expect((await t.reabrir(viejo.id_cierre, t.direccion)).body.data).toMatchObject({
       estado: 'REABIERTO',
       motivo_reapertura: 'Contó mal el efectivo',
@@ -77,7 +77,7 @@ describe('Control', () => {
   });
 
   it('nadie revisa ni reabre su propia caja, aunque tenga los dos roles', async () => {
-    const ambos = await crearUsuario(t.e, ['CAJERO', 'CONTADOR']);
+    const ambos = await crearUsuario(t.e, ['CAJERO', 'CONTADOR', 'DIRECCION']);
     await t.vender(ambos, 10);
     const { id_cierre: id } = (await t.cerrar(ambos, 10)).body.data;
     expect(error(await t.revisar(id, ambos))).toEqual([403, 'SEPARACION_DE_FUNCIONES', null]);

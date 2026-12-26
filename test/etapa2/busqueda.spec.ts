@@ -39,6 +39,8 @@ describe('GET personas/usuario?search=', () => {
     ['CAJA.CENT', () => [nunez]],
     ['prueba@example', () => [maria, nunez]],
     ['ofelia nunez', () => []],
+    ['ofe\u0301lia gu\u0308emes', () => [maria]],
+    ['o\\felia', () => []],
     ['100%_', () => []],
   ])('«%s» filtra la lista y el conteo', async (texto, esperados) => {
     const { data, total } = await buscar('personas/usuario?', texto);
@@ -50,6 +52,15 @@ describe('GET personas/usuario?search=', () => {
     const { data, total } = await buscar('personas/usuario?estado_registro=Activo&limit=1&', 'prueba@example');
     expect([data.length, total]).toEqual([1, 2]);
     expect((await buscar('personas/usuario?estado_registro=Inactivo&', 'ofelia')).total).toBe(0);
+  });
+
+  it('dos textos a la vez no devuelven la lista entera', async () => {
+    for (const ruta of ['personas/usuario?', 'personas/acceso/candidatos?', 'personas/selector?tipo=tutor&']) {
+      for (const consulta of ['search=a&search=b', 'search[x]=a']) {
+        const { status, body } = await e.llamar('get', `${ruta}${consulta}`, undefined, { usuario: direccion });
+        expect([ruta, status, body.error?.field]).toEqual([ruta, 400, 'search']);
+      }
+    }
   });
 
   it('no busca en la clave ni la muestra', async () => {

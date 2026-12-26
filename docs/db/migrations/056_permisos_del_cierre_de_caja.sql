@@ -1,15 +1,14 @@
 -- 056_permisos_del_cierre_de_caja.sql
 -- Propósito:
 --   Permisos del cierre de caja y su reparto por rol, copiados de `src/common/permisos/`.
---   Quien vende cierra su propia caja; el contador ve y revisa las de todos; reabrir es del
---   contador y de dirección. Nadie revisa ni reabre la suya: lo impide la base (055).
+--   Quien vende cierra su propia caja; el contador ve y revisa las de todos; reabrir es solo
+--   de dirección, como los periodos. Nadie revisa ni reabre la suya: lo impide la base (055).
 --
 -- Solo agrega: a nadie se le quita nada. Idempotente.
 
 CREATE TEMP TABLE tmp_permiso_cierre (codigo text PRIMARY KEY, descripcion text, roles text[]) ON COMMIT DROP;
 INSERT INTO tmp_permiso_cierre VALUES
-  ('CAJA.CIERRES.REABRIR', 'Reabrir un cierre de caja, con motivo',
-   '{DIRECCION, CONTADOR, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL}'),
+  ('CAJA.CIERRES.REABRIR', 'Autorizar la reapertura de un cierre de caja (solo dirección)', '{DIRECCION}'),
   ('CAJA.CIERRES.REVISAR', 'Marcar como revisado un cierre de caja',
    '{CONTADOR, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL}'),
   ('CAJA.CIERRES.VER', 'Ver los cierres de caja de todos',
@@ -46,6 +45,7 @@ ON CONFLICT (id_rol, id_permiso) DO NOTHING;
 
 UPDATE seguridad.rol r SET descripcion = d.descripcion
   FROM (VALUES
-    ('CONTADOR', 'Registra y anula documentos contables, revisa los cierres de caja y cierra periodos. No administra usuarios ni reabre periodos.'),
+    ('DIRECCION', 'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo o un cierre de caja. No registra asientos.'),
+    ('CONTADOR', 'Registra y anula documentos contables, revisa los cierres de caja y cierra periodos. No administra usuarios ni reabre.'),
     ('CAJERO', 'Vende en tienda, cierra su caja y ve solo sus propias ventas y cobros.')) AS d(codigo, descripcion)
  WHERE r.codigo = d.codigo AND r.descripcion IS DISTINCT FROM d.descripcion;

@@ -3,6 +3,7 @@ import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { Idempotente, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
+import { CajasSinCerrarService } from './cajas-sin-cerrar.service';
 import { ReabrirCierreDto, RevisarCierreDto } from './dto/cierre-caja.dto';
 import { RevisionCierresService } from './revision-cierres.service';
 
@@ -11,12 +12,22 @@ import { RevisionCierresService } from './revision-cierres.service';
 @ApiCookieAuth()
 @Controller('cierres-caja')
 export class CierresCajaController {
-  constructor(private readonly cierres: RevisionCierresService) {}
+  constructor(
+    private readonly cierres: RevisionCierresService,
+    private readonly pendientes: CajasSinCerrarService,
+  ) {}
 
   @Get()
   @RequirePermission('CAJA.CIERRES.VER')
   listar(@Query() query: Record<string, unknown>) {
     return this.cierres.listar(query);
+  }
+
+  /** Va antes de `:id`, que si no la tomaría por un número de cierre. */
+  @Get('sin-cerrar')
+  @RequirePermission('CAJA.CIERRES.VER')
+  sinCerrar(@Query() query: Record<string, unknown>) {
+    return this.pendientes.listar(query);
   }
 
   @Get(':id')

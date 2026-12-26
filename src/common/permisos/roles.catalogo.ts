@@ -99,8 +99,8 @@ const ADMINISTRACION = unir(
 const CONTADOR = unir(
   REPORTES_CONTABLES,
   sin(modulo('VCE', 'CONTABILIDAD', 'DEUDA'), ...crud('CE', 'CONTABILIDAD.TRANSACCION_VENTA')),
-  // Nadie revisa ni reabre su propia caja: lo impide cada cierre.
-  ['CAJA.CIERRES.REABRIR', 'CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
+  // Nadie revisa su propia caja: lo impide cada cierre.
+  ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
   [
     'CONTABILIDAD.PERIODO.CERRAR',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
@@ -146,8 +146,8 @@ export const ROLES: readonly RolCatalogo[] = [
   operativo(
     'DIRECCION',
     'Dirección',
-    'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo. No registra asientos.',
-    [...LECTURA, ...ADMINISTRACION, ...SOLO_DIRECCION, 'AUDITORIA.VER', 'CAJA.CIERRES.REABRIR'],
+    'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo o un cierre de caja. No registra asientos.',
+    [...LECTURA, ...ADMINISTRACION, ...SOLO_DIRECCION, 'AUDITORIA.VER'],
   ),
   operativo(
     'ADMINISTRACION',
@@ -165,7 +165,7 @@ export const ROLES: readonly RolCatalogo[] = [
   operativo(
     'CONTADOR',
     'Contador',
-    'Registra y anula documentos contables, revisa los cierres de caja y cierra periodos. No administra usuarios ni reabre periodos.',
+    'Registra y anula documentos contables, revisa los cierres de caja y cierra periodos. No administra usuarios ni reabre.',
     CONTADOR,
   ),
   operativo('CAJERO', 'Cajero', 'Vende en tienda, cierra su caja y ve solo sus propias ventas y cobros.', [

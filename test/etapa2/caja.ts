@@ -56,9 +56,11 @@ export async function abrirTienda(nombre: string) {
       e.llamar('post', 'caja/cierres', { efectivo_contado, ...extra }, { usuario, clave }),
     dia: async (usuario: number) =>
       (await e.ok('get', `caja/cierres/dia?fecha=${HOY}`, undefined, { usuario })).cajas as Fila[],
+    sinCerrar: async (filtros = '', usuario = contador) =>
+      e.llamar('get', `cierres-caja/sin-cerrar?limit=100${filtros}`, undefined, { usuario }),
     revisar: (id: number | string, usuario = contador, cuerpo: Fila = {}) =>
       e.llamar('post', `cierres-caja/${id}/revisar`, cuerpo, { usuario }),
-    reabrir: (id: number | string, usuario = contador, motivo = 'Contó mal el efectivo') =>
+    reabrir: (id: number | string, usuario = direccion, motivo = 'Contó mal el efectivo') =>
       e.llamar('post', `cierres-caja/${id}/reabrir`, { motivo }, { usuario }),
   };
 }

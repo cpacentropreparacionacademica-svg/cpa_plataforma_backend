@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
+import { textoBuscado } from '../../common/repositories/busqueda-persona';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
 import { sinTildes } from '../../common/utils/sql.util';
 
@@ -54,7 +55,7 @@ export class SelectorPersonasService {
       });
     }
     const { limit, offset } = leerPaginacion(query);
-    const search = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : '';
+    const search = textoBuscado(query.search);
     const { id, nombre, desde } = LISTAS[tipo];
     const data: unknown = await this.dataSource.query(
       `SELECT ${id} AS id, ${nombre} AS nombre FROM ${desde}

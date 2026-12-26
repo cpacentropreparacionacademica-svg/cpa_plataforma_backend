@@ -3,14 +3,14 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
-import { exigirFecha } from '../../common/utils/fecha-negocio.util';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
 import { COLUMNAS_CIERRE_DE_TODOS, DESDE_CIERRE, REQUIERE_REVISION, seleccionar } from './cierre-caja.consulta';
+import { Filtros, leerFiltros } from './filtros';
 import { RevisarCierreDto } from './dto/cierre-caja.dto';
 
 type Fila = Record<string, unknown>;
 
-const FILTROS: Record<string, { sql: string; valido: RegExp }> = {
+const FILTROS: Filtros = {
   desde: { sql: 'c.fecha >= $?::date', valido: /./ },
   hasta: { sql: 'c.fecha <= $?::date', valido: /./ },
   id_cajero: { sql: 'c.id_cajero = $?::bigint', valido: /^\d{1,18}$/ },
@@ -32,23 +32,11 @@ export class RevisionCierresService {
 
   async listar(query: Record<string, unknown>) {
     const { limit, offset } = leerPaginacion(query);
-    const valores: unknown[] = [];
-    const partes = ['true'];
-    for (const [nombre, valor] of Object.entries(query)) {
-      if (['page', 'limit', 'offset'].includes(nombre) || valor === '') continue;
-      const filtro = Object.prototype.hasOwnProperty.call(FILTROS, nombre) ? FILTROS[nombre] : undefined;
-      if (!filtro || typeof valor !== 'string' || !filtro.valido.test(valor)) {
-        throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El filtro ${nombre.slice(0, 40)} no es válido.`, {
-          code: 'PARAMETRO_INVALIDO',
-          field: nombre.slice(0, 40),
-        });
-      }
-      valores.push(nombre === 'desde' || nombre === 'hasta' ? exigirFecha(valor, nombre) : valor);
-      partes.push(filtro.sql.replace('$?', `$${valores.length}`));
-    }
-    const where = partes.join(' AND ');
+    const { where, valores } = leerFiltros(FILTROS, query);
+    // Para contar, mirar lo posterior de cada cierre solo hace falta si se filtra por ello.
+    const contar = query.requiere_revision ? DESDE_CIERRE : 'contabilidad.cierre_caja c';
     const [[{ total }], data] = (await Promise.all([
-      this.dataSource.query(`SELECT COUNT(*)::int AS total FROM ${DESDE_CIERRE} WHERE ${where}`, valores),
+      this.dataSource.query(`SELECT COUNT(*)::int AS total FROM ${contar} WHERE ${where}`, valores),
       this.dataSource.query(
         `SELECT ${COLUMNAS} FROM ${DESDE_CIERRE} WHERE ${where}
           ORDER BY c.fecha DESC, c.id_cierre DESC LIMIT ${limit} OFFSET ${offset}`,

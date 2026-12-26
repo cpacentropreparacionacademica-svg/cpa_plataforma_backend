@@ -9,6 +9,7 @@ const HOY = hoyLaPaz();
 let e: Entorno;
 let bien: number;
 let contador: number;
+let direccion: number;
 
 const vender = (usuario: number, efectivo: number) =>
   e.llamar(
@@ -45,6 +46,7 @@ async function comprobar(usuario: number) {
 beforeAll(async () => {
   e = await crearEntorno('cierre_caja_carrera', { permisosReales: true });
   contador = await crearUsuario(e, ['CONTADOR']);
+  direccion = await crearUsuario(e, ['DIRECCION']);
   bien = await crearProducto(e);
   await crearLote(e, bien, 5000, 5);
 });
@@ -138,7 +140,8 @@ it('reabrir, volver a cerrar y vender a la vez no deja dos cierres ni pierde ven
     const ana = await crearUsuario(e, ['CAJERO']);
     await vender(ana, 10);
     const id = (await cerrar(ana, 10)).body.data.id_cierre;
-    const reabrir = () => e.llamar('post', `cierres-caja/${id}/reabrir`, { motivo: 'Recontar' }, { usuario: contador });
+    const reabrir = () =>
+      e.llamar('post', `cierres-caja/${id}/reabrir`, { motivo: 'Recontar' }, { usuario: direccion });
     const [r1, r2, ...resto] = await Promise.all([reabrir(), reabrir(), vender(ana, 5), vender(ana, 6)]);
     expect([r1.status, r2.status].sort()).toEqual([201, 409]);
     expect(resto.map(({ status }) => status)).toEqual([201, 201]);

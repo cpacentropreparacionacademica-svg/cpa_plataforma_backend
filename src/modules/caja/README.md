@@ -7,14 +7,17 @@ Vender y anular son procesos de contabilidad. Aquí el cajero ve lo suyo y cierr
 
 ## Cómo se cierra
 
-1. El cajero envía solo el efectivo contado, sin el fondo de cambio con el que empezó.
+1. El cajero envía el efectivo contado y, si quiere, el fondo de cambio con el que empezó (cero si no lo dice).
 2. El servidor toma el turno exclusivo de esa caja (cajero, tienda y día) y espera a las ventas y anulaciones en curso.
-3. Lo esperado se suma de `contabilidad.v_movimiento_caja`. Los movimientos contados se guardan en `cierre_caja_movimiento`.
+3. Lo cobrado se suma de `contabilidad.v_movimiento_caja`. Lo esperado en el cajón es fondo + cobrado − anulado. Los movimientos contados se guardan en `cierre_caja_movimiento`.
 4. Si no cuadra, el motivo es obligatorio.
+5. Al confirmar, la base comprueba que el cierre coincida con los movimientos de la caja (`fn_comprobar_cierre_caja`).
 
 La venta y la anulación toman el turno compartido con un trigger, así que vale para cualquier camino que las escriba. Un movimiento que no está entre los contados es posterior: se deduce, no se anota.
 
-Un cierre no se edita. Se revisa, y vuelve a pedir revisión si aparecen más movimientos posteriores. O se reabre con motivo: queda como `REABIERTO` y el cajero cierra con otro documento. Nadie revisa ni reabre su propia caja.
+Un cierre no se edita. Se revisa, y vuelve a pedir revisión si aparecen más movimientos posteriores. O se reabre con motivo: queda como `REABIERTO` y el cajero cierra con otro documento. Reabrir es solo de dirección, como los periodos. Nadie revisa ni reabre su propia caja.
+
+`cierres-caja/sin-cerrar` lista las cajas con movimientos y sin cierre vigente, por día. Sale de los movimientos: nadie la mantiene.
 
 ## Punto de unión con contabilidad
 

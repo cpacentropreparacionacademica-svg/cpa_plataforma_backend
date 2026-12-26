@@ -1,7 +1,8 @@
 -- 055_cierre_de_caja.sql
 -- Propósito:
 --   Cierre de caja (arqueo) por cajero, tienda y día. Lo esperado sale de las ventas y
---   anulaciones del cajero; él declara lo que contó en efectivo y queda la diferencia.
+--   anulaciones del cajero, más el fondo de cambio con que empezó; él declara lo que contó en
+--   efectivo y queda la diferencia.
 --
 -- Reglas:
 --   * Un cierre es un documento: lleva número, no se edita ni se borra. Se revisa o se reabre;
@@ -10,6 +11,8 @@
 --     caja sin estar ahí es posterior al cierre. No hay marca que alguien pueda olvidar poner.
 --   * Quien vende y quien cierra toman el turno de la misma caja: el cierre espera a la venta
 --     en curso y la incluye; la que empieza después queda como posterior.
+--   * Al confirmar, la base comprueba que lo declarado como esperado sea lo que hay en la caja,
+--     también si el cierre se escribió con SQL directo.
 --   * La diferencia no genera asiento: la decide el contador (src/modules/caja/README.md).
 --
 -- Datos: no modifica filas. Los días anteriores aparecen como sin cerrar. Idempotente.
@@ -25,11 +28,14 @@ CREATE TABLE IF NOT EXISTS contabilidad.cierre_caja (
   fecha                date NOT NULL,
   ventas               integer NOT NULL CHECK (ventas >= 0),
   anulaciones          integer NOT NULL CHECK (anulaciones >= 0),
-  -- Puede ser negativo: un día en que solo se devolvió dinero de ventas anteriores.
-  efectivo_esperado    numeric(14,2) NOT NULL,
+  -- Con cuánto cambio empezó el cajón: lo dice el cajero.
+  fondo_cambio         numeric(14,2) NOT NULL DEFAULT 0 CHECK (fondo_cambio >= 0),
+  -- Cobrado menos anulado. Puede ser negativo: un día en que solo se devolvió dinero de ventas anteriores.
+  efectivo_cobrado     numeric(14,2) NOT NULL,
+  efectivo_esperado    numeric(14,2) GENERATED ALWAYS AS (fondo_cambio + efectivo_cobrado) STORED,
   qr_esperado          numeric(14,2) NOT NULL,
   efectivo_contado     numeric(14,2) NOT NULL CHECK (efectivo_contado >= 0),
-  diferencia           numeric(14,2) GENERATED ALWAYS AS (efectivo_contado - efectivo_esperado) STORED,
+  diferencia           numeric(14,2) GENERATED ALWAYS AS (efectivo_contado - fondo_cambio - efectivo_cobrado) STORED,
   motivo_diferencia    text,
   estado               varchar(12) NOT NULL DEFAULT 'CERRADO' CHECK (estado IN ('CERRADO', 'REVISADO', 'REABIERTO')),
   cerrado_en           timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -42,7 +48,7 @@ CREATE TABLE IF NOT EXISTS contabilidad.cierre_caja (
   motivo_reapertura    text,
   fecha_registro       timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_cierre_caja_motivo CHECK (
-    efectivo_contado = efectivo_esperado OR length(btrim(COALESCE(motivo_diferencia, ''))) >= 3),
+    efectivo_contado = fondo_cambio + efectivo_cobrado OR length(btrim(COALESCE(motivo_diferencia, ''))) >= 3),
   CONSTRAINT ck_cierre_caja_revision CHECK (
     estado <> 'REVISADO' OR (revisado_en IS NOT NULL AND revisado_por IS NOT NULL)),
   CONSTRAINT ck_cierre_caja_reapertura CHECK (
@@ -150,9 +156,9 @@ CREATE OR REPLACE TRIGGER trg_caja_turno_anulacion AFTER INSERT ON contabilidad.
 CREATE OR REPLACE FUNCTION contabilidad.fn_proteger_cierre_caja()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 DECLARE
-  -- `diferencia` se calcula después de este trigger: aquí todavía no tiene su valor.
-  c_revision constant text[] := ARRAY['diferencia', 'estado', 'revisado_en', 'revisado_por', 'nota_revision', 'posteriores_revisados'];
-  c_reapertura constant text[] := ARRAY['diferencia', 'estado', 'reabierto_en', 'reabierto_por', 'motivo_reapertura'];
+  -- Las columnas calculadas todavía no tienen su valor en este trigger.
+  c_revision constant text[] := ARRAY['efectivo_esperado', 'diferencia', 'estado', 'revisado_en', 'revisado_por', 'nota_revision', 'posteriores_revisados'];
+  c_reapertura constant text[] := ARRAY['efectivo_esperado', 'diferencia', 'estado', 'reabierto_en', 'reabierto_por', 'motivo_reapertura'];
   v_antes jsonb := to_jsonb(OLD);
   v_despues jsonb;
 BEGIN
@@ -187,6 +193,37 @@ END $fn$;
 CREATE OR REPLACE TRIGGER trg_proteger_cierre_caja_movimiento
   BEFORE INSERT OR UPDATE OR DELETE ON contabilidad.cierre_caja_movimiento
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_proteger_cierre_caja_movimiento();
+
+-- Un cierre nace cerrado y sin revisar, y cuenta todo lo de su caja: ni más, ni menos.
+CREATE OR REPLACE FUNCTION contabilidad.fn_comprobar_cierre_caja()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v record;
+BEGIN
+  PERFORM contabilidad.fn_caja_turno(NEW.id_cajero, NEW.id_tienda, NEW.fecha, true);
+  SELECT COUNT(*) FILTER (WHERE m.tipo = 'COBRO') AS ventas, COUNT(*) FILTER (WHERE m.tipo = 'ANULACION') AS anulaciones,
+         COALESCE(SUM(m.efectivo), 0) AS efectivo, COALESCE(SUM(m.qr), 0) AS qr,
+         COUNT(*) AS movimientos, COUNT(d.id_transaccion) AS contados
+    INTO v
+    FROM contabilidad.v_movimiento_caja m
+    LEFT JOIN contabilidad.cierre_caja_movimiento d
+      ON d.id_cierre = NEW.id_cierre AND d.id_transaccion = m.id AND d.tipo = m.tipo
+     AND d.efectivo = m.efectivo AND d.qr = m.qr
+   WHERE m.cajero = NEW.id_cajero AND m.id_tienda = NEW.id_tienda AND m.fecha = NEW.fecha;
+  IF NEW.estado = 'CERRADO' AND NEW.revisado_por IS NULL AND NEW.reabierto_por IS NULL AND NEW.posteriores_revisados = 0
+     AND v.movimientos > 0 AND v.contados = v.movimientos
+     AND (SELECT COUNT(*) FROM contabilidad.cierre_caja_movimiento d WHERE d.id_cierre = NEW.id_cierre) = v.movimientos
+     AND (v.ventas, v.anulaciones, v.efectivo, v.qr)
+         = (NEW.ventas, NEW.anulaciones, NEW.efectivo_cobrado, NEW.qr_esperado) THEN
+    RETURN NULL;
+  END IF;
+  RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cierre_caja_completo',
+    MESSAGE = 'El cierre no coincide con lo que se vendió y anuló en esa caja. No se guardó: vuelve a cerrarla.';
+END $fn$;
+
+DROP TRIGGER IF EXISTS trg_comprobar_cierre_caja ON contabilidad.cierre_caja;
+CREATE CONSTRAINT TRIGGER trg_comprobar_cierre_caja AFTER INSERT ON contabilidad.cierre_caja
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_comprobar_cierre_caja();
 
 CREATE OR REPLACE TRIGGER trg_impedir_vaciado BEFORE TRUNCATE ON contabilidad.cierre_caja
   FOR EACH STATEMENT EXECUTE FUNCTION contabilidad.fn_impedir_vaciado();
