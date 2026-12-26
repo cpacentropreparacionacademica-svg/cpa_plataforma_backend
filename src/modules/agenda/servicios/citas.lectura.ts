@@ -36,6 +36,8 @@ export interface Fila {
   reprogramacion: object | null;
   ya_termino: boolean;
   de_otro_dia: boolean;
+  por_regularizar: boolean;
+  fin_anotado: boolean;
 }
 
 const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
@@ -46,6 +48,12 @@ const enLugar = (persona: string, motivo: string) =>
 
 export const AHORA = 'servicios_educativos.fn_agenda_ahora()';
 export const AHORA_INSTANTE = instante(`(${AHORA} AT TIME ZONE 'America/La_Paz')`);
+
+/** Lo máximo que pudo seguir en curso la clase real de la cita. */
+const LIMITE = (cita: string) => `(SELECT servicios_educativos.fn_limite_de_la_clase(real.hora_llegada)
+  FROM servicios_educativos.clase_por_hora real WHERE real.id_clase = ${cita}.id_clase)`;
+/** Para una cita en curso: ese momento ya pasó y nadie la cerró. */
+export const POR_REGULARIZAR = (cita: string) => `${AHORA} > ${LIMITE(cita)}`;
 
 /**
  * La cita tal como sale de la API. `condicion` elige cuáles; `$1` son los valores.
@@ -100,7 +108,10 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
          'motivo', c.reprogramacion_motivo, 'id_cita_anterior', c.id_cita_anterior::text,
          'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n
                             WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
-       c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia
+       c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia,
+       CASE WHEN c.estado = 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} ELSE false END AS por_regularizar,
+       c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
+         WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
   FROM elegidas c CROSS JOIN ahora
   JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona
@@ -120,7 +131,7 @@ const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
 /** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
 export function accionesDe(
   sesion: SesionAgenda,
-  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia'>,
+  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'>,
 ): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
   const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
@@ -140,7 +151,7 @@ export function accionesDe(
       ['INICIAR', programada && dicta && !cita.ya_termino],
       ['NADIE_VINO', programada && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
-      ['CERRAR', estado === 'EN_CURSO' && dicta],
+      ['CERRAR', estado === 'EN_CURSO' && dicta && (!sesion.soloLoMio || !cita.por_regularizar || cita.fin_anotado)],
       ['CORREGIR', estado === 'OBSERVADA' && dicta],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
     ] as Array<[string, boolean]>
@@ -168,9 +179,9 @@ export class CitasLectura {
       ),
       this.union.saldos(db, estudiantes),
     ]);
-    return filas.map(({ id_tutor, ya_termino, de_otro_dia, ...cita }) => ({
+    return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, ...cita }) => ({
       ...cita,
-      acciones: accionesDe(sesion, { id_tutor, ya_termino, de_otro_dia, estado: cita.estado }),
+      acciones: accionesDe(sesion, { ...cita, id_tutor, ya_termino, de_otro_dia, fin_anotado }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',
       alumnos: cita.alumnos.map((alumno) => ({ ...alumno, saldo_paquete_minutos: saldos.get(alumno.id) ?? 0 })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,

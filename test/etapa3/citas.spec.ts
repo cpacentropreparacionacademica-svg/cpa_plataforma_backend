@@ -291,11 +291,15 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
   });
 
   it('sin tarifa vigente no se agenda: el precio no se inventa', async () => {
-    await s.e.sql(`UPDATE servicios_educativos.tarifa_clase SET vigente_desde = '2028-01-01' WHERE precio_hora = 70`);
+    await s.e.sql(
+      `UPDATE servicios_educativos.tarifa_clase SET vigente_desde = vigente_desde + interval '28 years' WHERE precio_hora IN (40, 70)`,
+    );
     const { status, body } = await agenda('post', 'citas', s.cita({ alumnos: [s.alumnos[2]] }));
     expect([status, body.error.code]).toEqual([422, 'TARIFA_NO_CONFIGURADA']);
     const vista = await s.e.ok('post', 'agenda/citas/revisar', s.cita({ alumnos: [s.alumnos[2]] }), coord());
     expect([vista.precio_alumno, vista.avisos[0].tipo]).toEqual([null, 'SIN_TARIFA']);
-    await s.e.sql(`UPDATE servicios_educativos.tarifa_clase SET vigente_desde = '2020-01-01' WHERE precio_hora = 70`);
+    await s.e.sql(
+      `UPDATE servicios_educativos.tarifa_clase SET vigente_desde = vigente_desde - interval '28 years' WHERE precio_hora IN (40, 70)`,
+    );
   });
 });

@@ -8,7 +8,7 @@ import type { Plan, Reglas } from '../dominio/tipos';
 import type { CancelarCitaDto, ReprogramarCitaAgendaDto } from '../dto/citas.dto';
 import { UnionCobro } from '../union-cobro';
 import { CambiarCitasService } from './cambiar-citas.service';
-import { alumnoNuevo, columnasDe, planDe, presentes, SIN_NOVEDAD } from './cita-plan';
+import { alumnoNuevo, cambiaPago, columnasDe, planDe, presentes, SIN_NOVEDAD } from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { OcupacionService } from './ocupacion.service';
@@ -110,7 +110,7 @@ export class CancelarCitasService {
       const reglas = await this.reglas.porFecha(manager, [plan.fecha]);
       const suyas = reglas.get(plan.fecha) as Reglas;
       this.pedidos.horario(plan, suyas);
-      const pagos = await this.pedidos.referencias(manager, sesion, { tutores: [plan.idTutor], aula: plan.idAula });
+      await this.pedidos.referencias(manager, sesion, { tutores: [plan.idTutor], aula: plan.idAula });
       await this.ocupacion.exigirLibre(manager, sesion, [plan], {
         ahora,
         permitePasado: false,
@@ -136,6 +136,7 @@ export class CancelarCitasService {
         };
       });
 
+      const pago = await this.precios.pagos(manager, [plan]);
       const original: CitaFila = { ...antes, estado: 'REPROGRAMADA', reprogramacion_motivo: cuerpo.motivo };
       await this.repositorio.guardar(manager, sesion.idPersona, [original]);
       const [nueva] = await this.repositorio.crear(manager, sesion.idPersona, [
@@ -144,7 +145,7 @@ export class CancelarCitasService {
           ...columnasDe(plan),
           id_serie: null,
           motivo: antes.motivo,
-          tarifa_tutor_hora: pagos.get(plan.idTutor) as string,
+          tarifa_tutor_hora: cambiaPago({ previo: planDe(antes), plan }) ? pago(plan) : antes.tarifa_tutor_hora,
           id_cita_anterior: id,
           reprogramacion_motivo: cuerpo.motivo,
           alumnos,

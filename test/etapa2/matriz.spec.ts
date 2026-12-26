@@ -113,6 +113,12 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post agenda/citas/1/registrar-dictada', ['COORDINADOR_ACADEMICO']],
   ['put agenda/citas/1/descuentos', ['DIRECCION', 'ADMINISTRACION']],
   ['post servicios_educativos/tarifa-clase', ['DIRECCION', 'ADMINISTRACION']],
+  ['patch servicios_educativos/pago-tutor-general/1', ['DIRECCION', 'ADMINISTRACION']],
+  [
+    'get servicios_educativos/pago-tutor-general',
+    ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR', 'AUDITOR_LECTURA'],
+  ],
+  ['get tutor/por-regularizar', ['TUTOR_DOCENTE']],
 ];
 
 it.each(ACORDADO)('%s: solo %p', async (linea, esperados) => {

@@ -35,7 +35,7 @@ export class CrearCitasService {
       const planes = await this.planes(manager, base, cuerpo.repeticion, hoy);
       const reglas = await this.reglas.porFecha(manager, [...planes.map(({ fecha }) => fecha), hoy]);
       new Set(planes.map(({ fecha }) => reglas.get(fecha) as Reglas)).forEach((r) => this.pedidos.horario(base, r));
-      const pagos = await this.pedidos.referencias(manager, sesion, {
+      await this.pedidos.referencias(manager, sesion, {
         tutores: [base.idTutor],
         aula: base.idAula,
         materia: base.idMateria,
@@ -60,6 +60,7 @@ export class CrearCitasService {
               repeticion.hasta,
             )
           : null;
+      const pago = await this.precios.pagos(manager, planes);
       const nuevas = planes.map(
         (plan): CitaNueva => ({
           ...SIN_NOVEDAD,
@@ -67,7 +68,7 @@ export class CrearCitasService {
           ...columnasDe(plan),
           id_serie,
           motivo,
-          tarifa_tutor_hora: pagos.get(base.idTutor) as string,
+          tarifa_tutor_hora: pago(plan),
           alumnos: plan.alumnos.map((id) => alumnoNuevo(id, this.precios.exigir(precio(plan, id), plan))),
         }),
       );

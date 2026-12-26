@@ -10,7 +10,7 @@
 --   * `fn_agenda_turno` pone en fila las escrituras de la agenda. Con un centro de este tamaño
 --     cada una dura milisegundos; a cambio no hay interbloqueos entre series cruzadas y los
 --     cambios quedan numerados en el orden en que se confirman.
---   * No se siembra ninguna tarifa: el precio lo define administración. Sin tarifa no se agenda.
+--   * Sin una tarifa vigente no se agenda. La general inicial la siembra la 065.
 --   * Los feriados avisan y la disponibilidad avisa. Un bloqueo sí impide agendar encima.
 --
 -- Datos: agrega al catálogo de materias una fila «General / General» por materia, para agendar
@@ -117,6 +117,16 @@ BEGIN
 END $fn$;
 CREATE OR REPLACE TRIGGER trg_conservar_primera_regla BEFORE UPDATE OR DELETE ON servicios_educativos.agenda_regla
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_conservar_primera_regla();
+
+-- Hasta cuándo una clase que empezó en `p_inicio` puede seguir en curso: su propio día o, si cruza la
+-- medianoche, lo máximo que dura una clase. Pasado ese momento nadie la cerró: queda por regularizar.
+CREATE OR REPLACE FUNCTION servicios_educativos.fn_limite_de_la_clase(p_inicio timestamp)
+RETURNS timestamp LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT GREATEST(p_inicio::date + interval '1 day' - interval '1 second', p_inicio + r.duracion_maxima_minutos * interval '1 minute')
+    FROM servicios_educativos.agenda_regla r
+   WHERE r.vigente_desde <= p_inicio::date AND LOWER(r.estado_registro) = 'activo'
+   ORDER BY r.vigente_desde DESC LIMIT 1
+$fn$;
 
 -- ── Tarifas ──────────────────────────────────────────────────────────────────────────────
 

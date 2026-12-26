@@ -164,6 +164,7 @@ it('repetir las migraciones no cambia nada', async () => {
     '062_agenda_sin_choques.sql',
     '063_permisos_de_la_agenda.sql',
     '064_una_clase_un_registro.sql',
+    '065_tarifa_y_pago_por_hora.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

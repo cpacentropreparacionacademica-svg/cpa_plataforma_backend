@@ -7,6 +7,8 @@ import type { Db } from './sesion-agenda.service';
 
 export type PrecioAlumno = Pick<AlumnoFila, 'id_tarifa_clase' | 'precio_hora' | 'precio' | 'precio_si_falta'>;
 
+type PlanPagado = Pick<Plan, 'idTutor' | 'fecha'>;
+
 const llave = (plan: Plan, alumno: string | null) => `${plan.fecha}/${plan.idTutor}/${plan.idMateria}/${alumno}`;
 
 @Injectable()
@@ -50,6 +52,25 @@ export class PreciosService {
         precio: aImporte(precio),
         precio_si_falta: aImporte(porcentajeDe(precio, (reglas.get(plan.fecha) as Reglas).porcentaje_cobro_tardio)),
       };
+    };
+  }
+
+  /**
+   * Pago por hora del tutor en la fecha de cada clase: el suyo o, si no tiene, el general. Como el
+   * precio, se guarda en la cita y cambiarlo después no la toca.
+   */
+  async pagos(db: Db, planes: PlanPagado[]): Promise<(plan: PlanPagado) => string> {
+    const filas = (await db.query(
+      `SELECT DISTINCT x.tutor::text, x.fecha::text, p.pago_hora::text
+         FROM unnest($1::bigint[], $2::date[]) AS x(tutor, fecha)
+        CROSS JOIN LATERAL servicios_educativos.fn_pago_hora_tutor(x.tutor, x.fecha) p`,
+      [planes.map(({ idTutor }) => idTutor), planes.map(({ fecha }) => fecha)],
+    )) as Array<{ tutor: string; fecha: string; pago_hora: string | null }>;
+    const pagos = new Map(filas.map(({ tutor, fecha, pago_hora }) => [`${tutor}/${fecha}`, pago_hora]));
+    return ({ idTutor, fecha }) => {
+      const pago = pagos.get(`${idTutor}/${fecha}`);
+      if (pago) return pago;
+      throw regla('TARIFA_NO_CONFIGURADA', 'id_tutor', `No hay un pago vigente para ese tutor el ${fecha}.`);
     };
   }
 

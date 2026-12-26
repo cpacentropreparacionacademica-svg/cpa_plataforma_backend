@@ -48,7 +48,10 @@ export class DictadoService {
       }
       await this.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
       const abiertas = (await manager.query(
-        `SELECT 1 FROM servicios_educativos.clase_por_hora WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA' LIMIT 1`,
+        // La que nadie cerró otro día queda por regularizar: no deja sin trabajar al tutor.
+        `SELECT 1 FROM servicios_educativos.clase_por_hora
+          WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA'
+            AND ${AHORA} <= servicios_educativos.fn_limite_de_la_clase(hora_llegada) LIMIT 1`,
         [cita.id_tutor],
       )) as unknown[];
       if (abiertas.length) {

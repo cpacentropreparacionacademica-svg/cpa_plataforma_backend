@@ -787,6 +787,7 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | Ruta | Uso |
 | --- | --- |
 | `GET configuracion`, `GET agenda`, `GET agenda/cambios` | Catálogos y reglas, calendario por rango y novedades desde un cursor |
+| `GET por-regularizar` | Clases en curso de un día anterior que nadie cerró: las cierra coordinación, con motivo |
 | `GET citas/:id`, `GET citas/:id/historial`, `GET estudiantes` | Detalle, historial y búsqueda |
 | `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
 | `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |

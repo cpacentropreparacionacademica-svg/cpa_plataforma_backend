@@ -9,7 +9,7 @@ import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { parametro } from '../agenda.errores';
 import { diasEntre } from '../dominio/fechas';
 import { UnionCobro } from '../union-cobro';
-import { AHORA, AHORA_INSTANTE, CitasLectura } from './citas.lectura';
+import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR } from './citas.lectura';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
@@ -61,9 +61,18 @@ export class AgendaConsultaService {
       ),
       this.dataSource.query(
         `SELECT ${AHORA_INSTANTE} AS ahora, ${AHORA}::date::text AS fecha,
-                (SELECT precio_hora::text FROM servicios_educativos.fn_tarifa_clase(NULL, NULL, NULL, ${AHORA}::date)) AS tarifa`,
+                (SELECT precio_hora::text FROM servicios_educativos.fn_tarifa_clase(NULL, NULL, NULL, ${AHORA}::date)) AS tarifa,
+                (SELECT json_build_object('monto', pago_hora::text, 'origen', origen)
+                   FROM servicios_educativos.fn_pago_hora_tutor($1, ${AHORA}::date)) AS pago`,
+        [sesion.soloLoMio ? sesion.idTutor : null],
       ),
-    ])) as [Fila[], Fila[], Fila[], Fila[], Array<{ ahora: string; fecha: string; tarifa: string | null }>];
+    ])) as [
+      Fila[],
+      Fila[],
+      Fila[],
+      Fila[],
+      Array<{ ahora: string; fecha: string; tarifa: string | null; pago: object | null }>,
+    ];
     return {
       ahora: hoy.ahora,
       id_tutor_propio: sesion.idTutor,
@@ -73,6 +82,7 @@ export class AgendaConsultaService {
       motivos: MOTIVOS_CLASE.map((valor) => ({ valor, etiqueta: etiquetaOpcion(valor) })),
       motivos_cancelacion: cancelacion,
       tarifa_hora: hoy.tarifa,
+      pago_hora: hoy.pago,
       reglas: await this.reglas.vigente(this.dataSource, hoy.fecha),
     };
   }
@@ -109,6 +119,11 @@ export class AgendaConsultaService {
       tutor ? this.aulasDeOtros(tutor, rango) : [],
     ]);
     return { ahora, cursor, citas, feriados, bloqueos, disponibilidad, cursos, ocupacion_aulas: ocupacion };
+  }
+
+  /** En curso desde otro día sin que nadie las cerrara. No dependen del rango que se esté viendo. */
+  porRegularizar(sesion: SesionAgenda) {
+    return this.citas.leer(this.dataSource, sesion, `c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}`, []);
   }
 
   async cambios(sesion: SesionAgenda, query: Consulta) {

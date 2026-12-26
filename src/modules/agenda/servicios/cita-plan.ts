@@ -80,6 +80,10 @@ export const cambiaPrecio = ({ previo, plan }: Movimiento) =>
   previo.idMateria !== plan.idMateria ||
   previo.idTutor !== plan.idTutor;
 
+/** El pago por hora del tutor queda congelado mientras no cambien el tutor ni la fecha. */
+export const cambiaPago = ({ previo, plan }: Movimiento) =>
+  previo.fecha !== plan.fecha || previo.idTutor !== plan.idTutor;
+
 /**
  * Qué lugares debe tener libres un cambio; lo usan igual `revisar` y el guardado. Lo que no se
  * mueve no se vuelve a comprobar: un bloqueo puesto después sobre la clase no debe impedir

@@ -174,7 +174,7 @@ export class ContabilidadPeriodosService {
       );
     }
 
-    // Con el mes cerrado ya no se podría cerrar la clase, y su tutor no podría iniciar otra.
+    // Con el mes cerrado ya no se podría cerrar la clase. Cuentan también las que quedaron por regularizar.
     const [{ en_curso: enCurso }] = (await manager.query(
       `SELECT COUNT(*)::int AS en_curso FROM servicios_educativos.cita
         WHERE estado = 'EN_CURSO' AND inicio >= $1::date AND inicio < $2::date + 1`,

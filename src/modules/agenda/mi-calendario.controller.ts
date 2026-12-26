@@ -65,6 +65,12 @@ export class MiCalendarioController {
     return this.consulta.cambios(await this.sesiones.deTutor(user, alcance), query);
   }
 
+  @Get('por-regularizar')
+  @SoloLoMio('TUTORIA.CITAS.VER')
+  async porRegularizar(@Req() { user }: Request, @Alcance() alcance: AlcanceTutor) {
+    return this.consulta.porRegularizar(await this.sesiones.deTutor(user, alcance));
+  }
+
   @Get('citas/:id')
   @SoloLoMio('TUTORIA.CITAS.VER')
   async cita(@Req() { user }: Request, @Alcance() alcance: AlcanceTutor, @Param('id') id: string) {

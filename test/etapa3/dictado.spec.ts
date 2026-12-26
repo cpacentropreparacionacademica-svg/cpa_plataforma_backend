@@ -174,7 +174,7 @@ describe('Iniciar, cerrar y registrar', () => {
     const cita = await nocturna();
     await s.reloj(`${LUNES}T20:00:00`);
     await comoTutor(`${cita.id_cita}/iniciar`, { version: 1 });
-    await s.reloj('2027-03-02T00:00:00');
+    await s.reloj('2027-03-02T01:00:01'); // Cinco horas después de empezar.
     const alumnos = [pago(s.alumnos[0])];
     expect((await comoTutor(`${cita.id_cita}/cerrar`, { version: 2, alumnos })).body.error.code).toBe('FECHA_PASADA');
     const sinHora = await comoCoord(`${cita.id_cita}/cerrar`, { version: 2, alumnos, ...lugar });
