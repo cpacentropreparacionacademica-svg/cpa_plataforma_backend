@@ -74,7 +74,8 @@ const PROCESOS: Proceso[] = [
       cancelar: 'SERVICIOS_EDUCATIVOS.CITA.CANCEL',
       dictar: 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR',
       registrar_pasada: 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA',
-      descontar: 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR',
+      descontar: 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR',
+      autorizar_descuento: 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR',
       disponibilidad: 'SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE',
       feriados: 'SERVICIOS_EDUCATIVOS.FERIADO.UPDATE',
     },
@@ -82,6 +83,12 @@ const PROCESOS: Proceso[] = [
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['inventario', 'caja/cierre', 'Cierre de caja', { ver: 'CAJA.MIS_VENTAS.VER', cerrar: 'CAJA.MI_CIERRE.CERRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
+  [
+    'inventario',
+    'caja/paquetes',
+    'Vender paquetes de horas',
+    { vender: 'CONTABILIDAD.PAQUETE.VENDER', ver: 'CAJA.MIS_VENTAS.VER' },
+  ],
   [
     'contabilidad',
     'contabilidad/por-confirmar',
@@ -105,6 +112,7 @@ const PROCESOS: Proceso[] = [
     {
       ver: 'CONTABILIDAD.PAQUETE.READ',
       vender: 'CONTABILIDAD.PAQUETE.VENDER',
+      confirmar: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
       vencer: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
       anular: 'CONTABILIDAD.TRANSACCION.REVERT',
     },

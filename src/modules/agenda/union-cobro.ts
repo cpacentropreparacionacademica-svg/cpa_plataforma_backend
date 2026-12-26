@@ -61,4 +61,6 @@ export abstract class UnionCobro {
    * Lo que esa misma cita tiene reservado cuenta como disponible: al corregirla puede reusarlo.
    */
   abstract saldos(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, number>>;
+  /** Igual, en dinero: lo que cada alumno pagó de más y puede usar en esa cita. */
+  abstract saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>>;
 }

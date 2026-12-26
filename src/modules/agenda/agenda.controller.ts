@@ -225,8 +225,9 @@ export class AgendaController {
     return this.cierres.registrarDictada(await this.sesiones.deAgenda(user), id, datos, solicitud);
   }
 
+  /** El precio que se acuerda al agendar. */
   @Put('citas/:id/descuentos')
-  @RequirePermission('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR')
+  @RequirePermission('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR')
   async descontar(
     @Req() { user }: Request,
     @Param('id') id: string,

@@ -11,7 +11,6 @@ import type { AlumnoFila, CitaFila } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
-const AUTORIZAR = 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR';
 const COLUMNAS = Object.keys(SIN_REBAJA) as Array<keyof Rebaja>;
 
 type Porque = Pick<DescuentoDto, 'motivo_rebaja' | 'detalle_rebaja' | 'motivo'>;
@@ -29,7 +28,7 @@ export class RebajasService {
     private readonly union: UnionCobro,
   ) {}
 
-  /** Antes de cerrar. Quien puede autorizar lo deja autorizado, salvo que la clase sea suya. */
+  /** Antes de cerrar. Hasta el límite rige ya; lo que pasa lo autoriza otra persona, también a administración. */
   acordar(sesion: SesionAgenda, id: string, cuerpo: DescuentoDto, solicitud: SolicitudIdempotente) {
     return this.motor.ejecutar(sesion, 'descontar', solicitud, { id, ...cuerpo }, async (turno) => {
       const mensaje = 'La clase ya se cerró: primero debe observarse para cambiar su descuento.';
@@ -44,11 +43,11 @@ export class RebajasService {
       if (aCentavos(cuerpo.monto) > 0 && !cuerpo.motivo && !cuerpo.motivo_rebaja) {
         throw falta('motivo', 'Escribe el motivo del descuento.');
       }
-      const autoriza = !sesion.soloLoMio && sesion.puede(AUTORIZAR) && sesion.idTutor !== cita.id_tutor;
+
       const rebaja = cuerpo.monto
         ? this.descuento(alumno, cuerpo.monto)
         : this.rebaja(alumno, cuerpo.total_acordado as string);
-      await this.guardar(turno, cita, alumno, rebaja, cuerpo, autoriza);
+      await this.guardar(turno, cita, alumno, rebaja, cuerpo);
       await this.tocar(turno, id);
       return this.motor.vista(turno, id);
     });
@@ -60,7 +59,7 @@ export class RebajasService {
       if (declarado.falta || (declarado.total_acordado ?? null) === null) continue;
       const alumno = this.alumno(cita, declarado.id);
       const rebaja = this.rebaja(alumno, declarado.total_acordado as string, index);
-      await this.guardar(turno, cita, alumno, rebaja, declarado, false, index);
+      await this.guardar(turno, cita, alumno, rebaja, declarado, index);
     }
   }
 
@@ -133,20 +132,17 @@ export class RebajasService {
     alumno: AlumnoFila,
     rebaja: number,
     porque: Porque,
-    autoriza: boolean,
     index?: number,
   ): Promise<void> {
     const { sesion } = turno;
     const igual = rebaja === aCentavos(alumno.descuento_monto);
     const explica = Boolean(porque.motivo_rebaja || porque.detalle_rebaja || porque.motivo);
     // Reenviar lo mismo no cambia quién la dio ni cuándo.
-    if (igual && !autoriza && (!rebaja || !explica)) return;
-    const autorizacion = autoriza
-      ? { descuento_autorizado: aImporte(rebaja), descuento_resuelto_por: sesion.idPersona }
-      : {
-          descuento_autorizado: alumno.descuento_autorizado,
-          descuento_resuelto_por: alumno.descuento_autorizado === null ? null : alumno.descuento_resuelto_por,
-        };
+    if (igual && (!rebaja || !explica)) return;
+    const autorizacion = {
+      descuento_autorizado: alumno.descuento_autorizado,
+      descuento_resuelto_por: alumno.descuento_autorizado === null ? null : alumno.descuento_resuelto_por,
+    };
     const motivo =
       !rebaja || (igual && !explica)
         ? { descuento_motivo: alumno.descuento_motivo, descuento_motivo_codigo: alumno.descuento_motivo_codigo }
@@ -165,7 +161,7 @@ export class RebajasService {
             // La misma rebaja sigue llevando lo que ya se decidió sobre ella.
             descuento_rechazado: igual ? alumno.descuento_rechazado : null,
           }
-        : { ...SIN_REBAJA, ...(autoriza ? {} : autorizacion) },
+        : { ...SIN_REBAJA, ...autorizacion },
     );
   }
 

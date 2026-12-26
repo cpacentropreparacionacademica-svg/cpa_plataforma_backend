@@ -18,7 +18,10 @@ import { RebajasService } from './rebajas.service';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
-const EN_BLANCO = { falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, minutos_paquete: 0, debe: '0.00' };
+const EN_BLANCO = {
+  ...{ falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, qr_total: null, minutos_paquete: 0 },
+  ...{ saldo_a_favor: '0.00', debe: '0.00' },
+};
 const ABIERTAS: Array<'EN_CURSO' | 'OBSERVADA'> = ['EN_CURSO', 'OBSERVADA'];
 const nadieVino = (alumnos: AlumnoCierreDto[]) => alumnos.every(({ falta: falto }) => falto);
 

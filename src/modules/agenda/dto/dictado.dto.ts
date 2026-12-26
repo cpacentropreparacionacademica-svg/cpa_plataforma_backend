@@ -40,10 +40,20 @@ export class AlumnoCierreDto {
   @MaxLength(80, { message: 'La referencia del QR es demasiado larga.' })
   referencia_qr?: string | null;
 
+  /** De cuánto fue el pago por QR entero, si se reparte con otra clase, un paquete o un recibo. */
+  @IsOptional()
+  @EsImporte('El total del pago por QR debe ser un importe con hasta dos decimales.')
+  qr_total?: string | null;
+
   @IsOptional()
   @IsInt({ message: 'Los minutos de paquete deben ser un número entero.' })
   @Min(0, { message: 'Los minutos de paquete no pueden ser negativos.' })
   minutos_paquete?: number;
+
+  /** Cuánto se paga con lo que ya tenía a favor. Nunca se usa sin que alguien lo elija. */
+  @IsOptional()
+  @EsImporte('El saldo a favor debe ser un importe con hasta dos decimales.')
+  saldo_a_favor?: string;
 
   @IsOptional()
   @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')

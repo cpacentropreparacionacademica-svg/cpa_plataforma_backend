@@ -154,7 +154,7 @@ export function accionesDe(
   const cancela = puede('TUTORIA.CITAS.CANCELAR', `${CITA}.CANCEL`);
   const dicta = puede('TUTORIA.CITAS.DICTAR', `${CITA}.DICTAR_POR_TUTOR`);
   const registraPasada = sesion.puede(`${CITA}.REGISTRAR_PASADA`);
-  const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR');
+  const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR');
   const { estado } = cita;
   // Lo que no se registró en su día lo resuelve coordinación.
   const programada = estado === 'PROGRAMADA' && !(sesion.soloLoMio && cita.de_otro_dia);
@@ -186,21 +186,20 @@ export class CitasLectura {
       consulta(`(${condicion})${mia('c')}`, mia('m')),
       sesion.soloLoMio ? [...valores, sesion.idTutor] : valores,
     )) as Fila[];
-    const [declaraciones, saldos] = await Promise.all([
+    const deCadaCita = filas.flatMap(({ id_cita, fecha, hora_inicio_real, alumnos }) =>
+      alumnos.map(({ id }) => ({
+        idCita: id_cita,
+        idEstudiante: id,
+        fecha: hora_inicio_real?.slice(0, 10) ?? fecha,
+      })),
+    );
+    const [declaraciones, saldos, aFavor] = await Promise.all([
       this.union.leer(
         db,
         filas.map(({ id_cita }) => id_cita),
       ),
-      this.union.saldos(
-        db,
-        filas.flatMap(({ id_cita, fecha, hora_inicio_real, alumnos }) =>
-          alumnos.map(({ id }) => ({
-            idCita: id_cita,
-            idEstudiante: id,
-            fecha: hora_inicio_real?.slice(0, 10) ?? fecha,
-          })),
-        ),
-      ),
+      this.union.saldos(db, deCadaCita),
+      this.union.saldosAFavor(db, deCadaCita),
     ]);
     return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, ...cita }) => ({
       ...cita,
@@ -213,6 +212,7 @@ export class CitasLectura {
       alumnos: cita.alumnos.map((alumno) => ({
         ...alumno,
         saldo_paquete_minutos: saldos.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? 0,
+        saldo_a_favor_disponible: aFavor.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? '0.00',
       })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,
       numero_asiento: declaraciones.get(cita.id_cita)?.numero_asiento ?? null,
