@@ -1,0 +1,56 @@
+export const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
+const nombre = (alias: string) => `NULLIF(CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos), '')`;
+
+/** Un cierre con lo que pasó después de hacerlo. `pos` sale siempre de los movimientos: nadie lo anota. */
+export const DESDE_CIERRE = `contabilidad.cierre_caja c
+    JOIN persona.persona ca ON ca.id_persona = c.id_cajero
+    JOIN infraestructura.tienda ti ON ti.id_tienda = c.id_tienda
+    LEFT JOIN persona.persona re ON re.id_persona = c.revisado_por
+    LEFT JOIN persona.persona ab ON ab.id_persona = c.reabierto_por
+    CROSS JOIN LATERAL (
+      SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(m.efectivo), 0)::numeric(14,2) AS efectivo,
+             COALESCE(SUM(m.qr), 0)::numeric(14,2) AS qr
+        FROM contabilidad.v_movimiento_caja m
+       WHERE m.cajero = c.id_cajero AND m.id_tienda = c.id_tienda AND m.fecha = c.fecha
+         AND m.id_cierre = c.id_cierre AND m.posterior) pos`;
+
+export const REQUIERE_REVISION = `(c.estado = 'CERRADO' OR (c.estado = 'REVISADO' AND pos.cantidad <> c.posteriores_revisados))`;
+
+export const COLUMNAS_CIERRE: Record<string, string> = {
+  id_cierre: 'c.id_cierre',
+  numero: 'c.numero',
+  fecha: 'c.fecha::text',
+  id_tienda: 'c.id_tienda',
+  tienda: 'ti.nombre',
+  estado: 'c.estado',
+  ventas: 'c.ventas',
+  anulaciones: 'c.anulaciones',
+  efectivo_esperado: 'c.efectivo_esperado',
+  qr_esperado: 'c.qr_esperado',
+  efectivo_contado: 'c.efectivo_contado',
+  diferencia: 'c.diferencia',
+  motivo_diferencia: 'c.motivo_diferencia',
+  cerrado: hora('c.cerrado_en'),
+  revisado: hora('c.revisado_en'),
+  revisado_por: nombre('re'),
+  nota_revision: 'c.nota_revision',
+  reabierto: hora('c.reabierto_en'),
+  reabierto_por: nombre('ab'),
+  motivo_reapertura: 'c.motivo_reapertura',
+  posteriores: 'pos.cantidad',
+  posteriores_efectivo: 'pos.efectivo',
+  posteriores_qr: 'pos.qr',
+  requiere_revision: REQUIERE_REVISION,
+};
+
+/** Lo mismo, y de quién es: solo para quien ve las cajas de todos. */
+export const COLUMNAS_CIERRE_DE_TODOS: Record<string, string> = {
+  ...COLUMNAS_CIERRE,
+  id_cajero: 'c.id_cajero',
+  cajero: nombre('ca'),
+};
+
+export const seleccionar = (columnas: Record<string, string>): string =>
+  Object.entries(columnas)
+    .map(([alias, sql]) => `${sql} AS ${alias}`)
+    .join(', ');

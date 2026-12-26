@@ -51,6 +51,13 @@ const PROCESOS: Proceso[] = [
   ['tutor', 'tutor/pagos', 'Mis pagos', { ver: 'TUTORIA.PAGOS.VER' }],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
+  ['inventario', 'caja/cierre', 'Cierre de caja', { ver: 'CAJA.MIS_VENTAS.VER', cerrar: 'CAJA.MI_CIERRE.CERRAR' }],
+  [
+    'contabilidad',
+    'cierres-caja',
+    'Cierres de caja',
+    { ver: 'CAJA.CIERRES.VER', revisar: 'CAJA.CIERRES.REVISAR', reabrir: 'CAJA.CIERRES.REABRIR' },
+  ],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
   [
     'contabilidad',

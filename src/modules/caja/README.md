@@ -1,0 +1,27 @@
+# Caja de tienda
+
+Vender y anular son procesos de contabilidad. Aquí el cajero ve lo suyo y cierra su día, y el contador controla los cierres.
+
+- `caja/*`: lo propio. De quién es lo dice la sesión.
+- `cierres-caja/*`: lo de todos, con `CAJA.CIERRES.VER`, `.REVISAR` y `.REABRIR`.
+
+## Cómo se cierra
+
+1. El cajero envía solo el efectivo contado, sin el fondo de cambio con el que empezó.
+2. El servidor toma el turno exclusivo de esa caja (cajero, tienda y día) y espera a las ventas y anulaciones en curso.
+3. Lo esperado se suma de `contabilidad.v_movimiento_caja`. Los movimientos contados se guardan en `cierre_caja_movimiento`.
+4. Si no cuadra, el motivo es obligatorio.
+
+La venta y la anulación toman el turno compartido con un trigger, así que vale para cualquier camino que las escriba. Un movimiento que no está entre los contados es posterior: se deduce, no se anota.
+
+Un cierre no se edita. Se revisa, y vuelve a pedir revisión si aparecen más movimientos posteriores. O se reabre con motivo: queda como `REABIERTO` y el cajero cierra con otro documento. Nadie revisa ni reabre su propia caja.
+
+## Punto de unión con contabilidad
+
+La diferencia se guarda y se muestra, y **no genera asiento**. Si se decide contabilizarla, el lugar es `RevisionCierresService.revisar`, dentro de su transacción y con su `manager`: ahí ya están el turno de la caja, la fila bloqueada y la persona que aprueba. Hará falta:
+
+- una cuenta de faltantes y otra de sobrantes en `configuracion_cuenta_operativa`;
+- una columna `id_transaccion` en `cierre_caja`, y agregarla a lo que `fn_proteger_cierre_caja` deja cambiar al revisar;
+- revertir ese asiento al reabrir.
+
+El efectivo en manos de tutores es otro circuito y no pasa por esta caja: `v_movimiento_caja` solo lee ventas `VENTA_PRODUCTO_TIENDA`.
