@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { aCentavos } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
-import { Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
@@ -37,7 +37,10 @@ export interface DeclaracionFila {
   alumnos: AlumnoDeclarado[];
   atraso: object | null;
   cierre_por: object | null;
+  hora_inicio_real: string | null;
+  hora_fin_real: string | null;
   fin_sin_confirmar: boolean;
+  correccion_fin: { hora_anotada: string; motivo: string } | null;
   declarada: { por: string; en: string };
   confirmada: { por: string; en: string } | null;
   /** Personas que no pueden confirmarla: quienes la declararon alguna vez y el propio tutor. */
@@ -87,7 +90,8 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo, 'por', ${nombreDe('pa')},
          'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        CASE WHEN d.declarada_motivo IS NOT NULL THEN json_build_object('nombre', ${nombreDe('pd')}, 'motivo', d.declarada_motivo) END AS cierre_por,
-       c.fin_sin_confirmar,
+       to_char(k.hora_llegada, 'HH24:MI:SS') AS hora_inicio_real, to_char(k.hora_salida, 'HH24:MI:SS') AS hora_fin_real,
+       c.fin_sin_confirmar, ${CORRECCION_FIN},
        json_build_object('por', ${nombreDe('pd')}, 'en', (SELECT ${instante('MAX(v.momento)')} FROM contabilidad.declaracion_evento v
          WHERE v.id_declaracion = d.id_declaracion AND v.tipo IN ('DECLARADA', 'CORREGIDA'))) AS declarada,
        CASE WHEN d.confirmada_por IS NOT NULL THEN json_build_object('por', ${nombreDe('pc')}, 'en', ${instante('d.confirmada_en')}) END AS confirmada,
@@ -96,6 +100,7 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
              UNION SELECT t.id_persona::text) AS declarantes
   FROM elegidas d
   JOIN servicios_educativos.cita c USING (id_cita)
+  LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
   JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
   JOIN persona.persona_tutor t ON t.id_tutor = d.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona

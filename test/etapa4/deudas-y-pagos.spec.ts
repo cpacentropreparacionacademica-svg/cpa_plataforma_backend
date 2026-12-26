@@ -215,6 +215,35 @@ describe('Pago a tutores', () => {
     expect((await preparar()).body.data).toMatchObject({ numero: 'LQ-2027-0002', total: '67.50' });
   });
 
+  it('paga hasta la primera vez que se tocó terminar; si se corrige, el contador ve la hora anotada y el motivo', async () => {
+    const dictar = async (inicio: string, tocar: string, cerrarA: string, datos = {}) => {
+      await s.reloj(`${LUNES}T${inicio}:00`);
+      const cita = await s.crear({ hora_inicio: inicio, hora_fin: `${Number(inicio.slice(0, 2)) + 1}:00` });
+      const sesion = () => ({ usuario: s.ana, clave: clave() });
+      await s.e.ok('post', `tutor/citas/${cita.id_cita}/iniciar`, { version: 1 }, sesion());
+      await s.reloj(`${LUNES}T${tocar}`);
+      await s.e.ok('post', `tutor/citas/${cita.id_cita}/cierre`, {}, sesion());
+      await s.reloj(`${LUNES}T${cerrarA}`);
+      const alumnos = [{ id: s.alumnos[0], falta: false, debe: '70.00' }];
+      await s.e.ok('post', `tutor/citas/${cita.id_cita}/cerrar`, { version: 2, alumnos, ...datos }, sesion());
+      return s.declaracion(cita.id_cita);
+    };
+    const normal = await dictar('10:00', '11:00:30', '11:20:00');
+    expect(normal).toMatchObject({ hora_fin_real: '11:00:30', correccion_fin: null });
+    const correccion_fin = { hora_anotada: `${LUNES}T12:40:00`, motivo: 'Toqué antes de tiempo' };
+    const corregida = await dictar('12:00', '12:40:00', '13:05:00', {
+      ...{ hora_fin_real: `${LUNES}T13:00:00`, motivo_correccion: correccion_fin.motivo },
+    });
+    expect(corregida).toMatchObject({ hora_inicio_real: '12:00:00', hora_fin_real: '13:00:00', correccion_fin });
+    for (const una of [normal, corregida]) await s.confirmar(una);
+    const { data } = (await preparar()).body;
+    // 3630 s a Bs 45 la hora son 45,375.
+    expect(data.clases).toMatchObject([
+      { segundos: 3630, importe: '45.38', correccion_fin: null },
+      { segundos: 3600, importe: '45.00', correccion_fin },
+    ]);
+  });
+
   it('con el mes cerrado, el devengo espera otra fecha y no deja nada a medias', async () => {
     await confirmada([{ id: s.alumnos[0], efectivo: '105.00' }]);
     await cerrarMes(s, '2027-03-01');

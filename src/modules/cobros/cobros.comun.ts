@@ -15,6 +15,10 @@ const BLOQUEO_ALUMNO = 3702;
 const ID = /^[1-9]\d{0,17}$/;
 
 export const nombreDe = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
+/** Si al cerrar se cambió la hora en que se tocó terminar: de ella salen los minutos que se pagan. */
+export const CORRECCION_FIN = `CASE WHEN c.fin_anotado IS NOT NULL THEN json_build_object(
+         'hora_anotada', to_char(c.fin_anotado, 'YYYY-MM-DD"T"HH24:MI:SS'), 'motivo', c.fin_correccion_motivo) END AS correccion_fin`;
+
 export const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 
 export function exigirId(id: string, que: string): string {

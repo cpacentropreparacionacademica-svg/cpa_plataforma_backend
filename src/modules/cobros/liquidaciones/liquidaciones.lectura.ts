@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { exigirFecha } from '../../../common/utils/fecha-negocio.util';
 import { leerPaginacion } from '../../../common/utils/payload-columnas.util';
 import { parametro } from '../../agenda/agenda.errores';
-import { Db, exigirId, Fila, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { CORRECCION_FIN, Db, exigirId, Fila, instante, noEncontrado, nombreDe } from '../cobros.comun';
 
 export interface Renglon {
   id_cita: string | null;
@@ -14,6 +14,7 @@ export interface Renglon {
   tarifa_hora: string;
   importe: string;
   fin_sin_confirmar: boolean;
+  correccion_fin: { hora_anotada: string; motivo: string } | null;
 }
 
 export interface LiquidacionFila {
@@ -39,7 +40,7 @@ export interface LiquidacionFila {
 const PENDIENTES = `
   SELECT v.id_cita::text, v.id_clase::text, c.numero AS numero_clase, v.concepto, COALESCE(c.inicio, v.hora_llegada)::date::text AS fecha,
          v.segundos, v.tarifa_hora_actual::text AS tarifa_hora, v.importe::text,
-         COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, v.id_cita IS NOT NULL AS con_calendario
+         COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN}, v.id_cita IS NOT NULL AS con_calendario
     FROM contabilidad.v_pendientes_pago_tutor v LEFT JOIN servicios_educativos.cita c USING (id_cita)
    WHERE v.id_tutor = $1 AND COALESCE(c.inicio, v.hora_llegada)::date BETWEEN $2 AND $3
      AND CASE WHEN v.id_cita IS NULL THEN v.segundos > 0 ELSE v.confirmada END
@@ -122,7 +123,7 @@ export class LiquidacionesLectura {
       db.query(
         `SELECT d.id_cita::text, d.id_clase::text, c.numero AS numero_clase, d.concepto,
                 COALESCE(c.inicio, k.hora_llegada)::date::text AS fecha, d.segundos, d.tarifa_hora_aplicada::text AS tarifa_hora,
-                d.importe::text, COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar,
+                d.importe::text, COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN},
                 to_char(k.hora_llegada, 'HH24:MI:SS') AS hora_inicio_real, to_char(k.hora_salida, 'HH24:MI:SS') AS hora_fin_real
            FROM contabilidad.pago_tutor_detalle d
            LEFT JOIN servicios_educativos.cita c USING (id_cita)
