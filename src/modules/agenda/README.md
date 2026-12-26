@@ -59,7 +59,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 
 ## Clases que nadie cerró
 
-`fn_limite_de_la_clase` dice hasta cuándo puede seguir en curso una clase: su día o, si cruza la medianoche, lo máximo que dura una. Pasado ese momento queda por regularizar: no impide iniciar otra, la cierra coordinación con motivo y el mes no se cierra hasta entonces. `ux_cph_tutor_abierta_dia` impide dos abiertas del mismo día.
+`fn_limite_de_la_clase` dice hasta cuándo puede seguir en curso una clase: su día o, si cruza la medianoche, lo máximo que dura una. Pasado ese momento queda por regularizar: no impide iniciar otra, la cierra coordinación con motivo y el mes no se cierra hasta entonces. El mes es el del día en que empezó de verdad. `ux_cph_tutor_abierta_dia` impide dos abiertas del mismo día.
 
 ## Una clase, un registro
 

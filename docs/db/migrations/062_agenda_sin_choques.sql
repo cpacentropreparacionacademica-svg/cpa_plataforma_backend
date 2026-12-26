@@ -76,6 +76,7 @@ END $fn$;
 
 -- Lo que también ocupa y no está en `agenda_ocupacion`: clases por hora sin cita, y las clases de
 -- curso para sus alumnos inscritos. Una clase sin cerrar cuenta un minuto: no se sabe cuándo termina.
+-- Se mira desde el día anterior porque una clase puede pasar la medianoche.
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_ocupacion_externa(p_desde timestamp, p_hasta timestamp)
 RETURNS TABLE (tipo text, id_recurso bigint, periodo tsrange) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
   SELECT r.tipo, r.id_recurso, x.periodo
@@ -83,7 +84,7 @@ RETURNS TABLE (tipo text, id_recurso bigint, periodo tsrange) LANGUAGE sql STABL
    CROSS JOIN LATERAL (SELECT tsrange(c.hora_llegada, GREATEST(c.hora_salida, c.hora_llegada + interval '1 minute')) AS periodo) x
    CROSS JOIN LATERAL (VALUES ('TUTOR', c.id_tutor), ('ALUMNO', c.id_estudiante),
      ('AULA', CASE WHEN c.modalidad IS DISTINCT FROM 'VIRTUAL' THEN c.id_aula END)) AS r(tipo, id_recurso)
-   WHERE c.hora_llegada >= p_desde::date AND c.hora_llegada < p_hasta AND x.periodo && tsrange(p_desde, p_hasta)
+   WHERE c.hora_llegada >= p_desde::date - 1 AND c.hora_llegada < p_hasta AND x.periodo && tsrange(p_desde, p_hasta)
      AND r.id_recurso IS NOT NULL
      AND c.estado_operativo <> 'ANULADA' AND LOWER(COALESCE(c.estado_registro, 'activo')) = 'activo'
      AND NOT EXISTS (SELECT 1 FROM servicios_educativos.cita ci WHERE ci.id_clase = c.id_clase)

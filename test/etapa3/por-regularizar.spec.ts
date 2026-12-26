@@ -93,6 +93,26 @@ describe('Clases en curso que nadie cerró', () => {
     expect((await tutor(siguiente, 'iniciar', { version: 1 })).status).toBe(200);
   });
 
+  it('los minutos que pasaron la medianoche no se registran dos veces ni se agenda encima', async () => {
+    const cita = await iniciada({ hora_inicio: '23:00', hora_fin: '23:45' }, `${LUNES}T23:30:00`);
+    await s.reloj(`${MARTES}T00:40:00`);
+    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos() })).status).toBe(200);
+    const suelta = (idTutor: string, desde: string, hasta: string) =>
+      s.e.sql(
+        `INSERT INTO servicios_educativos.clase_por_hora
+           (id_aula, id_estudiante, id_tutor, id_materia_tree, motivo, hora_llegada, hora_salida, estado_operativo, atraso_motivo)
+         VALUES ($1, $2, $3, $4, 'APOYO', $5, $6, 'CERRADA', 'Se anotó en papel')`,
+        [s.aula2, s.alumnos[1], idTutor, s.materia, desde, hasta],
+      );
+    await expect(suelta(s.tutorAna, `${MARTES}T00:15`, `${MARTES}T00:45`)).rejects.toThrow(/no se pagan dos veces/);
+    await suelta(s.tutorAna, `${MARTES}T00:40`, `${MARTES}T01:00`);
+    // Una sin cita que cruza la medianoche también ocupa el comienzo del día siguiente.
+    await suelta(s.tutorBeto, `${MARTES}T23:30`, '2027-03-03T00:40');
+    const encima = { id_tutor: s.tutorBeto, fecha: '2027-03-03', hora_inicio: '00:15', hora_fin: '01:00' };
+    const { status, body } = await s.e.llamar('post', 'agenda/citas', s.cita(encima), { usuario: s.coordinacion });
+    expect([status, body.error?.code]).toEqual([409, 'CHOQUE_DE_AGENDA']);
+  });
+
   it('deja de esperar cuando pasa lo máximo que dura una clase, según la regla vigente', async () => {
     const cita = await iniciada({ hora_inicio: '23:00', hora_fin: '23:45' }, `${LUNES}T23:00:00`);
     await s.reloj(`${MARTES}T04:00:00`);
@@ -144,5 +164,35 @@ describe('Clases en curso que nadie cerró', () => {
     const cierre = { version: 2, alumnos: alumnos(), hora_fin_real: `${LUNES}T16:30:00`, motivo_en_lugar: 'Olvidada' };
     expect((await coordinacion(cita, 'cerrar', cierre)).status).toBe(200);
     expect((await cerrarMes()).status).toBeLessThan(300);
+  });
+
+  it('la del día 1 que empezó el último del mes anterior cuenta en el mes en que empezó', async () => {
+    const periodo = (codigo: string, cerradoPor: number | null) =>
+      s.e.sql(
+        `INSERT INTO contabilidad.periodo_contable (codigo, anio, mes, fecha_inicio, fecha_fin, estado, fecha_cierre, id_usuario_cierre)
+         SELECT to_char(d, 'YYYY-MM'), EXTRACT(YEAR FROM d), EXTRACT(MONTH FROM d), d, d + interval '1 month - 1 day',
+                CASE WHEN x.quien IS NULL THEN 'ABIERTO' ELSE 'CERRADO' END, CASE WHEN x.quien IS NOT NULL THEN now() END, x.quien
+           FROM (SELECT $1::date AS d, $2::bigint AS quien) x RETURNING id_periodo`,
+        [`${codigo}-01`, cerradoPor],
+      );
+    await s.reloj('2027-04-30T20:00:00');
+    const cita = await s.crear({ fecha: '2027-05-01', hora_inicio: '00:00', hora_fin: '01:00' });
+    await s.reloj('2027-04-30T23:50:00');
+    expect((await tutor(cita, 'iniciar', { version: 1 })).status).toBe(200);
+    const [{ id_periodo }] = await periodo('2027-04', null);
+    await s.reloj('2027-05-01T00:50:00');
+    const cerrarMes = () =>
+      s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, { usuario: s.contador });
+    expect((await cerrarMes()).status).toBe(409);
+    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos() })).status).toBe(200);
+    expect((await cerrarMes()).status).toBeLessThan(300);
+
+    // Con el mes ya cerrado no se inicia: después no habría cómo cerrarla.
+    const otra = await s.crear({ fecha: '2027-06-01', hora_inicio: '00:00', hora_fin: '01:00' });
+    await periodo('2027-05', s.contador);
+    await s.reloj('2027-05-31T23:50:00');
+    expect((await tutor(otra, 'iniciar', { version: 1 })).codigo).toBe('PERIODO_CERRADO');
+    await s.reloj('2027-06-01T00:05:00');
+    expect((await tutor(otra, 'iniciar', { version: 1 })).status).toBe(200);
   });
 });

@@ -174,10 +174,12 @@ export class ContabilidadPeriodosService {
       );
     }
 
-    // Con el mes cerrado ya no se podría cerrar la clase. Cuentan también las que quedaron por regularizar.
+    // Con el mes cerrado ya no se podría cerrar la clase: el suyo es el del día en que empezó de verdad.
+    // Cuentan también las que quedaron por regularizar.
     const [{ en_curso: enCurso }] = (await manager.query(
-      `SELECT COUNT(*)::int AS en_curso FROM servicios_educativos.cita
-        WHERE estado = 'EN_CURSO' AND inicio >= $1::date AND inicio < $2::date + 1`,
+      `SELECT COUNT(*)::int AS en_curso
+         FROM servicios_educativos.cita c JOIN servicios_educativos.clase_por_hora real USING (id_clase)
+        WHERE c.estado = 'EN_CURSO' AND real.hora_llegada >= $1::date AND real.hora_llegada < $2::date + 1`,
       [periodo.fecha_inicio, periodo.fecha_fin],
     )) as Array<{ en_curso: number }>;
     if (enCurso > 0) {
