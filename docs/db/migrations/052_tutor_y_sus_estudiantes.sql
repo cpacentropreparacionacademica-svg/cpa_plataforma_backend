@@ -9,6 +9,10 @@
 -- Datos: no modifica filas. Toda clase de curso guardada ya cumple la referencia que queda.
 -- Idempotente.
 
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona_estudiante', 'persona.persona_tutor',
+  'administracion.empleado', 'servicios_educativos.clase_por_hora', 'servicios_educativos.clase_curso',
+  'contabilidad.venta_clase_registro'], 'ACCESS EXCLUSIVE');
+
 ALTER TABLE servicios_educativos.clase_curso DROP CONSTRAINT IF EXISTS clase_curso_id_tutor_fkey;
 
 CREATE TABLE IF NOT EXISTS servicios_educativos.tutor_estudiante (

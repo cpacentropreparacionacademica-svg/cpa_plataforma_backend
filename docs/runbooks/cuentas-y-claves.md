@@ -40,6 +40,17 @@ ROTATE_USERNAME=<usuario> ROTATE_PASSWORD='<clave nueva>' node scripts/rotate-le
 - Quitar roles, desactivar, dar una clave temporal o cambiar el correo de alguien exige tener al menos sus permisos.
 - El catálogo está en `src/common/permisos/`. Cambiar un rol es editarlo ahí y escribir la migración equivalente: una prueba compara los dos.
 
+## Correo y usuario repetidos
+
+Se entra con el usuario o con el correo, así que ninguno puede repetirse entre cuentas (migración 053). Una persona sin usuario sí puede compartir correo, por ejemplo un padre con su hijo. Los repetidos anteriores no se tocan; la migración los avisa por identificador. Para listarlos:
+
+```sql
+SELECT dato, array_agg(DISTINCT id_persona) FROM (
+  SELECT u.id_persona, lower(btrim(p.email)) AS dato FROM persona.persona_usuario u JOIN persona.persona p USING (id_persona)
+  UNION SELECT id_persona, lower(btrim(nombre_usuario)) FROM persona.persona_usuario) d
+WHERE dato <> '' GROUP BY dato HAVING count(DISTINCT id_persona) > 1;
+```
+
 ## Qué cierra una sesión
 
 La base de datos cierra las sesiones de una persona cuando cambia su clave o su usuario deja de estar activo, venga el cambio de la API, de un script o de SQL directo. Desactivar solo la ficha de persona (`persona.persona`) no quita el acceso: hay que desactivar el usuario (`persona.persona_usuario`).

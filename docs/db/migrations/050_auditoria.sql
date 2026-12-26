@@ -19,6 +19,42 @@
 --
 -- `seguridad.action_log` (sin uso) se conserva. Idempotente. No modifica datos.
 
+-- La API sigue atendiendo mientras se migra. Quien crea triggers en muchas tablas puede quedar
+-- en interbloqueo con una operación en curso y abortar el despliegue. Esta función toma todos
+-- los bloqueos antes de empezar; si no puede, los suelta y reintenta. Espera menos que
+-- `deadlock_timeout` (1 s) para ceder siempre ella y nunca la operación de una persona.
+CREATE OR REPLACE FUNCTION infraestructura.fn_bloquear_para_migrar(p_tablas text[], p_modo text)
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_previo text := current_setting('lock_timeout');
+  v_limite timestamptz := clock_timestamp() + interval '40 seconds';
+BEGIN
+  IF p_modo NOT IN ('SHARE ROW EXCLUSIVE', 'ACCESS EXCLUSIVE') THEN
+    RAISE EXCEPTION 'Modo de bloqueo no admitido: %', p_modo;
+  END IF;
+  PERFORM set_config('lock_timeout', '700ms', true);
+  LOOP
+    BEGIN
+      EXECUTE format('LOCK TABLE %s IN %s MODE',
+        (SELECT string_agg(t::regclass::text, ', ' ORDER BY orden) FROM unnest(p_tablas) WITH ORDINALITY AS u(t, orden)), p_modo);
+      EXIT;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      IF clock_timestamp() > v_limite THEN RAISE; END IF;
+      PERFORM pg_sleep(0.1 + random() * 0.4);
+    END;
+  END LOOP;
+  PERFORM set_config('lock_timeout', v_previo, true);
+END $fn$;
+REVOKE ALL ON FUNCTION infraestructura.fn_bloquear_para_migrar(text[], text) FROM PUBLIC;
+
+SELECT infraestructura.fn_bloquear_para_migrar(array_agg(format('%I.%I', schemaname, tablename) ORDER BY
+         array_position(ARRAY['persona', 'servicios_educativos', 'inventario', 'contabilidad'], schemaname::text), tablename),
+         'SHARE ROW EXCLUSIVE')
+  FROM pg_tables
+ WHERE schemaname IN ('administracion', 'contabilidad', 'deuda', 'infraestructura', 'inventario', 'persona',
+                      'seguridad', 'servicios_educativos', 'societario')
+   AND format('%s.%s', schemaname, tablename) NOT IN ('infraestructura.schema_migrations', 'seguridad.auditoria');
+
 CREATE TABLE IF NOT EXISTS seguridad.auditoria (
   id_auditoria bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   fecha        timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -142,9 +178,16 @@ BEGIN
   RETURN NULL;
 END $fn$;
 
-DROP TRIGGER IF EXISTS zz_auditoria ON seguridad.sesion;
-CREATE TRIGGER zz_auditoria AFTER INSERT OR UPDATE ON seguridad.sesion
+CREATE OR REPLACE TRIGGER zz_auditoria AFTER INSERT OR UPDATE ON seguridad.sesion
   FOR EACH ROW EXECUTE FUNCTION seguridad.fn_auditar_sesion();
+
+-- Vaciar una tabla no dispara los triggers por fila: queda anotado el hecho.
+CREATE OR REPLACE FUNCTION seguridad.fn_auditar_vaciado()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  PERFORM seguridad.fn_auditoria_agregar('VACIAR', TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME, NULL, NULL, NULL, NULL);
+  RETURN NULL;
+END $fn$;
 
 -- ── Solo se agrega ───────────────────────────────────────────────────────────────────────
 
@@ -197,8 +240,10 @@ BEGIN
   SELECT string_agg(a.attname, ',' ORDER BY array_position(i.indkey::int2[], a.attnum)) INTO v_clave
     FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey::int2[])
    WHERE i.indrelid = p_tabla AND i.indisprimary;
-  EXECUTE format('DROP TRIGGER IF EXISTS zz_auditoria ON %s', p_tabla);
-  EXECUTE format('CREATE TRIGGER zz_auditoria AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
+  -- REPLACE y no DROP: no detiene a quien solo está leyendo.
+  EXECUTE format('CREATE OR REPLACE TRIGGER zz_auditoria_vaciar AFTER TRUNCATE ON %s FOR EACH STATEMENT '
+    || 'EXECUTE FUNCTION seguridad.fn_auditar_vaciado()', p_tabla);
+  EXECUTE format('CREATE OR REPLACE TRIGGER zz_auditoria AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW '
     || 'EXECUTE FUNCTION seguridad.fn_auditar_fila(%L, %L)', p_tabla, COALESCE(v_clave, ''),
     array_to_string(p_omitir, ','));
 END $fn$;
