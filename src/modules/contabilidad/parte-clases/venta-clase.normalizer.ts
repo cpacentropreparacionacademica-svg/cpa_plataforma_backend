@@ -1,6 +1,7 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { conIndice, ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt, toOptionalString } from '../../../common/utils/accounting.util';
+import { etiquetaCampo } from '../../../common/utils/database-error-mensajes';
 import { exigirFechaContable, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { normalizarMotivoClase } from '../../../common/utils/motivo-clase.util';
 import { VentaClaseBody, VentaClaseItem } from './venta-clase.types';
@@ -17,18 +18,16 @@ export class VentaClaseNormalizer {
 
     if (!Array.isArray(candidate) || candidate.length === 0) {
       throw new BadRequestException(
-        batch
-          ? 'items debe contener al menos una fila del parte de clases pasadas.'
-          : 'Debe enviar una fila o { items: [fila] } para registrar la venta de clase.',
+        batch ? 'El parte debe tener al menos una fila.' : 'Falta la fila de la clase que quieres registrar.',
       );
     }
 
     if (!batch && candidate.length !== 1) {
-      throw new BadRequestException('Para registrar varias filas usa /api/contabilidad/venta-clase/registrar-batch.');
+      throw new BadRequestException('Aquí se registra una sola clase. Para varias, usa el parte de clases.');
     }
 
     if (candidate.length > 500) {
-      throw new BadRequestException('No se pueden registrar más de 500 filas por batch.');
+      throw new BadRequestException('No se pueden registrar más de 500 filas a la vez.');
     }
 
     return candidate.map((raw, index) => {
@@ -42,19 +41,19 @@ export class VentaClaseNormalizer {
 
   private normalizarFila(raw: unknown, index: number, inheritedFecha: unknown): VentaClaseItem {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new BadRequestException(`La fila ${index + 1} debe ser un objeto JSON.`);
+      throw new BadRequestException(`La fila ${index + 1} no tiene un formato válido.`);
     }
 
     const item = raw as Record<string, unknown>;
     const fecha = exigirFechaContable(item.fecha ?? item.fecha_transaccion ?? inheritedFecha ?? hoyLaPaz(), 'fecha');
-    this.assertNoFiscalAmount(item.porcentaje_impuesto, `items[${index}].porcentaje_impuesto`);
-    this.assertNoFiscalAmount(item.monto_impuesto ?? item.iva ?? item.impuesto, `items[${index}].monto_impuesto`);
+    this.assertNoFiscalAmount(item.porcentaje_impuesto);
+    this.assertNoFiscalAmount(item.monto_impuesto ?? item.iva ?? item.impuesto);
     const montoEfectivo = toMoneyNumber(item.monto_efectivo ?? item.efectivo ?? 0);
     const montoQr = toMoneyNumber(item.monto_qr ?? item.qr ?? 0);
     const montoCxc = toMoneyNumber(item.monto_cxc ?? item.cxc ?? item.cuenta_por_cobrar ?? 0);
     const montoPaquete = toMoneyNumber(item.monto_paquete ?? item.paquete ?? item.paq ?? 0);
     const montoPagoDeclarado = toMoneyNumber(montoEfectivo + montoQr + montoCxc + montoPaquete);
-    const cantidad = this.toPositiveNumber(item.cantidad ?? 1, `items[${index}].cantidad`);
+    const cantidad = this.toPositiveNumber(item.cantidad ?? 1, 'La cantidad de horas');
     const precioUnitarioRaw = item.precio_unitario ?? item.precio ?? item.monto_unitario;
     const sinPrecio = precioUnitarioRaw === undefined || precioUnitarioRaw === null || precioUnitarioRaw === '';
     const precioUnitario = toMoneyNumber(sinPrecio ? montoPagoDeclarado / cantidad : precioUnitarioRaw);
@@ -85,12 +84,12 @@ export class VentaClaseNormalizer {
       ['monto_descuento', montoDescuento],
       ['monto_recargo', montoRecargo],
     ] as const) {
-      if (value < 0) throw datoInvalido(`items[${index}].${label} no puede ser negativo.`, label);
+      if (value < 0) throw datoInvalido(`Fila ${index + 1}: ${etiquetaCampo(label)} no puede ser negativo.`, label);
     }
 
     if (precioUnitario <= 0 && montoPagoDeclarado <= 0) {
       throw new BadRequestException(
-        `La fila ${index + 1} debe tener importe positivo en efectivo, QR, CxC, paquete o precio_unitario.`,
+        `La fila ${index + 1} debe tener importe positivo en efectivo, QR, cuenta por cobrar, paquete o precio.`,
       );
     }
 
@@ -133,11 +132,11 @@ export class VentaClaseNormalizer {
     };
   }
 
-  private assertNoFiscalAmount(value: unknown, label: string): void {
+  private assertNoFiscalAmount(value: unknown): void {
     const parsed = toMoneyNumber(value ?? 0);
     if (parsed !== 0) {
       throw new BadRequestException(
-        `${label} ya no se acepta en parte de clases pasadas. El registro automático de venta no usa IVA, crédito fiscal ni cuentas fiscales.`,
+        'El parte de clases no registra impuestos: quita el importe o el porcentaje de impuesto.',
       );
     }
   }

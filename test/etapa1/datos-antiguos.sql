@@ -23,6 +23,10 @@ SELECT 810000 + n, 810001, 810001 + n % 40, 810001, (SELECT min(id_tree) FROM se
   FROM generate_series(1, 5000) n;
 UPDATE servicios_educativos.clase_por_hora SET hora_salida = NULL, estado_operativo = 'ABIERTA' WHERE id_clase = 810009;
 
+-- Una clase dictada en un espacio que no es aula.
+INSERT INTO infraestructura.espacio (id_espacio, id_edificio, tipo, categoria_sala, nombre) VALUES (810002, 810001, 'SALA', 'OFICINA', 'Oficina');
+UPDATE servicios_educativos.clase_por_hora SET id_aula = 810002 WHERE id_clase = 810020;
+
 -- Una venta por clase; la clase 810001 se cobró dos veces y la venta 815002 se revirtió a medias.
 INSERT INTO contabilidad.transaccion (id_transaccion, tipo_transaccion, sub_tipo_transaccion, fecha_transaccion, id_clase_por_hora, id_cliente)
 SELECT 810000 + n, 'VENTA', 'VENTA_CLASE_PASADA', date '2026-06-05', 810000 + CASE WHEN n > 5000 THEN n - 5000 ELSE n END, 810002
@@ -55,7 +59,8 @@ VALUES (810001, 810001, 'A', '2026-05-01', 2, 5.5555, 'Activo'), (810002, 810002
        (810003, 810002, 'C', '2026-05-01', 4, 9, 'Inactivo'), (810004, 810003, 'D', '2026-05-01', 1, NULL, NULL);
 INSERT INTO inventario.movimiento_detalle (id_movimiento, id_bien, id_lote, cantidad, costo_unitario, id_espacio_salida, id_espacio_entrada, tipo_movimiento, id_transaccion)
 VALUES (810001, 810001, 810001, 5, 5.5555, NULL, NULL, 'VENTA', 810010), (810002, 810002, 810002, 1, 0.3333, NULL, NULL, 'VENTA', 810011),
-       (810003, 810002, 810002, 1, NULL, 777777, NULL, NULL, NULL), (810004, 810002, NULL, 9, NULL, NULL, NULL, NULL, NULL);
+       (810003, 810002, 810002, 1, NULL, 777777, NULL, NULL, NULL), (810004, 810002, NULL, 9, NULL, NULL, NULL, NULL, NULL),
+       (810005, 810003, NULL, 1, NULL, 810001, 810001, 'TRASPASO', NULL);
 
 INSERT INTO administracion.empleado_registro_pago (id_pago, fecha_pago, haber_basico_pagado, comisiones_totales_pagadas, otros_cargos_pagados, indemnizacion_total_pagada)
 VALUES (810001, '2026-05-31', 2750.1, 10.555, 0, 0), (810002, '2026-05-31', -5, 'NaN', 1e18, 'Infinity'),

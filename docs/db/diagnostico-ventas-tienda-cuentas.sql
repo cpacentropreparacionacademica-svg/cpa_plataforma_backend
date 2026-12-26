@@ -161,4 +161,24 @@ SELECT '13. sueldo con importe imposible' AS consulta, p.id_pago, p.fecha_pago, 
  WHERE i.importe < 0 OR i.importe >= 1e11 OR i.importe <> round(i.importe, 2)
  ORDER BY p.id_pago;
 
+-- 14. Clases cobradas dos veces: ventas vigentes del mismo alumno y tutor con horarios que se
+--     cruzan. La migración 044 impide las nuevas; de estas se anula la que sobre.
+SELECT '14. clase cobrada dos veces' AS consulta, v.id_transaccion AS venta, p.id_transaccion AS venta_anterior,
+       COALESCE(v.id_cliente, c.id_estudiante) AS id_alumno, c.id_tutor, c.hora_llegada, c.hora_salida, v.monto_total
+  FROM contabilidad.transaccion_venta v
+  JOIN servicios_educativos.clase_por_hora c ON c.id_clase = v.id_clase_por_hora
+ CROSS JOIN LATERAL contabilidad.fn_venta_de_la_misma_clase(
+         c.id_clase, COALESCE(v.id_cliente, c.id_estudiante), c.id_tutor, c.hora_llegada, c.hora_salida) p
+ WHERE p.id_transaccion < v.id_transaccion
+   AND c.estado_operativo <> 'ANULADA' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+   AND v.estado_documento = 'CONTABILIZADO' AND lower(COALESCE(v.estado_registro, 'activo')) = 'activo'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = v.id_transaccion)
+ ORDER BY v.id_transaccion;
+
+-- 15. Clases por hora registradas en un espacio que no es un aula.
+SELECT '15. clase fuera de un aula' AS consulta, c.id_clase, c.hora_llegada, e.id_espacio, e.tipo, e.nombre
+  FROM servicios_educativos.clase_por_hora c JOIN infraestructura.espacio e ON e.id_espacio = c.id_aula
+ WHERE e.tipo <> 'AULA'
+ ORDER BY c.id_clase;
+
 ROLLBACK;

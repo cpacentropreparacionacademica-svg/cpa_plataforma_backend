@@ -4,8 +4,8 @@ import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt } from '../../../common/utils/accounting.util';
 import { VentaClaseItem } from './venta-clase.types';
 
-/** Espacio de bloqueos consultivos para el saldo de paquete de un alumno. */
-const BLOQUEO_PAQUETE = 3702;
+/** Turno de un alumno: su saldo de paquete y sus clases cobradas. La base usa la misma clave (042 y 044). */
+const BLOQUEO_ALUMNO = 3702;
 
 /** Cuentas auxiliares de cada estudiante: por cobrar y paquetes pagados por anticipado. */
 @Injectable()
@@ -17,9 +17,7 @@ export class CuentasEstudianteService {
     label: string,
   ): Promise<number> {
     if (!idEstudiante) {
-      throw new BadRequestException(
-        `${label} requiere id_estudiante. No se debe usar una cuenta genérica para CxC o paquete.`,
-      );
+      throw new BadRequestException('Elige al alumno: la cuenta por cobrar y el paquete van a su nombre.');
     }
 
     await this.ensureStudentAccountingAccounts(manager, idEstudiante);
@@ -40,7 +38,7 @@ export class CuentasEstudianteService {
 
     const resolved = toOptionalPositiveInt(rows[0]?.id_cuenta);
     if (!resolved) {
-      throw new BadRequestException(`No se encontró ${label} para id_estudiante=${idEstudiante}.`);
+      throw new BadRequestException(`No se encontró la ${label}.`);
     }
     return resolved;
   }
@@ -60,11 +58,10 @@ export class CuentasEstudianteService {
       [numeros(filas.map((fila) => fila.idClasePorHora))],
     )) as Array<{ id_clase: unknown; id_estudiante: unknown }>;
     const alumnoDe = new Map(clases.map((clase) => [Number(clase.id_clase), Number(clase.id_estudiante)]));
-    const aCuenta = filas.filter((fila) => fila.montoCxc > 0 || fila.montoPaquete > 0 || fila.montoPagoDeclarado === 0);
-    const alumnos = numeros(aCuenta.map((fila) => fila.idEstudiante ?? alumnoDe.get(fila.idClasePorHora ?? 0)));
+    const alumnos = numeros(filas.map((fila) => fila.idEstudiante ?? alumnoDe.get(fila.idClasePorHora ?? 0)));
     await manager.query(
       `SELECT pg_advisory_xact_lock($1, id) FROM (SELECT unnest($2::int[]) AS id ORDER BY 1) alumnos`,
-      [BLOQUEO_PAQUETE, alumnos],
+      [BLOQUEO_ALUMNO, alumnos],
     );
   }
 
@@ -84,7 +81,7 @@ export class CuentasEstudianteService {
     )) as Array<{ id_persona: unknown; nombre_completo: unknown }>;
 
     if (!estudianteRows[0]) {
-      throw new BadRequestException(`No existe persona.persona_estudiante con id_persona=${idEstudiante}.`);
+      throw new BadRequestException('El alumno elegido no existe. Vuelve a seleccionarlo.');
     }
 
     const nombre = String(estudianteRows[0].nombre_completo || `Estudiante ${idEstudiante}`).slice(0, 120);
@@ -141,7 +138,7 @@ export class CuentasEstudianteService {
       id_grupo_cuenta: unknown;
     }>;
     const idGrupo = toOptionalPositiveInt(groupRows[0]?.id_grupo_cuenta);
-    if (!idGrupo) throw new BadRequestException(`No existe grupo contable ${codigoGrupo}.`);
+    if (!idGrupo) throw new BadRequestException(`Falta el grupo contable ${codigoGrupo}. Avisa a contabilidad.`);
 
     const rows = (await manager.query(
       `INSERT INTO contabilidad.cuenta (codigo, nombre_cuenta, id_grupo_cuenta, estado_registro, id_usuario_creador)
@@ -189,7 +186,7 @@ export class CuentasEstudianteService {
    * llegan con el módulo de paquetes.
    */
   async exigirSaldoPaquete(manager: EntityManager, idEstudiante: number, idCuenta: number, monto: number) {
-    await manager.query(`SELECT pg_advisory_xact_lock($1, $2)`, [BLOQUEO_PAQUETE, idEstudiante]);
+    await manager.query(`SELECT pg_advisory_xact_lock($1, $2)`, [BLOQUEO_ALUMNO, idEstudiante]);
     const [fila] = (await manager.query(
       `SELECT COALESCE(SUM(haber - debe), 0) AS saldo FROM contabilidad.v_movimiento_contable WHERE id_cuenta = $1`,
       [idCuenta],

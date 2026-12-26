@@ -14,6 +14,7 @@ import {
   toOptionalPositiveInt,
 } from '../../../common/utils/accounting.util';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
+import { enumerar, etiquetaCampo } from '../../../common/utils/database-error-mensajes';
 import { AsientoService } from '../asiento/asiento.service';
 import { CuentasEstudianteService } from './cuentas-estudiante.service';
 import { VentaClaseNormalizer } from './venta-clase.normalizer';
@@ -81,9 +82,7 @@ export class VentaClaseService {
   private async procesar(manager: EntityManager, fila: VentaClaseItem, numeroLinea: number, authUserId?: string) {
     const warnings: string[] = [];
     if ((fila.montoCxc > 0 || fila.montoPaquete > 0) && !fila.idEstudiante && !fila.idClasePorHora) {
-      throw new BadRequestException(
-        'La cuenta por cobrar o el paquete requieren id_estudiante: no se usa una cuenta genérica.',
-      );
+      throw new BadRequestException('Elige al alumno: la cuenta por cobrar y el paquete van a su nombre.');
     }
 
     const clase = await this.asegurarClase(manager, fila, authUserId);
@@ -176,7 +175,7 @@ export class VentaClaseService {
   private async asegurarClase(manager: EntityManager, item: VentaClaseItem, authUserId?: string): Promise<Fila> {
     if (item.idClasePorHora) {
       const clase = await this.repository.buscarClase(manager, item.idClasePorHora);
-      if (!clase) throw new BadRequestException(`No existe id_clase_por_hora=${item.idClasePorHora}.`);
+      if (!clase) throw new BadRequestException(`La clase ${item.idClasePorHora} no existe.`);
       if (clase.estado_operativo === 'ANULADA') {
         throw new ErrorNegocio(
           HttpStatus.CONFLICT,
@@ -205,7 +204,7 @@ export class VentaClaseService {
     if (faltantes.length > 0) {
       throw new ErrorNegocio(
         HttpStatus.BAD_REQUEST,
-        `Para registrar parte de clases pasadas se debe crear o vincular la clase. Faltan datos obligatorios: ${faltantes.join(', ')}.`,
+        `Faltan datos de la clase: ${enumerar(faltantes.map(etiquetaCampo))}.`,
         { code: 'DATO_OBLIGATORIO', fields: faltantes },
       );
     }
