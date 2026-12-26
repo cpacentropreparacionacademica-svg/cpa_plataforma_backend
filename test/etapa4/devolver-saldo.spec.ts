@@ -136,7 +136,7 @@ describe('Lista de control de la gestión', () => {
     const texto = readFileSync(path.resolve(__dirname, '../../src/modules/cobros/README.md'), 'utf8');
     const consulta = /<!-- control -->\s*```sql\n([\s\S]+?)```/.exec(texto)?.[1] ?? '';
     const contar = async (desde = '2027-01-01', hasta = '2027-12-31') => (await s.e.sql(consulta, [desde, hasta]))[0];
-    expect(await contar()).toEqual({ cantidad: 0, importe: '0', ejemplos: null });
+    expect(await contar()).toEqual({ cantidad: 0, importe: '0.00', ejemplos: null });
     const declarada = await s.dictar([{ id: a, efectivo: '125.00', queda_a_favor: '20.00' }]);
     const paquete = await s.soloVender(a);
     const otro = await s.soloVender(a);
