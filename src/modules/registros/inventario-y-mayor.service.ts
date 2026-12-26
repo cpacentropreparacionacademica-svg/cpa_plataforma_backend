@@ -60,8 +60,9 @@ export class InventarioYMayorService {
                  'en_otra_cuenta', en_otra_cuenta::text) ORDER BY codigo)
                  FROM por_cuenta) AS cuentas,
               (SELECT json_agg(a) FROM (
-                 SELECT s.id_transaccion::text AS id_transaccion, t.fecha_transaccion AS fecha, t.glosa, s.neto::float8 AS importe
+                 SELECT s.id_transaccion::text AS id_transaccion, n.numero AS numero_asiento, t.fecha_transaccion AS fecha, t.glosa, s.neto::float8 AS importe
                    FROM solo_asiento s JOIN contabilidad.transaccion t USING (id_transaccion)
+                   LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
                   ORDER BY t.fecha_transaccion DESC, s.id_transaccion DESC LIMIT 100) a) AS asientos`,
       [general],
     )) as [{ cuentas: Fila[] | null; asientos: Fila[] | null }];
