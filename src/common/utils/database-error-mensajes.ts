@@ -1,3 +1,4 @@
+import { MENSAJES_DE_COMPRAS } from './database-error-mensajes-compras';
 /**
  * Mensajes para las restricciones que una persona puede provocar desde la pantalla.
  *
@@ -13,6 +14,7 @@ export interface MensajeRestriccion {
 }
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
+  ...MENSAJES_DE_COMPRAS,
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
   ck_declaraciones_pendientes: { code: 'DECLARACIONES_PENDIENTES', status: 409, field: 'motivo_pendientes' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
@@ -25,10 +27,6 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_lote_inactivo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_lote' },
   ck_bien_con_existencias: { code: 'EN_USO', status: 409, field: 'metodo_valuacion' },
   ck_clase_cobrada: { code: 'CLASE_YA_COBRADA', status: 409, field: 'estado_operativo' },
-  ck_pago_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'importe' },
-  ck_cuota_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'capital_amortizado' },
-  ck_cuota_con_asiento: { code: 'REGLA_NO_CUMPLIDA', status: 409, field: 'id_deuda' },
-  ck_deuda_anulada: { code: 'DEUDA_ANULADA', status: 409, field: 'id_deuda' },
   ck_cuenta_operativa_tipo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_cuenta' },
   ck_saldo_paquete: { code: 'SALDO_PAQUETE_INSUFICIENTE', status: 422, field: 'monto_paquete' },
   ux_venta_vigente_por_clase: { code: 'CLASE_YA_COBRADA', status: 409, field: 'id_clase_por_hora' },
@@ -182,6 +180,34 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     message: 'El nivel de especialidad se indica solo para tutores de colegiales.',
     field: 'nivel_estudiante_especialidad',
   },
+  // Conciliación bancaria (085)
+  ck_conciliacion_cerrada: { code: 'CONCILIACION_CERRADA', status: 409 },
+  ck_conciliacion_rastro: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
+  ck_conciliacion_ajena: { code: 'MOVIMIENTO_AJENO', status: 422 },
+  ck_conciliacion_en_orden: { code: 'MESES_EN_ORDEN', status: 409, field: 'mes' },
+  ck_conciliacion_cuadra: { code: 'CONCILIACION_NO_CUADRA', status: 409 },
+  ck_conciliacion_pendientes: { code: 'FALTA_MOTIVO', status: 422, field: 'motivo_pendientes' },
+  ck_cuenta_del_banco: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'cuentas' },
+  ck_cuenta_del_banco_en_uso: { code: 'EN_USO', status: 409, field: 'cuentas' },
+  ck_extracto_en_uso: { code: 'EXTRACTO_EN_USO', status: 409 },
+  ck_grupo_cuadra: { code: 'NO_SUMAN_LO_MISMO', status: 422, field: 'grupos' },
+  ux_conciliado_banco: {
+    message: 'Alguno de esos movimientos del banco ya está conciliado. Vuelve a cargar la lista.',
+    code: 'YA_CONCILIADO',
+    status: 409,
+  },
+  ux_conciliado_libro: {
+    message: 'Alguno de esos movimientos del libro ya está conciliado. Vuelve a cargar la lista.',
+    code: 'YA_CONCILIADO',
+    status: 409,
+  },
+  ux_cuenta_bancaria_nombre: {
+    message: 'Ya hay una cuenta bancaria con ese nombre.',
+    code: 'YA_EXISTE',
+    status: 409,
+    field: 'nombre',
+  },
+  ux_conciliacion_regla: { message: 'Ya hay una regla igual.', code: 'YA_EXISTE', status: 409, field: 'patron' },
   // Gestión contable (080): el mensaje también lo escribe la base.
   ck_asiento_de_gestion: { code: 'ASIENTO_DE_GESTION', status: 409 },
   ck_meses_en_orden: { code: 'MESES_EN_ORDEN', status: 409 },
@@ -236,7 +262,6 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ux_periodo_contable_codigo: { message: 'Ese periodo contable ya existe.', field: 'mes' },
   ux_transaccion_reversion_unica: { message: 'Ese asiento ya fue revertido.', code: 'DOCUMENTO_CONTABILIZADO' },
   ck_transaccion_venta_referencia: { message: 'La venta debe indicar qué se vendió o en qué tienda.' },
-  uq_regularizacion_vigente: { message: 'El contador ya revisó ese registro.', code: 'YA_REVISADO', status: 409 },
   ux_movimiento_detalle_devolucion: { message: 'Esa salida de inventario ya fue devuelta.' },
 };
 
