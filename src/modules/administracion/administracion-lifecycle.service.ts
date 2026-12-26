@@ -18,17 +18,20 @@ export class AdministracionLifecycleService {
   async registrarEmpleado(payload: Record<string, unknown>, authUserId?: string) {
     await this.assertPermission(authUserId, 'ADMINISTRACION.EMPLEADO.REGISTRAR');
     try {
-      const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.resolverPersona(manager, payload, authUserId);
-        const empleado = await this.insertEmpleado(manager, Number(persona.id_persona), this.extractEmpleadoPayload(payload), authUserId);
-        return { persona, empleado, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
-      });
+      const data = await this.dataSource.transaction((manager) => this.altaEmpleado(manager, payload, authUserId));
       return { success: true, message: 'Empleado registrado correctamente con persona base y ficha laboral.', data };
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
       if (httpException) throw httpException;
       throw error;
     }
+  }
+
+  /** La misma alta dentro de la transacción de quien llama, que ya comprobó el permiso. */
+  async altaEmpleado(manager: EntityManager, payload: Record<string, unknown>, authUserId?: string) {
+    const persona = await this.resolverPersona(manager, payload, authUserId);
+    const empleado = await this.insertEmpleado(manager, Number(persona.id_persona), this.extractEmpleadoPayload(payload), authUserId);
+    return { persona, empleado, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
   }
 
   private async assertPermission(authUserId: string | undefined, permissionCode: string): Promise<void> {
