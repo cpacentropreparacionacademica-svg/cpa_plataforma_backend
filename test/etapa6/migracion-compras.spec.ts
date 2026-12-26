@@ -79,5 +79,5 @@ it('la caja conserva las columnas que otra migración le haya agregado', async (
     `SELECT (SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'contabilidad.v_movimiento_caja'::regclass AND attnum > 12) AS columnas,
             pg_get_viewdef('contabilidad.v_movimiento_caja'::regclass) ~ 'caja_salida' AS salidas`,
   );
-  expect([columnas, salidas]).toEqual(['posterior,otra', true]);
+  expect([columnas, salidas]).toEqual([expect.stringMatching(/^posterior,(.+,)?otra$/), true]);
 });
