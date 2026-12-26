@@ -9,11 +9,11 @@ import { assertPasswordPolicy, generateTemporaryPassword } from '../../common/se
 import { GrantPolicyService, puedeNombrar } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { textoBuscado } from '../../common/repositories/busqueda-persona';
+import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
 import { sinTildes } from '../../common/utils/sql.util';
 import { CrearAccesoDto, NOMBRE_USUARIO } from './dto/acceso.dto';
-import { exigirPersona } from './persona-base.util';
 
 type Fila = Record<string, unknown>;
 
@@ -37,6 +37,7 @@ export class AccesoService {
     private readonly passwords: PasswordHasherService,
     private readonly grants: GrantPolicyService,
     private readonly permissions: PermissionService,
+    private readonly personas: PersonaVisibleService,
   ) {}
 
   /** Da acceso a un tutor, a un empleado o a cualquier persona ya registrada. */
@@ -57,7 +58,8 @@ export class AccesoService {
     }
     const data = await this.enTransaccion(async (manager) => {
       const idPersona = await this.personaDeLaFicha(manager, dto);
-      await exigirPersona(manager, idPersona);
+      // Una ficha de tutor o empleado sale de los candidatos, que esta función ya muestra.
+      await this.personas.exigir(manager, idPersona, (await this.esCandidato(manager, idPersona)) ? undefined : actorId);
       return this.crearUsuario(manager, { idPersona, nombreUsuario: dto.nombre_usuario, roles }, actorId);
     });
     return {
@@ -80,9 +82,13 @@ export class AccesoService {
       [nuevo.idPersona],
     )) as Fila[];
     if (existente) {
+      const veUsuarios =
+        !actorId || (await this.permissions.hasPermission(actorId, 'PERSONAS.PERSONA_USUARIO.READ', manager));
       throw new ErrorNegocio(
         HttpStatus.CONFLICT,
-        `Esta persona ya tiene acceso con el usuario ${String(existente.nombre_usuario)}.`,
+        veUsuarios
+          ? `Esta persona ya tiene acceso con el usuario ${String(existente.nombre_usuario)}.`
+          : 'Esta persona ya tiene acceso.',
         { code: 'YA_TIENE_ACCESO' },
       );
     }
@@ -172,6 +178,15 @@ export class AccesoService {
       ),
     ])) as [Array<{ total: number }>, Fila[]];
     return { success: true, message: 'Fichas sin acceso.', data: filas, total, limit, offset };
+  }
+
+  private async esCandidato(manager: EntityManager, idPersona: string): Promise<boolean> {
+    const fichas = (await manager.query(
+      `SELECT 1 FROM persona.persona_tutor WHERE id_persona = $1 AND estado_registro IS NOT FALSE
+        UNION ALL SELECT 1 FROM administracion.empleado e WHERE id_persona = $1 AND ${ACTIVO('e')} LIMIT 1`,
+      [idPersona],
+    )) as unknown[];
+    return fichas.length > 0;
   }
 
   private async personaDeLaFicha(manager: EntityManager, dto: CrearAccesoDto): Promise<string> {

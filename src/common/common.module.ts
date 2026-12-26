@@ -10,6 +10,7 @@ import { PasswordHasherService } from './security/password-hasher.service';
 import { OpaqueSessionService } from './services/opaque-session.service';
 import { GrantPolicyService } from './services/grant-policy.service';
 import { PermissionService } from './services/permission.service';
+import { PersonaVisibleService } from './services/persona-visible.service';
 import { RedisService } from './services/redis.service';
 import { ResourceMetadataService } from './services/resource-metadata.service';
 
@@ -19,6 +20,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
+    PersonaVisibleService,
     GrantPolicyService,
     OpaqueSessionService,
     RedisService,
@@ -34,6 +36,7 @@ import { ResourceMetadataService } from './services/resource-metadata.service';
     IdempotenciaService,
     ResourceMetadataService,
     PermissionService,
+    PersonaVisibleService,
     GrantPolicyService,
     OpaqueSessionService,
     RedisService,
