@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
+import { sinTildes } from '../../common/utils/sql.util';
 
 interface Lista {
   id: string;
@@ -57,7 +58,7 @@ export class SelectorPersonasService {
     const { id, nombre, desde } = LISTAS[tipo];
     const data: unknown = await this.dataSource.query(
       `SELECT ${id} AS id, ${nombre} AS nombre FROM ${desde}
-        WHERE ${activo('f')} AND ($1 = '' OR strpos(LOWER(${nombre}), LOWER($1)) > 0)
+        WHERE ${activo('f')} AND ($1 = '' OR strpos(${sinTildes(nombre)}, ${sinTildes('$1')}) > 0)
         ORDER BY 2, 1 LIMIT $2 OFFSET $3`,
       [search, limit, offset],
     );
