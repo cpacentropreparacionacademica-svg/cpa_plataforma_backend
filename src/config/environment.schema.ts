@@ -74,10 +74,14 @@ export function validateEnvironment(input: Environment): Environment {
   return environment;
 }
 
+/** Origen fijo de la app de iPhone de CPA. Ningún sitio web puede presentarse con él. */
+const ORIGEN_APP_IPHONE = 'capacitor://localhost';
+
 export function parseCorsOrigins(value: string): string[] {
   const origins = value.split(',').map((origin) => origin.trim()).filter(Boolean);
   for (const origin of origins) {
     if (origin.includes('*')) throw new Error('CORS_ORIGINS does not accept wildcards.');
+    if (origin === ORIGEN_APP_IPHONE) continue;
     /**
      * Un valor sin esquema (`ejemplo.com`) hacía que `new URL` lanzara un escueto
      * «Invalid URL» que ni nombra la variable. Al arrancar en un contenedor eso

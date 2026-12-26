@@ -31,6 +31,17 @@ describe('environment configuration', () => {
     ]);
   });
 
+  it('accepts the iPhone app origin only when it is listed and exact', () => {
+    expect(parseCorsOrigins('https://a.example.com,capacitor://localhost')).toEqual([
+      'https://a.example.com',
+      'capacitor://localhost',
+    ]);
+    expect(parseCorsOrigins('https://a.example.com')).not.toContain('capacitor://localhost');
+    for (const otro of ['capacitor://localhost/', 'capacitor://otro', 'ionic://localhost']) {
+      expect(() => parseCorsOrigins(otro)).toThrow('must be an exact HTTP(S) origin');
+    }
+  });
+
   it('fails closed when production authentication or secure cookies are disabled', () => {
     expect(() => validateEnvironment({
       NODE_ENV: 'production',
