@@ -83,28 +83,27 @@ export class DeclaracionesService extends UnionCobro {
     );
   }
 
-  async retirar(manager: EntityManager, idsCita: string[]): Promise<void> {
+  async retirar(manager: EntityManager, idsCita: string[], idPersona: string): Promise<void> {
     const vivas = (await manager.query(
-      `SELECT id_declaracion::text AS id, numero, estado, fecha::text AS fecha,
-              COALESCE(id_usuario_modificacion, id_usuario_creador)::text AS persona
+      `SELECT id_declaracion::text AS id, numero, estado, fecha::text AS fecha
          FROM contabilidad.declaracion_cobro WHERE id_cita = ANY ($1::bigint[]) AND estado <> 'RETIRADA'
         ORDER BY id_declaracion FOR UPDATE`,
       [idsCita],
-    )) as Array<{ id: string; numero: string; estado: string; fecha: string; persona: string }>;
-    for (const { id, numero, estado, fecha, persona } of vivas) {
+    )) as Array<{ id: string; numero: string; estado: string; fecha: string }>;
+    for (const { id, numero, estado, fecha } of vivas) {
       if (estado === 'CONFIRMADA') {
         throw conflicto(
           'NO_SE_PUEDE_DESHACER',
           `No se puede deshacer: contabilidad ya confirmó el cargo (${numero}). Pídele que anule su asiento.`,
         );
       }
-      await this.reservas.liberar(manager, { id, fecha, idPersona: persona });
+      await this.reservas.liberar(manager, { id, fecha, idPersona });
       await soltarReferencias(manager, numero);
       await manager.query(
         `UPDATE contabilidad.declaracion_cobro
-            SET estado = 'RETIRADA', observacion = NULL, efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL
-          WHERE id_declaracion = $1`,
-        [id],
+            SET estado = 'RETIRADA', observacion = NULL, efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL,
+                id_usuario_modificacion = $2 WHERE id_declaracion = $1`,
+        [id, idPersona],
       );
     }
   }

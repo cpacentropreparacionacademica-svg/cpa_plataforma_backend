@@ -9,13 +9,12 @@ import {
   bloquearTutor,
   conflicto,
   exigirClave,
+  exigirOtraPersona,
   falta,
   fechaDeDocumento,
   hoyDe,
-  noEncontrado,
   numerarAsientos,
   regla,
-  separacion,
   siguienteNumero,
   versionDeFila,
 } from '../cobros.comun';
@@ -143,11 +142,17 @@ export class LiquidacionesService {
       const fila = await this.tomar(manager, idPersona, id, cuerpo.version_fila, 'APROBADO');
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
       const [partida] = (await manager.query(
-        `SELECT p.id_partida::text AS id, p.fecha::text FROM contabilidad.partida_abierta p
+        `SELECT p.id_partida::text AS id, p.fecha::text, p.saldo::text FROM contabilidad.partida_abierta p
           WHERE p.id_transaccion = $1 AND p.entidad_tipo = 'TUTOR_CXP' AND p.saldo > 0`,
         [fila.id_transaccion_devengo],
-      )) as Array<{ id: string; fecha: string }>;
+      )) as Array<{ id: string; fecha: string; saldo: string }>;
       if (!partida) throw conflicto('SIN_DEUDA', `La liquidación ${fila.numero} ya no tiene saldo por pagar.`);
+      if (aCentavos(partida.saldo) !== aCentavos(fila.total)) {
+        throw conflicto(
+          'DOCUMENTO_CON_COBROS',
+          `De la liquidación ${fila.numero} ya se pagó una parte con otro asiento: faltan Bs ${partida.saldo}. Anula primero ese asiento.`,
+        );
+      }
       if (fecha < partida.fecha) {
         throw regla('FECHA_INVALIDA', 'fecha', `No se puede pagar antes de aprobarla (${partida.fecha}).`);
       }
@@ -233,11 +238,7 @@ export class LiquidacionesService {
 
   private async tomarTutor(manager: EntityManager, idPersona: string, idTutor: string): Promise<void> {
     await bloquearTutor(manager, idTutor);
-    const [tutor] = (await manager.query(`SELECT id_persona::text FROM persona.persona_tutor WHERE id_tutor = $1`, [
-      idTutor,
-    ])) as Array<{ id_persona: string }>;
-    if (!tutor) throw noEncontrado('No se encontró al tutor.');
-    if (tutor.id_persona === idPersona) throw separacion('Es tu propio pago: tiene que hacerlo otra persona.');
+    await exigirOtraPersona(manager, idTutor, idPersona, 'Es tu propio pago');
   }
 
   private async asentar(

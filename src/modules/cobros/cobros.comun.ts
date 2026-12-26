@@ -114,4 +114,13 @@ export const versionDeFila = (actual: unknown) =>
 export const separacion = (mensaje: string) =>
   new ErrorNegocio(HttpStatus.FORBIDDEN, mensaje, { code: 'SEPARACION_DE_FUNCIONES' });
 
+/** Nadie prepara, paga ni deshace lo que le toca cobrar o rendir. */
+export async function exigirOtraPersona(db: Db, idTutor: string, idPersona: string | undefined, que: string) {
+  const [tutor] = (await db.query(`SELECT id_persona::text FROM persona.persona_tutor WHERE id_tutor = $1`, [
+    idTutor,
+  ])) as Array<{ id_persona: string }>;
+  if (!tutor) throw noEncontrado('No se encontró al tutor.');
+  if (tutor.id_persona === idPersona) throw separacion(`${que}: tiene que hacerlo otra persona.`);
+}
+
 export { conflicto, falta, noEncontrado, regla };

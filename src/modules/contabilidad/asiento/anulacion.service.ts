@@ -20,7 +20,7 @@ export interface Anulado {
 /** Otro módulo que debe deshacer lo suyo cuando se revierte uno de sus asientos. */
 export interface GanchoAnulacion {
   /** Con la transacción abierta y antes de bloquear el asiento: toma sus bloqueos o lo impide. */
-  antes(manager: EntityManager, idTransaccion: string): Promise<void>;
+  antes(manager: EntityManager, idTransaccion: string, idPersona?: string): Promise<void>;
   despues(manager: EntityManager, idTransaccion: string, anulado: Anulado): Promise<void>;
 }
 
@@ -90,7 +90,7 @@ export class AnulacionService {
     soloVenta: boolean,
     user?: string,
   ) {
-    for (const gancho of this.ganchos) await gancho.antes(manager, String(id));
+    for (const gancho of this.ganchos) await gancho.antes(manager, String(id), user);
     const original = await this.repositorio.bloquearAsiento(manager, id);
     if (!original) throw new NotFoundException('No se encontró el asiento que quieres anular.');
     if (original.id_transaccion_revertida) {

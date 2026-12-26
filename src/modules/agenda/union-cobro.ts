@@ -35,6 +35,7 @@ export interface RebajaResuelta {
 export interface AlumnoDeCita {
   idCita: string;
   idEstudiante: string;
+  /** El día en que empezó de verdad; si todavía no empezó, el programado. */
   fecha: string;
 }
 export const llaveDeSaldo = (idCita: string, idEstudiante: string) => `${idCita}:${idEstudiante}`;
@@ -51,7 +52,7 @@ export abstract class UnionCobro {
   /** Primera declaración o corrección de una observada: lo decide quien la registra. */
   abstract registrar(manager: EntityManager, hecho: HechoAgenda): Promise<void>;
   /** Se deshizo la cancelación que originó el cargo. Sin declaración, no hace nada. */
-  abstract retirar(manager: EntityManager, idsCita: string[]): Promise<void>;
+  abstract retirar(manager: EntityManager, idsCita: string[], idPersona: string): Promise<void>;
   /** La clase ya se cerró: lo que estaba por autorizar pasa a descuento o a deuda. */
   abstract resolverRebaja(manager: EntityManager, rebaja: RebajaResuelta): Promise<void>;
   abstract leer(db: Db, idsCita: string[]): Promise<Map<string, DeclaracionDeCita>>;

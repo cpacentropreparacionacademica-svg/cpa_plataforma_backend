@@ -193,8 +193,12 @@ export class CitasLectura {
       ),
       this.union.saldos(
         db,
-        filas.flatMap(({ id_cita, fecha, alumnos }) =>
-          alumnos.map(({ id }) => ({ idCita: id_cita, idEstudiante: id, fecha })),
+        filas.flatMap(({ id_cita, fecha, hora_inicio_real, alumnos }) =>
+          alumnos.map(({ id }) => ({
+            idCita: id_cita,
+            idEstudiante: id,
+            fecha: hora_inicio_real?.slice(0, 10) ?? fecha,
+          })),
         ),
       ),
     ]);

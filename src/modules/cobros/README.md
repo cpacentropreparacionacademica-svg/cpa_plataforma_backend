@@ -38,7 +38,10 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Los minutos se reservan al cerrar y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
-- Quien declaró no confirma, y nadie liquida lo suyo.
+- Quien declaró no confirma, y nadie liquida lo suyo. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
+- Devolver una clase toma el bloqueo de su tutor, igual que preparar su liquidación: gana una de las dos.
+- Una liquidación se paga entera. Si una parte ya se pagó con un asiento manual, primero se anula ese asiento.
+- Una cuenta con movimientos no cambia de titular (079).
 - Nada se edita. `ReversionService` se engancha a la anulación de asientos: anular desde el libro o desde aquí hace lo mismo.
 - Un mes no se cierra con declaraciones observadas; con declaraciones por confirmar, solo dejando un motivo (077). Después se asientan con otra `fecha_contable` y ya no se pueden observar.
 - La declaración no crea `transaccion_venta`, así que aquí no se usa `cpa.agenda_motor`.

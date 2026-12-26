@@ -4,7 +4,15 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
 import { EstadoCitaService } from '../agenda/servicios/estado-cita.service';
 import { AnulacionService, Anulado, GanchoAnulacion } from '../contabilidad/asiento/anulacion.service';
-import { bloquearAlumnos, bloquearTutor, conflicto, exigirClave, hoyDe, soltarReferencias } from './cobros.comun';
+import {
+  bloquearAlumnos,
+  bloquearTutor,
+  conflicto,
+  exigirClave,
+  exigirOtraPersona,
+  hoyDe,
+  soltarReferencias,
+} from './cobros.comun';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
@@ -45,7 +53,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   /** Devuelve a la bandeja una declaración confirmada, tenga asiento o no. */
   devolverDeclaracion(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('declaracion.devolver', id, cuerpo, solicitud, async (manager) => {
-      await this.bloquearDeclaracion(manager, id);
+      await this.bloquearDeclaracion(manager, id, idPersona);
       const fila = await this.declaraciones.fila(manager, id);
       if (fila.estado !== 'CONFIRMADA') {
         throw conflicto('TRANSICION_NO_PERMITIDA', `La declaración ${fila.numero} no está confirmada.`);
@@ -100,12 +108,12 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   // ── Lo que pide el proceso contable ─────────────────────────────────────────────────────
 
   /** Antes de tocar el asiento: los bloqueos, en el orden de siempre, y lo que lo impide. */
-  async antes(manager: EntityManager, idTransaccion: string): Promise<void> {
+  async antes(manager: EntityManager, idTransaccion: string, idPersona?: string): Promise<void> {
     const documento = await this.documento(manager, idTransaccion);
     if (!documento) return;
     const { tipo, id, numero } = documento;
     if (tipo === 'DECLARACION') {
-      await this.bloquearDeclaracion(manager, id);
+      await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
     } else if (tipo === 'PAQUETE' || tipo === 'VENCIMIENTO') {
       await bloquearAlumnos(manager, [(await this.paquetes.uno(manager, id)).alumno.id]);
@@ -122,9 +130,9 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
         titular: { id: string };
       };
       if (de === 'ALUMNO') await bloquearAlumnos(manager, [titular.id]);
-      else await bloquearTutor(manager, titular.id);
+      else await this.bloquearAjeno(manager, titular.id, idPersona);
     } else {
-      await bloquearTutor(manager, (await this.liquidaciones.fila(manager, id)).tutor.id);
+      await this.bloquearAjeno(manager, (await this.liquidaciones.fila(manager, id)).tutor.id, idPersona);
       const { estado } = await this.liquidaciones.fila(manager, id);
       if (tipo === 'DEVENGO' && estado === 'PAGADO') {
         throw conflicto('LIQUIDACION_PAGADA', `La liquidación ${numero} ya se pagó. Anula primero su pago.`);
@@ -167,14 +175,21 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     return documento;
   }
 
-  private async bloquearDeclaracion(manager: EntityManager, id: string): Promise<void> {
+  /** El tutor también: mientras se prepara su liquidación, ninguna de sus clases deja de estar confirmada. */
+  private async bloquearDeclaracion(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
     await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
-    const { alumnos } = await this.declaraciones.fila(manager, id);
+    const { alumnos, tutor } = await this.declaraciones.fila(manager, id);
     await manager.query(`SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = $1 FOR UPDATE`, [id]);
     await bloquearAlumnos(
       manager,
       alumnos.map((alumno) => alumno.id),
     );
+    await this.bloquearAjeno(manager, tutor.id, idPersona);
+  }
+
+  private async bloquearAjeno(manager: EntityManager, idTutor: string, idPersona?: string): Promise<void> {
+    await bloquearTutor(manager, idTutor);
+    await exigirOtraPersona(manager, idTutor, idPersona, 'Es tu propio pago o tu propia clase');
   }
 
   /** Todo vuelve a como estaba antes de confirmar: horas reservadas, clase por confirmar y sin contar. */
