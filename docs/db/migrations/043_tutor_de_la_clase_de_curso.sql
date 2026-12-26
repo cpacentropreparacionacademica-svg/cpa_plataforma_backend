@@ -9,6 +9,15 @@
 --
 -- Datos: no modifica filas. Toda clase guardada ya cumple la referencia que queda. Idempotente.
 
+-- Con la API en marcha se espera el turno sin trabar a nadie. La función nace en la 050: en una
+-- base nueva, donde esta migración corre antes, todavía no hay a quién esperar.
+DO $do$
+BEGIN
+  IF to_regprocedure('infraestructura.fn_bloquear_para_migrar(text[], text)') IS NOT NULL THEN
+    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona_tutor', 'administracion.empleado', 'servicios_educativos.clase_curso'], 'ACCESS EXCLUSIVE');
+  END IF;
+END $do$;
+
 DO $do$
 DECLARE
   r record;

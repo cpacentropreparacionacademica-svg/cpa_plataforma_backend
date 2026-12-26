@@ -7,6 +7,15 @@
 -- conservan y se pueden cerrar, anular o corregir; la regla se exige al crear una clase o al
 -- cambiarla de espacio. Idempotente.
 
+-- Con la API en marcha se espera el turno sin trabar a nadie. La función nace en la 050: en una
+-- base nueva, donde esta migración corre antes, todavía no hay a quién esperar.
+DO $do$
+BEGIN
+  IF to_regprocedure('infraestructura.fn_bloquear_para_migrar(text[], text)') IS NOT NULL THEN
+    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.clase_por_hora'], 'SHARE ROW EXCLUSIVE');
+  END IF;
+END $do$;
+
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_exigir_aula()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $fn$
 BEGIN

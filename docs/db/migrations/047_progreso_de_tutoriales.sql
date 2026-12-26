@@ -9,6 +9,15 @@
 -- Datos: tabla nueva. Además corrige la descripción sembrada de un producto, que nombraba una
 -- tabla del sistema; si alguien ya la cambió, no se toca. Idempotente.
 
+-- Con la API en marcha se espera el turno sin trabar a nadie. La función nace en la 050: en una
+-- base nueva, donde esta migración corre antes, todavía no hay a quién esperar.
+DO $do$
+BEGIN
+  IF to_regprocedure('infraestructura.fn_bloquear_para_migrar(text[], text)') IS NOT NULL THEN
+    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona'], 'SHARE ROW EXCLUSIVE');
+  END IF;
+END $do$;
+
 CREATE TABLE IF NOT EXISTS seguridad.tutorial_progreso (
   id_persona               bigint       NOT NULL REFERENCES persona.persona (id_persona) ON DELETE CASCADE,
   tutorial_id              varchar(100) NOT NULL CHECK (tutorial_id <> ''),

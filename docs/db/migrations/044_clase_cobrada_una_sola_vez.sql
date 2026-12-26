@@ -19,6 +19,15 @@
 -- Datos: no modifica filas ni aborta. Los cobros cruzados anteriores se avisan aquí y se listan
 --   en docs/db/diagnostico-ventas-tienda-cuentas.sql (consulta 14). Idempotente.
 
+-- Con la API en marcha se espera el turno sin trabar a nadie. La función nace en la 050: en una
+-- base nueva, donde esta migración corre antes, todavía no hay a quién esperar.
+DO $do$
+BEGIN
+  IF to_regprocedure('infraestructura.fn_bloquear_para_migrar(text[], text)') IS NOT NULL THEN
+    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.clase_por_hora'], 'SHARE ROW EXCLUSIVE');
+  END IF;
+END $do$;
+
 -- Venta vigente del alumno por OTRA clase con el mismo tutor y horario cruzado. Una clase sin
 -- hora de salida sigue abierta: hasta que se cierre solo ocupa el momento en que empezó.
 CREATE OR REPLACE FUNCTION contabilidad.fn_venta_de_la_misma_clase(
