@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { busquedaPorPersona, textoBuscado } from './busqueda-persona';
+import { condicionDeBusqueda, filtrosFijos, textoDeBusqueda } from './filtros-de-lista';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
 import { columnaDeAutor, leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
@@ -169,7 +170,7 @@ export class CrudRepository {
     const qualify = (column: string) => (alias ? `${alias}.${quoteIdentifier(column)}` : quoteIdentifier(column));
     // Los aliases lógicos, por ejemplo infraestructura/aula, pueden imponer filtros
     // no editables por frontend. Esto evita exponer salas cuando la pantalla pide aulas.
-    const effectiveQuery: Record<string, unknown> = { ...query, ...(resource.defaultFilters || {}) };
+    const effectiveQuery: Record<string, unknown> = { ...query, ...filtrosFijos(resource, query) };
     const { limit, offset } = leerPaginacion(effectiveQuery);
     const filters: string[] = [];
     const values: unknown[] = [];
@@ -197,6 +198,12 @@ export class CrudRepository {
     if (buscado) {
       values.push(buscado);
       filters.push(busquedaPorPersona(columnNames, `$${values.length}`));
+    }
+
+    const texto = textoDeBusqueda(resource, query);
+    if (texto) {
+      values.push(texto);
+      filters.push(condicionDeBusqueda(resource.buscarEn as string[], `$${values.length}`));
     }
 
     const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';

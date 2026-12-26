@@ -7,10 +7,31 @@ import { AnulacionRepository } from './asiento/anulacion.repository';
 import { AnulacionService } from './asiento/anulacion.service';
 import { AsientoService } from './asiento/asiento.service';
 import { ContabilidadArchivoService } from './contabilidad-archivo.service';
+import { AperturaService } from './gestion/apertura.service';
+import { BalancesService } from './gestion/balances.service';
+import { CalculoCierreService } from './gestion/calculo-cierre.service';
+import { CierreService } from './gestion/cierre.service';
+import { ControlService } from './gestion/control.service';
+import { GestionRepository } from './gestion/gestion.repository';
+import { GestionesController } from './gestion/gestiones.controller';
+import { GestionesService } from './gestion/gestiones.service';
+import { ReaperturaService } from './gestion/reapertura.service';
+import { AsientosDelBancoService } from './conciliacion/asientos-del-banco.service';
+import { CierreBancarioService } from './conciliacion/cierre-bancario.service';
+import { ConciliacionController } from './conciliacion/conciliacion.controller';
+import { CuentasBancariasController } from './conciliacion/cuentas-bancarias.controller';
+import { CuentasBancariasService } from './conciliacion/cuentas-bancarias.service';
+import { EmparejamientosRepository } from './conciliacion/emparejamientos.repository';
+import { EmparejamientosService } from './conciliacion/emparejamientos.service';
+import { ExtractosRepository } from './conciliacion/extracto/extractos.repository';
+import { ExtractosService } from './conciliacion/extracto/extractos.service';
+import { PropuestasService } from './conciliacion/propuestas.service';
+import { ReglasService } from './conciliacion/reglas.service';
 import { CuentasEstudianteService } from './parte-clases/cuentas-estudiante.service';
 import { VentaClaseNormalizer } from './parte-clases/venta-clase.normalizer';
 import { VentaClaseRepository } from './parte-clases/venta-clase.repository';
 import { VentaClaseService } from './parte-clases/venta-clase.service';
+import { ContabilidadComprobacionService } from './reportes/contabilidad-comprobacion.service';
 import { ContabilidadEstadosFinancierosService } from './reportes/contabilidad-estados-financieros.service';
 import { ContabilidadLibrosService } from './reportes/contabilidad-libros.service';
 import { ContabilidadPeriodosService } from './reportes/contabilidad-periodos.service';
@@ -26,21 +47,47 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
 @Module({
   imports: [CommonModule, SharedCrudModule],
   /**
-   * ContabilidadReportesController va PRIMERO a propósito.
+   * Los reportes, las gestiones y la conciliación van PRIMERO a propósito.
    * ContabilidadController declara rutas comodín `:resourcePath/:id`, que capturarían
    * `GET /api/contabilidad/reportes/libro-diario` y responderían «recurso no encontrado».
    * Nest resuelve las rutas en el orden en que se registran los controladores.
    */
-  controllers: [ContabilidadReportesController, VentaProductoController, AnulacionController, ContabilidadController],
+  controllers: [
+    ContabilidadReportesController,
+    GestionesController,
+    CuentasBancariasController,
+    ConciliacionController,
+    VentaProductoController,
+    AnulacionController,
+    ContabilidadController,
+  ],
   providers: [
     AsientoService,
     AnulacionService,
     AnulacionRepository,
+    GestionRepository,
+    GestionesService,
+    BalancesService,
+    AperturaService,
+    ControlService,
+    CalculoCierreService,
+    CierreService,
+    ReaperturaService,
+    CuentasBancariasService,
+    ExtractosRepository,
+    ExtractosService,
+    PropuestasService,
+    EmparejamientosRepository,
+    EmparejamientosService,
+    AsientosDelBancoService,
+    ReglasService,
+    CierreBancarioService,
     CuentasEstudianteService,
     VentaClaseNormalizer,
     VentaClaseRepository,
     VentaClaseService,
     ContabilidadArchivoService,
+    ContabilidadComprobacionService,
     ContabilidadLibrosService,
     ContabilidadEstadosFinancierosService,
     ContabilidadPeriodosService,
