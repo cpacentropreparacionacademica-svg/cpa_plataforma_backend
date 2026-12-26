@@ -162,7 +162,7 @@ export class DeudasService {
       if (partes.capital > debido) {
         throw cuerpo.error(
           'capital',
-          `Solo se debe ${aTexto(debido)}. Revisa cuánto de la cuota baja la deuda.`,
+          `Solo se deben ${bs(debido)}. Revisa cuánto de la cuota baja la deuda.`,
           'MAYOR_AL_SALDO',
           CONFLICT,
         );

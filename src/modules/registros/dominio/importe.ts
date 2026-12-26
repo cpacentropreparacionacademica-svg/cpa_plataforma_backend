@@ -11,7 +11,7 @@ export function centavos(texto: unknown): number {
 }
 
 export const aTexto = (valor: number): string => (valor / 100).toFixed(2);
-export const bs = (valor: number): string => `Bs ${aTexto(valor)}`;
+export const bs = (valor: number): string => `Bs ${aTexto(valor).replace('.', ',')}`;
 
 /** Un importe del formulario en centavos. Vacío vale cero. */
 export function importe(cuerpo: Cuerpo, campo: string): number {
