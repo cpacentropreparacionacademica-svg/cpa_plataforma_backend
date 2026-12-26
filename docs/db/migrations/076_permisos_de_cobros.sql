@@ -3,8 +3,11 @@
 --   Permisos de cobros, paquetes, deudas y liquidaciones, y su reparto por rol, copiados de
 --   `src/common/permisos/`. Solo agrega: a nadie se le quita nada.
 --
---   Mover dinero es del contador; dirección, administración y auditoría lo consultan. El tutor ve
---   el efectivo que él mismo debe entregar.
+--   Mover dinero es del contador; dirección, administración y auditoría lo consultan. Los paquetes los
+--   venden además caja y administración, y el contador confirma ese dinero. El tutor ve el efectivo que
+--   él mismo debe entregar.
+--   Acordar un precio al agendar es de coordinación y administración; autorizar lo que pasa del
+--   límite sigue siendo de quien ya lo tenía. Quien hoy autoriza conserva también lo de acordar.
 -- Idempotente.
 
 CREATE TEMP TABLE tmp_permiso_cobros (codigo text PRIMARY KEY, descripcion text, roles text[]) ON COMMIT DROP;
@@ -23,8 +26,10 @@ INSERT INTO tmp_permiso_cobros VALUES
    '{CONTADOR, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL}'),
   ('CONTABILIDAD.PAQUETE.READ', 'Ver los paquetes de horas vendidos y su kardex',
    '{DIRECCION, ADMINISTRACION, CONTADOR, AUDITOR_LECTURA, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL, AUXILIAR_CONTABLE}'),
-  ('CONTABILIDAD.PAQUETE.VENDER', 'Vender y prorrogar paquetes de horas',
-   '{CONTADOR, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL}'),
+  ('CONTABILIDAD.PAQUETE.VENDER', 'Vender paquetes de horas y corregir sus propias ventas',
+   '{DIRECCION, ADMINISTRACION, CONTADOR, CAJERO, SUPER_ADMIN, ADMIN_GENERAL, CONTADOR_GENERAL, ENCARGADO_TIENDA}'),
+  ('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR', 'Acordar el precio de un alumno al agendar',
+   '{DIRECCION, ADMINISTRACION, COORDINADOR_ACADEMICO, SUPER_ADMIN, ADMIN_GENERAL, DIRECTOR_ACADEMICO}'),
   ('SERVICIOS_EDUCATIVOS.MOTIVO_REBAJA.CREATE', 'Crear motivo rebaja',
    '{DIRECCION, ADMINISTRACION, SUPER_ADMIN, ADMIN_GENERAL}'),
   ('SERVICIOS_EDUCATIVOS.MOTIVO_REBAJA.READ', 'Ver motivo rebaja',
@@ -59,4 +64,25 @@ SELECT r.id_rol, p.id_permiso
   FROM tmp_permiso_cobros t
   JOIN seguridad.permiso p ON p.codigo = t.codigo
   JOIN seguridad.rol r ON r.codigo = ANY (t.roles) AND r.clase <> 'PERSONALIZADO'
+ON CONFLICT (id_rol, id_permiso) DO NOTHING;
+
+-- Quien ya autorizaba descuentos los escribía al agendar: conserva las dos cosas, también si su rol
+-- es propio de la instalación o el permiso lo tiene (o se le negó) a título personal.
+INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
+SELECT rp.id_rol, nuevo.id_permiso
+  FROM seguridad.rol_permiso rp JOIN seguridad.permiso previo ON previo.id_permiso = rp.id_permiso
+  JOIN seguridad.permiso nuevo ON nuevo.codigo = 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR'
+ WHERE previo.codigo = 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'
+ON CONFLICT (id_rol, id_permiso) DO NOTHING;
+INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
+SELECT up.id_persona, nuevo.id_permiso, up.permitido
+  FROM seguridad.usuario_permiso up JOIN seguridad.permiso previo ON previo.id_permiso = up.id_permiso
+  JOIN seguridad.permiso nuevo ON nuevo.codigo = 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR'
+ WHERE previo.codigo = 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'
+ON CONFLICT (id_persona, id_permiso) DO NOTHING;
+
+-- Para vender un paquete hay que elegir al alumno. El cajero ya podía; quien lleva la tienda, no.
+INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
+SELECT r.id_rol, p.id_permiso FROM seguridad.rol r CROSS JOIN seguridad.permiso p
+ WHERE r.codigo = 'ENCARGADO_TIENDA' AND r.clase <> 'PERSONALIZADO' AND p.codigo = 'PERSONAS.SELECTOR.READ'
 ON CONFLICT (id_rol, id_permiso) DO NOTHING;

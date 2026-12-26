@@ -25,16 +25,19 @@ CREATE TABLE IF NOT EXISTS contabilidad.recibo_cobro (
   efectivo           numeric(12,2) NOT NULL DEFAULT 0 CHECK (efectivo >= 0),
   qr                 numeric(12,2) NOT NULL DEFAULT 0 CHECK (qr >= 0),
   referencia_qr      varchar(80),
+  saldo_a_favor      numeric(12,2) NOT NULL DEFAULT 0 CHECK (saldo_a_favor >= 0),
   observacion        varchar(200),
   id_transaccion     bigint NOT NULL UNIQUE REFERENCES contabilidad.transaccion (id_transaccion),
   fecha_registro     timestamptz NOT NULL DEFAULT now(),
   id_usuario_creador bigint,
   CONSTRAINT ck_recibo_titular CHECK (num_nonnulls(id_estudiante, id_tutor) = 1),
-  CONSTRAINT ck_recibo_importe CHECK (efectivo + qr > 0),
+  CONSTRAINT ck_recibo_importe CHECK (efectivo + qr + saldo_a_favor > 0),
+  CONSTRAINT ck_recibo_saldo_a_favor CHECK (saldo_a_favor = 0 OR id_estudiante IS NOT NULL),
   CONSTRAINT ck_recibo_referencia CHECK (qr = 0 OR btrim(referencia_qr) <> '')
 );
 COMMENT ON TABLE contabilidad.recibo_cobro IS
   'Cobro de una deuda. Está anulado si su asiento tiene inverso; no se edita.';
+COMMENT ON COLUMN contabilidad.recibo_cobro.saldo_a_favor IS 'Parte que no es dinero nuevo: se pagó con lo que el alumno ya tenía a favor.';
 CREATE INDEX IF NOT EXISTS ix_recibo_cobro_estudiante ON contabilidad.recibo_cobro (id_estudiante, fecha) WHERE id_estudiante IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_recibo_cobro_tutor ON contabilidad.recibo_cobro (id_tutor, fecha) WHERE id_tutor IS NOT NULL;
 CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON contabilidad.recibo_cobro

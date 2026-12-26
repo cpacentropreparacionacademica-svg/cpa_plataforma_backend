@@ -4,7 +4,7 @@
 --   La rebaja vive en un solo lugar, `cita_estudiante.descuento_*`: quién la dio, cuándo y por qué.
 --   * Hasta `agenda_regla.rebaja_maxima_porcentaje` del precio de lista vale sin esperar a nadie.
 --   * Lo que pasa de ahí queda en `descuento_por_autorizar`, que calcula esta base al guardar.
---     Administración lo aprueba, o lo rechaza y pasa a ser deuda del alumno.
+--     Administración lo aprueba, o lo rechaza: se quita solo ese exceso y pasa a ser deuda del alumno.
 --   * `declaracion_alumno.por_autorizar` lo lleva a la bandeja: ni descuento ni deuda hasta que se
 --     decida, y mientras tanto la declaración no se confirma.
 -- Datos: los descuentos que ya existen los autorizó administración y siguen autorizados.
@@ -135,7 +135,7 @@ ALTER TABLE contabilidad.declaracion_alumno
   DROP CONSTRAINT IF EXISTS ck_declaracion_cuadra,
   DROP CONSTRAINT IF EXISTS ck_declaracion_descuento;
 ALTER TABLE contabilidad.declaracion_alumno
-  ADD CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + debe + descuento + por_autorizar = precio),
+  ADD CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento + por_autorizar = precio),
   ADD CONSTRAINT ck_declaracion_descuento
     CHECK (descuento + por_autorizar = 0 OR (btrim(descuento_motivo) <> '' AND descuento_por IS NOT NULL));
 COMMENT ON COLUMN contabilidad.declaracion_alumno.por_autorizar IS
@@ -144,14 +144,14 @@ COMMENT ON COLUMN contabilidad.declaracion_alumno.por_autorizar IS
 ALTER TABLE contabilidad.declaracion_evento DROP CONSTRAINT IF EXISTS declaracion_evento_tipo_check;
 ALTER TABLE contabilidad.declaracion_evento
   ADD CONSTRAINT declaracion_evento_tipo_check CHECK (tipo = ANY (ARRAY['DECLARADA', 'CORREGIDA', 'CONTADA', 'OBSERVADA',
-    'CONFIRMADA', 'DEVUELTA', 'RETIRADA', 'REBAJA_APROBADA', 'REBAJA_RECHAZADA']::text[]));
+    'CONFIRMADA', 'DEVUELTA', 'RETIRADA', 'REBAJA_APROBADA', 'REBAJA_RECHAZADA', 'SALDO_A_FAVOR']::text[]));
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_declaracion_evento()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE
   v_tipo text := CASE
     WHEN TG_OP = 'INSERT' THEN 'DECLARADA'
-    WHEN NEW.version > OLD.version THEN COALESCE(NULLIF(current_setting('cpa.rebaja', true), ''), 'CORREGIDA')
+    WHEN NEW.version > OLD.version THEN COALESCE(NULLIF(current_setting('cpa.evento', true), ''), 'CORREGIDA')
     WHEN OLD.estado = 'CONFIRMADA' THEN 'DEVUELTA'
     WHEN NEW.estado = 'OBSERVADA' AND (OLD.estado, OLD.observacion) IS DISTINCT FROM (NEW.estado, NEW.observacion) THEN 'OBSERVADA'
     WHEN NEW.estado <> OLD.estado THEN NEW.estado
@@ -162,7 +162,7 @@ BEGIN
       (id_declaracion, tipo, version, id_usuario, motivo, efectivo_recibido, qr_recibido, id_transaccion)
     VALUES (NEW.id_declaracion, v_tipo, NEW.version, COALESCE(NEW.id_usuario_modificacion, NEW.id_usuario_creador),
       CASE WHEN v_tipo = 'OBSERVADA' THEN NEW.observacion
-           WHEN v_tipo = 'DEVUELTA' OR v_tipo LIKE 'REBAJA%' THEN left(NULLIF(current_setting('cpa.motivo', true), ''), 300)
+           WHEN v_tipo IN ('DEVUELTA', 'SALDO_A_FAVOR') OR v_tipo LIKE 'REBAJA%' THEN left(NULLIF(current_setting('cpa.motivo', true), ''), 300)
            WHEN v_tipo IN ('DECLARADA', 'CORREGIDA') THEN NEW.declarada_motivo END,
       NEW.efectivo_recibido, NEW.qr_recibido, CASE v_tipo WHEN 'DEVUELTA' THEN OLD.id_transaccion ELSE NEW.id_transaccion END);
   END IF;

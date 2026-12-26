@@ -8,10 +8,12 @@
 --   RETIRADA: se deshizo la cancelación que la originó. Conserva su número.
 --
 -- Qué garantiza la base:
---   * efectivo + QR + paquete + debe + descuento = precio, por alumno y al centavo;
+--   * efectivo + QR + paquete + saldo a favor + debe + descuento = precio, por alumno y al centavo;
 --   * cada corrección es una versión nueva; las anteriores quedan completas;
 --   * quien declaró no confirma, y lo confirmado solo vuelve atrás si su asiento se anuló;
---   * una cita tiene una sola declaración viva, y una referencia de QR un solo documento.
+--   * una cita tiene una sola declaración viva;
+--   * un pago por QR se puede repartir entre varios documentos (dos hermanos, una clase y un paquete),
+--     y la suma de sus partes nunca pasa de lo que se pagó.
 -- Que una clase del calendario no se cobre además por el parte lo garantiza la 064: la declaración
 -- no crea ventas, así que nadie necesita saltarse esa regla.
 --
@@ -40,14 +42,62 @@ BEGIN
   END LOOP;
 END $do$;
 
-CREATE TABLE IF NOT EXISTS contabilidad.referencia_qr (
-  referencia     varchar(80) PRIMARY KEY,
-  documento      varchar(20) NOT NULL,
-  fecha_registro timestamptz NOT NULL DEFAULT now()
+-- ── Pagos por QR ─────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS contabilidad.pago_qr (
+  referencia         varchar(80) PRIMARY KEY,
+  monto              numeric(12,2) NOT NULL CHECK (monto > 0),
+  monto_escrito      boolean NOT NULL DEFAULT false,
+  corregido_por      bigint,
+  corregido_en       timestamptz,
+  motivo_correccion  varchar(200),
+  fecha_registro     timestamptz NOT NULL DEFAULT now(),
+  id_usuario_creador bigint,
+  CONSTRAINT ck_pago_qr_correccion CHECK (num_nonnulls(corregido_por, corregido_en, motivo_correccion) IN (0, 3))
 );
-COMMENT ON TABLE contabilidad.referencia_qr IS
-  'Un pago por QR respalda un solo documento vigente. Se guarda en mayúsculas y sin separadores; al anular se libera.';
-CREATE INDEX IF NOT EXISTS ix_referencia_qr_documento ON contabilidad.referencia_qr (documento);
+COMMENT ON TABLE contabilidad.pago_qr IS
+  'Un pago por QR y cuánto fue. La referencia se guarda en mayúsculas y sin separadores. Sin documentos vigentes, desaparece.';
+COMMENT ON COLUMN contabilidad.pago_qr.monto_escrito IS
+  'Alguien escribió el total del pago. Si no, es lo que suman sus partes y el pago está agotado.';
+
+CREATE TABLE IF NOT EXISTS contabilidad.pago_qr_parte (
+  referencia     varchar(80) NOT NULL REFERENCES contabilidad.pago_qr (referencia),
+  documento      varchar(20) NOT NULL,
+  importe        numeric(12,2) NOT NULL CHECK (importe > 0),
+  fecha_registro timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (referencia, documento)
+);
+COMMENT ON TABLE contabilidad.pago_qr_parte IS
+  'Qué parte de un pago por QR usa cada documento vigente: declaración, paquete o recibo. Al anularlo se suelta.';
+CREATE INDEX IF NOT EXISTS ix_pago_qr_parte_documento ON contabilidad.pago_qr_parte (documento);
+
+-- La fila del pago hace de turno: dos documentos que lo usan a la vez se esperan, y el segundo cuenta al primero.
+CREATE OR REPLACE FUNCTION contabilidad.fn_pago_qr_alcanza()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_monto numeric;
+  v_partes numeric;
+BEGIN
+  IF TG_TABLE_NAME = 'pago_qr' THEN
+    v_monto := NEW.monto;
+    SELECT COALESCE(SUM(p.importe), 0) INTO v_partes FROM contabilidad.pago_qr_parte p WHERE p.referencia = NEW.referencia;
+  ELSE
+    SELECT q.monto INTO v_monto FROM contabilidad.pago_qr q WHERE q.referencia = NEW.referencia FOR UPDATE;
+    SELECT COALESCE(SUM(p.importe), 0) + NEW.importe INTO v_partes FROM contabilidad.pago_qr_parte p
+     WHERE p.referencia = NEW.referencia AND p.documento <> NEW.documento;
+  END IF;
+  IF v_partes > v_monto THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_pago_qr_alcanza',
+      MESSAGE = format('Ese pago por QR fue de Bs %s y se quisieron usar Bs %s.', v_monto, v_partes);
+  END IF;
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_pago_qr_alcanza BEFORE UPDATE ON contabilidad.pago_qr
+  FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_pago_qr_alcanza();
+CREATE OR REPLACE TRIGGER trg_pago_qr_alcanza BEFORE INSERT OR UPDATE ON contabilidad.pago_qr_parte
+  FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_pago_qr_alcanza();
+
+-- ── Declaraciones ────────────────────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS contabilidad.declaracion_cobro (
   id_declaracion          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -100,19 +150,36 @@ CREATE TABLE IF NOT EXISTS contabilidad.declaracion_alumno (
   referencia_qr    varchar(80),
   minutos_paquete  integer NOT NULL CHECK (minutos_paquete >= 0),
   valor_paquete    numeric(12,2) NOT NULL CHECK (valor_paquete >= 0),
+  saldo_a_favor    numeric(12,2) NOT NULL DEFAULT 0 CHECK (saldo_a_favor >= 0),
   debe             numeric(12,2) NOT NULL CHECK (debe >= 0),
   descuento        numeric(12,2) NOT NULL CHECK (descuento >= 0),
   descuento_motivo varchar(200),
   descuento_por    bigint,
   PRIMARY KEY (id_declaracion, version, id_estudiante),
-  CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + debe + descuento = precio),
+  CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento = precio),
   CONSTRAINT ck_declaracion_referencia CHECK (qr = 0 OR btrim(referencia_qr) <> ''),
   CONSTRAINT ck_declaracion_minutos CHECK (minutos_paquete > 0 OR valor_paquete = 0),
   CONSTRAINT ck_declaracion_descuento CHECK (descuento = 0 OR (btrim(descuento_motivo) <> '' AND descuento_por IS NOT NULL))
 );
 COMMENT ON TABLE contabilidad.declaracion_alumno IS 'Lo declarado por alumno en cada versión. No se edita: se agrega otra versión.';
 COMMENT ON COLUMN contabilidad.declaracion_alumno.precio IS 'Lo que corresponde cobrar: el precio de la clase, o el cargo si faltó o canceló tarde.';
+COMMENT ON COLUMN contabilidad.declaracion_alumno.saldo_a_favor IS
+  'Lo que se paga con dinero que el alumno ya tenía a favor. Queda apartado mientras la declaración espera.';
 CREATE INDEX IF NOT EXISTS ix_declaracion_alumno_estudiante ON contabilidad.declaracion_alumno (id_estudiante);
+CREATE INDEX IF NOT EXISTS ix_declaracion_alumno_a_favor ON contabilidad.declaracion_alumno (id_estudiante) WHERE saldo_a_favor > 0;
+
+-- Lo que un alumno puede usar de su saldo a favor en esa fecha: lo que ya tenía ese día menos lo que
+-- apartaron las clases sin confirmar, salvo la que se está cerrando o corrigiendo.
+CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_a_favor(p_estudiante bigint, p_fecha date, p_cita bigint DEFAULT NULL)
+RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT GREATEST(
+    COALESCE((SELECT -SUM(p.saldo) FROM contabilidad.partida_abierta p
+               WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = p_estudiante AND p.saldo < 0 AND p.fecha <= p_fecha), 0)
+    - COALESCE((SELECT SUM(a.saldo_a_favor) FROM contabilidad.declaracion_alumno a
+                  JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+                 WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
+                   AND d.id_cita IS DISTINCT FROM p_cita), 0), 0)::numeric(12,2)
+$fn$;
 
 CREATE TABLE IF NOT EXISTS contabilidad.declaracion_evento (
   id_evento      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -197,7 +264,7 @@ CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON con
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_historial_inmutable();
 
 SELECT seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass)
-  FROM unnest(ARRAY['referencia_qr', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;
+  FROM unnest(ARRAY['pago_qr', 'pago_qr_parte', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;
 
 -- ── Lo que ya había ──────────────────────────────────────────────────────────────────────
 

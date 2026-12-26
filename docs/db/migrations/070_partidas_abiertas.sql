@@ -14,7 +14,8 @@
 --
 -- Reglas:
 --   * un cobro cancela las partidas que indique quien lo registra; sin indicarlas, las más antiguas;
---   * lo que sobra queda como partida negativa: saldo a favor;
+--   * lo que sobra queda como partida negativa: saldo a favor. Un cargo nuevo no lo gasta solo: se
+--     usa cuando alguien lo elige (`cpa.partidas_a_favor`), y anular ese uso lo devuelve;
 --   * al anular el documento que originó una partida, ésta debe estar sin cobros; si los tiene,
 --     se anula antes el cobro. Al anular un cobro, las partidas vuelven a deber lo que debían.
 --
@@ -106,6 +107,16 @@ BEGIN
   UPDATE contabilidad.partida_abierta SET aplicado = aplicado + p_importe WHERE id_partida = p_partida;
 END $fn$;
 
+-- Los asientos vigentes que usaron una partida: signo 1, los que la cobraron; -1, los que gastaron ese saldo a favor.
+CREATE OR REPLACE FUNCTION contabilidad.fn_partida_usada_en(p_partida bigint, p_signo integer)
+RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT string_agg(COALESCE(n.numero, s.id_transaccion::text), ', ' ORDER BY s.id_transaccion)
+    FROM (SELECT a.id_transaccion FROM contabilidad.partida_aplicacion a JOIN contabilidad.transaccion t USING (id_transaccion)
+           WHERE a.id_partida = p_partida AND sign(a.importe) = p_signo
+             AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = t.id_transaccion)
+           GROUP BY 1) s LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
+$fn$;
+
 -- `p_estricto` falso solo al recorrer la historia: ahí no se rechaza lo que ya ocurrió.
 CREATE OR REPLACE FUNCTION contabilidad.fn_partida_registrar(
   p_movimiento contabilidad.transaccion_movimiento_cuenta, p_estricto boolean)
@@ -116,6 +127,7 @@ DECLARE
   v_resto numeric;
   v_parte numeric;
   v_elegidas jsonb := COALESCE(NULLIF(current_setting('cpa.partidas', true), ''), '{}')::jsonb;
+  v_a_favor jsonb := COALESCE(NULLIF(current_setting('cpa.partidas_a_favor', true), ''), '{}')::jsonb;
   p record;
 BEGIN
   SELECT a.entidad_tipo, a.id_persona_estudiante, a.id_persona_tutor INTO v_titular
@@ -148,11 +160,37 @@ BEGIN
         v_resto := v_resto - v_parte;
       END LOOP;
       -- Y el saldo a favor que dejó desaparece.
-      FOR p IN SELECT id_partida, saldo FROM contabilidad.partida_abierta
-                WHERE id_cuenta = p_movimiento.id_cuenta AND id_transaccion = v_asiento.revertida AND saldo < 0
+      FOR p IN SELECT id_partida, saldo, aplicado FROM contabilidad.partida_abierta
+                WHERE id_cuenta = p_movimiento.id_cuenta AND id_transaccion = v_asiento.revertida AND importe < 0
                 ORDER BY id_partida FOR UPDATE LOOP
         EXIT WHEN v_resto = 0;
+        IF p_estricto AND p.aplicado < 0 AND NOT EXISTS (
+             SELECT 1 FROM contabilidad.partida_aplicacion a
+              WHERE a.id_partida = p.id_partida AND a.id_transaccion = v_asiento.id_transaccion) THEN
+          RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_partida_con_cobros',
+            MESSAGE = format('De este saldo a favor ya se usaron Bs %s (asiento %s). Anula primero ese documento.', -p.aplicado,
+              contabilidad.fn_partida_usada_en(p.id_partida, -1));
+        END IF;
         v_parte := LEAST(-p.saldo, v_resto);
+        CONTINUE WHEN v_parte <= 0;
+        PERFORM contabilidad.fn_partida_aplicar(p.id_partida, v_asiento.id_transaccion, p_movimiento.id_movimiento, v_asiento.fecha, -v_parte);
+        v_resto := v_resto - v_parte;
+      END LOOP;
+    ELSE
+      -- El saldo a favor que se eligió usar. Lo que este mismo asiento ya tomó no se toma otra vez.
+      FOR p IN SELECT b.id_partida, -b.saldo AS disponible, e.value::numeric + COALESCE((
+                        SELECT SUM(a.importe) FROM contabilidad.partida_aplicacion a
+                         WHERE a.id_partida = b.id_partida AND a.id_transaccion = v_asiento.id_transaccion), 0) AS importe
+                 FROM jsonb_each_text(v_a_favor) e JOIN contabilidad.partida_abierta b ON b.id_partida = e.key::bigint
+                WHERE b.id_cuenta = p_movimiento.id_cuenta AND b.importe < 0
+                ORDER BY b.fecha, b.id_partida FOR UPDATE OF b LOOP
+        EXIT WHEN v_resto = 0;
+        CONTINUE WHEN p.importe <= 0;
+        IF p.importe > p.disponible THEN
+          RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_saldo_a_favor',
+            MESSAGE = format('De ese saldo a favor quedan Bs %s. No se guardó nada.', p.disponible);
+        END IF;
+        v_parte := LEAST(p.importe, v_resto);
         PERFORM contabilidad.fn_partida_aplicar(p.id_partida, v_asiento.id_transaccion, p_movimiento.id_movimiento, v_asiento.fecha, -v_parte);
         v_resto := v_resto - v_parte;
       END LOOP;
@@ -171,15 +209,23 @@ BEGIN
           RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_partida_con_cobros',
             MESSAGE = format('Sobre este saldo ya se registró %s de Bs %s (asiento %s). Anula primero ese documento.',
               CASE WHEN v_titular.entidad_tipo = 'TUTOR_CXP' THEN 'un pago' ELSE 'un cobro' END, p.aplicado,
-              (SELECT string_agg(COALESCE(n.numero, s.id_transaccion::text), ', ' ORDER BY s.id_transaccion)
-                 FROM (SELECT a.id_transaccion FROM contabilidad.partida_aplicacion a
-                         JOIN contabilidad.transaccion t USING (id_transaccion)
-                        WHERE a.id_partida = p.id_partida AND a.importe > 0
-                          AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = t.id_transaccion)
-                        GROUP BY 1) s LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)));
+              contabilidad.fn_partida_usada_en(p.id_partida, 1));
         END IF;
         v_parte := LEAST(p.saldo, v_resto);
         CONTINUE WHEN v_parte <= 0;
+        PERFORM contabilidad.fn_partida_aplicar(p.id_partida, v_asiento.id_transaccion, p_movimiento.id_movimiento, v_asiento.fecha, v_parte);
+        v_resto := v_resto - v_parte;
+      END LOOP;
+      -- Se anula el uso de un saldo a favor: vuelve a estar disponible.
+      FOR p IN
+        SELECT a.id_partida, -SUM(a.importe) AS importe
+          FROM contabilidad.partida_aplicacion a JOIN contabilidad.partida_abierta b USING (id_partida)
+         WHERE b.id_cuenta = p_movimiento.id_cuenta AND b.importe < 0
+           AND a.id_transaccion IN (v_asiento.revertida, v_asiento.id_transaccion)
+         GROUP BY a.id_partida HAVING SUM(a.importe) < 0 ORDER BY a.id_partida
+      LOOP
+        EXIT WHEN v_resto = 0;
+        v_parte := LEAST(p.importe, v_resto);
         PERFORM contabilidad.fn_partida_aplicar(p.id_partida, v_asiento.id_transaccion, p_movimiento.id_movimiento, v_asiento.fecha, v_parte);
         v_resto := v_resto - v_parte;
       END LOOP;

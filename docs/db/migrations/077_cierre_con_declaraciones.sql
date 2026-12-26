@@ -5,6 +5,8 @@
 --     cerrado ya no podría.
 --   * Con declaraciones por confirmar se cierra solo dejando un motivo. Quedan en la bandeja y se
 --     asientan después con otra fecha contable.
+--   * Los paquetes vendidos y sin confirmar cuentan igual. Los observados también piden solo el
+--     motivo: corregir cómo se pagó no escribe en el mes, así que cerrarlo no los deja atrapados.
 -- Datos: no cambia ninguno. Los periodos ya cerrados quedan como están.
 -- Idempotente.
 
@@ -14,7 +16,7 @@ ALTER TABLE contabilidad.periodo_contable
   ADD COLUMN IF NOT EXISTS motivo_pendientes varchar(200),
   ADD COLUMN IF NOT EXISTS pendientes_al_cerrar integer;
 COMMENT ON COLUMN contabilidad.periodo_contable.pendientes_al_cerrar IS
-  'Declaraciones por confirmar que quedaban en el último cierre. Nulo: ninguna.';
+  'Declaraciones y paquetes por confirmar que quedaban en el último cierre. Nulo: ninguno.';
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_declaraciones_resueltas()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -25,6 +27,8 @@ BEGIN
   SELECT COUNT(*) FILTER (WHERE estado = 'OBSERVADA'), COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')
     INTO v_observadas, v_pendientes
     FROM contabilidad.declaracion_cobro WHERE fecha BETWEEN NEW.fecha_inicio AND NEW.fecha_fin;
+  v_pendientes := v_pendientes + (SELECT COUNT(*) FROM contabilidad.paquete_alumno
+    WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND fecha_venta BETWEEN NEW.fecha_inicio AND NEW.fecha_fin);
   IF v_observadas > 0 THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_declaraciones_pendientes',
       MESSAGE = format('El periodo %s tiene %s cobro(s) observado(s) que el tutor todavía no corrigió.', NEW.codigo, v_observadas);

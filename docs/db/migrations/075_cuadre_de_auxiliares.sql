@@ -65,6 +65,32 @@ SELECT 'RESERVA_NO_COINCIDE', d.numero, format('Declaró %s minutos y tiene %s',
                        FROM contabilidad.paquete_movimiento m WHERE m.id_declaracion = d.id_declaracion) k ON true
  WHERE a.minutos <> COALESCE(k.minutos, 0)
 UNION ALL
+SELECT 'VALOR_DE_PAQUETE', p.numero, format('Kardex: Bs %s reservados y Bs %s usados', k.reservado, k.usado)
+  FROM contabilidad.paquete_alumno p
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(SUM(CASE WHEN m.tipo IN ('RESERVA', 'DEVOLUCION') THEN m.valor WHEN m.tipo IN ('LIBERACION', 'CONSUMO') THEN -m.valor END), 0) AS reservado,
+           COALESCE(SUM(CASE WHEN m.tipo IN ('CONSUMO', 'VENCIMIENTO') THEN m.valor WHEN m.tipo IN ('DEVOLUCION', 'REACTIVACION') THEN -m.valor END), 0) AS usado
+      FROM contabilidad.paquete_movimiento m WHERE m.id_paquete_alumno = p.id_paquete_alumno) k
+ WHERE (k.reservado, k.usado) IS DISTINCT FROM (p.valor_reservado, p.valor_usado)
+UNION ALL
+-- Lo que un paquete dejó en una caja es lo que se cobró por él; anulado, nada.
+SELECT 'CAJA_DE_PAQUETE', p.numero, format('Cobrado Bs %s y en caja Bs %s', p.efectivo + p.qr, k.importe)
+  FROM contabilidad.paquete_alumno p
+  CROSS JOIN LATERAL (SELECT COALESCE(SUM(q.efectivo + q.qr), 0) AS importe FROM contabilidad.caja_paquete q
+                       WHERE q.id_paquete_alumno = p.id_paquete_alumno) k
+ WHERE p.id_tienda IS NOT NULL AND k.importe <> CASE p.estado WHEN 'ANULADO' THEN 0 ELSE p.efectivo + p.qr END
+UNION ALL
+-- Cada parte de un pago por QR es de un documento vigente, por lo que ese documento dice.
+SELECT 'QR_Y_DOCUMENTO', COALESCE(x.documento, q.documento), format('Declara Bs %s y tiene Bs %s del pago por QR', COALESCE(x.qr, 0), COALESCE(q.importe, 0))
+  FROM (SELECT d.numero AS documento, SUM(a.qr) AS qr FROM contabilidad.declaracion_cobro d
+          JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
+         WHERE d.estado <> 'RETIRADA' GROUP BY d.numero HAVING SUM(a.qr) > 0
+        UNION ALL SELECT p.numero, p.qr FROM contabilidad.paquete_alumno p WHERE p.estado <> 'ANULADO' AND p.qr > 0
+        UNION ALL SELECT r.numero, r.qr FROM contabilidad.recibo_cobro r
+         WHERE r.qr > 0 AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = r.id_transaccion)) x
+  FULL JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY documento) q USING (documento)
+ WHERE x.qr IS DISTINCT FROM q.importe
+UNION ALL
 SELECT 'CONTADOR_DE_PAQUETE', p.numero, format('Kardex: %s reservados, %s usados, %s vencidos', k.reservados, k.usados, k.vencidos)
   FROM contabilidad.paquete_alumno p
   CROSS JOIN LATERAL (
