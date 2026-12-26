@@ -43,7 +43,12 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_liquidacion_cuadra: { code: 'AUXILIAR_NO_CUADRA', status: 409 },
   ck_paquete_separacion: { code: 'SEPARACION_DE_FUNCIONES', status: 403 },
   ck_paquete_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
-  ck_pago_qr_alcanza: { code: 'QR_EXCEDE_DISPONIBLE', status: 409, field: 'qr' },
+  ck_pago_qr_alcanza: {
+    message: 'Ese pago por QR ya no alcanza. Actualiza la pantalla.',
+    code: 'QR_EXCEDE_DISPONIBLE',
+    status: 409,
+    field: 'qr',
+  },
   ck_saldo_a_favor: { code: 'SALDO_A_FAVOR_INSUFICIENTE', status: 422, field: 'saldo_a_favor' },
   ck_paquete_en_uso: { code: 'PAQUETE_USADO', status: 409 },
   ck_paquete_minutos: {

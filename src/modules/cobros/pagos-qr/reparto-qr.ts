@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
-import { ErrorNegocio } from '../../../common/errors/error-negocio';
+import { DetalleError, detalleDeError, ErrorNegocio } from '../../../common/errors/error-negocio';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+import { leerCuentaDeAcceso } from '../../../common/permisos/permisos-efectivos';
 import type { Db } from '../cobros.comun';
 import { normalizarReferencia } from '../dominio/cuadre';
 
@@ -111,15 +112,21 @@ async function asignar(db: Db, documento: string, idPersona: string, pedido: Ped
     let monto = aCentavos(pago.monto);
     if (total !== null && total !== monto) {
       // Lo que alguien escribió no se cambia por otra declaración: lo corrige contabilidad, con el banco delante.
-      if (pago.monto_escrito || total < asignado) throw distinto(monto, asignado, documentos, total, index);
+      if (pago.monto_escrito || total < asignado) {
+        throw await rechazo(db, idPersona, distinto(monto, asignado, documentos, total, index));
+      }
       await db.query(`UPDATE contabilidad.pago_qr SET monto = $2, monto_escrito = true WHERE referencia = $1`, [
         clave,
         aImporte(total),
       ]);
       monto = total;
     }
-    if (monto === asignado) throw agotado(monto, documentos, pago.monto_escrito, index);
-    if (importe > monto - asignado) throw excede(monto, asignado, documentos, importe, index);
+    if (monto === asignado) {
+      throw await rechazo(db, idPersona, agotado(monto, documentos, pago.monto_escrito, index));
+    }
+    if (importe > monto - asignado) {
+      throw await rechazo(db, idPersona, excede(monto, asignado, documentos, importe, index));
+    }
   }
   await db.query(`INSERT INTO contabilidad.pago_qr_parte (referencia, documento, importe) VALUES ($1, $2, $3)`, [
     clave,
@@ -144,6 +151,23 @@ async function soltar(db: Db, documentos: string[], referencias: string[]): Prom
         AND NOT EXISTS (SELECT 1 FROM contabilidad.pago_qr_parte p WHERE p.referencia = q.referencia)`,
     [referencias],
   );
+}
+
+/**
+ * Con qué documentos se comparte un pago, y por cuánto, lo ve quien puede ver la bandeja. A los demás
+ * se les dice que ese pago ya no alcanza y cuánto queda.
+ */
+async function rechazo(db: Db, idPersona: string, completo: ErrorNegocio): Promise<ErrorNegocio> {
+  const { superUsuario, permisos } = await leerCuentaDeAcceso(db, idPersona);
+  if (superUsuario || permisos.has('CONTABILIDAD.DECLARACION.READ')) return completo;
+  const { code, field, index, disponible } = detalleDeError(completo, completo.getStatus()) as DetalleError & {
+    disponible: string;
+  };
+  const mensaje =
+    code === 'QR_TOTAL_DISTINTO'
+      ? `Ese pago por QR está registrado con otro total. Quedan Bs ${disponible} por usar. Revisa el comprobante o consulta a contabilidad.`
+      : `Ese pago por QR ya no alcanza: quedan Bs ${disponible}. Revisa el número y el total del comprobante, o consulta a contabilidad.`;
+  return new ErrorNegocio(HttpStatus.CONFLICT, mensaje, { code, field, index, datos: { disponible } });
 }
 
 const datos = (monto: number, asignado: number, documentos: string[]) => ({

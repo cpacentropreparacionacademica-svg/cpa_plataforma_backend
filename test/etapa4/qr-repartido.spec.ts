@@ -54,14 +54,21 @@ describe('Un pago por QR para varias clases', () => {
 
     const agotado = await intento([conQr(2, { qr: '5.00', debe: '100.00' })], HORAS[2]);
     expect(error(agotado)).toEqual([409, 'REFERENCIA_QR_REPETIDA']);
-    expect(agotado.body.error).toMatchObject({ index: 0, disponible: '0.00', documentos: [una.numero, dos.numero] });
+    expect(agotado.body.error).toMatchObject({ index: 0, disponible: '0.00', field: 'referencia_qr' });
+    // Contabilidad sí ve con qué se comparte.
+    const suyo = await s.conta('paquetes', {
+      ...{ id_estudiante: s.alumnos[2], minutos: 60, precio: '5.00', qr: '5.00', referencia_qr: 'HNOS-1' },
+    });
+    expect(error(suyo)).toEqual([409, 'REFERENCIA_QR_REPETIDA']);
+    expect(suyo.body.error).toMatchObject({ total: '210.00', documentos: [una.numero, dos.numero] });
+    expect(suyo.body.message).toContain(una.numero);
   });
 
   it('nunca pasa de lo pagado, ni por un centavo; lo que cabe, sí', async () => {
     await dictar([conQr(0, { qr_total: '150.00' })]);
     const pasa = await intento([conQr(1, { qr: '45.01', debe: '59.99' })], HORAS[1]);
     expect(error(pasa)).toEqual([409, 'QR_EXCEDE_DISPONIBLE']);
-    expect(pasa.body.error).toMatchObject({ field: 'qr', index: 0, disponible: '45.00', total: '150.00' });
+    expect(pasa.body.error).toMatchObject({ field: 'qr', index: 0, disponible: '45.00' });
     await dictar([conQr(1, { qr: '45.00', debe: '60.00' })], HORAS[2]);
     expect(await pagoQr()).toMatchObject({ disponible: '0.00' });
     const corto = await intento([conQr(2, { referencia_qr: 'OTRO', qr_total: '104.99' })], HORAS[3]);
@@ -76,7 +83,7 @@ describe('Un pago por QR para varias clases', () => {
     expect(await pagoQr()).toMatchObject({ total: '210.00', total_escrito: true, disponible: '0.00' });
     const distinto = await intento([conQr(2, { qr_total: '315.00' })], HORAS[3]);
     expect(error(distinto)).toEqual([409, 'QR_TOTAL_DISTINTO']);
-    expect(distinto.body.error).toMatchObject({ field: 'qr_total', total: '210.00' });
+    expect(distinto.body.error).toMatchObject({ field: 'qr_total', disponible: '0.00' });
   });
 
   it('el contador corrige el total mirando el banco, nunca por debajo de lo usado', async () => {
@@ -105,6 +112,58 @@ describe('Un pago por QR para varias clases', () => {
     ];
     const mal = await intento(dos, HORAS[1]);
     expect([...error(mal), mal.body.error.index]).toEqual([409, 'QR_TOTAL_DISTINTO', 1]);
+  });
+});
+
+describe('Lo que se cuenta de un pago ajeno', () => {
+  /** Un pago de 250 con 145 por usar, repartido en la clase de otro tutor. */
+  const ajeno = () => dictar([conQr(0, { qr_total: '250.00' })], ['09:00', '10:30', 'beto']);
+  const sinDetalle = (respuesta: Response, codigo: string, documento: string) => {
+    expect(error(respuesta)).toEqual([409, codigo]);
+    const { message, error: detalle } = respuesta.body;
+    expect(message).toContain('145.00');
+    expect(detalle.disponible).toBe('145.00');
+    for (const dato of ['total', 'asignado', 'documentos']) expect(detalle).not.toHaveProperty(dato);
+    for (const dato of [documento, '105.00', '250.00']) expect(JSON.stringify(respuesta.body)).not.toContain(dato);
+  };
+
+  it('a un tutor, solo que ya no alcanza y cuánto queda', async () => {
+    const { numero } = await ajeno();
+    const pasa = [conQr(1, { qr: '80.00', debe: '25.00' }), conQr(2, { qr: '80.00', debe: '25.00' })];
+    sinDetalle(await intento(pasa, HORAS[1]), 'QR_EXCEDE_DISPONIBLE', numero);
+    const otroTotal = [conQr(1, { qr: '80.00', debe: '25.00', qr_total: '300.00' })];
+    sinDetalle(await intento(otroTotal, HORAS[2]), 'QR_TOTAL_DISTINTO', numero);
+  });
+
+  it('a quien vende en caja, lo mismo; a contabilidad, con qué se comparte', async () => {
+    const { numero } = await ajeno();
+    const [{ id }] = await s.e.sql(
+      `INSERT INTO servicios_educativos.paquetes_producto_educativo (nombre_paquete, cantidad_horas_paquete, precio_paquete)
+       VALUES ('Cuatro horas', 4, 180) RETURNING id_paquete::text AS id`,
+    );
+    const venta = { id_estudiante: s.alumnos[1], id_paquete: id, qr: '180.00', referencia_qr: 'HNOS-1' };
+    const cajero = await crearUsuario(s.e, ['CAJERO']);
+    sinDetalle(await s.conta('paquetes', venta, cajero), 'QR_EXCEDE_DISPONIBLE', numero);
+    const completo = await s.conta('paquetes', venta);
+    expect(completo.body.error).toMatchObject({ total: '250.00', asignado: '105.00', documentos: [numero] });
+    expect(completo.body.message).toContain(numero);
+  });
+});
+
+describe('Un comprobante sin letras ni números', () => {
+  it.each(['--', '.', '# /'])('«%s» no identifica un pago: ni clase, ni paquete, ni recibo', async (referencia_qr) => {
+    const NO = [400, 'DATO_INVALIDO'];
+    const [a, b] = s.alumnos;
+    const clase = await intento([conQr(0, { referencia_qr })], HORAS[0]);
+    expect([...error(clase), clase.body.error.field, clase.body.error.index]).toEqual([...NO, 'referencia_qr', 0]);
+    const qr = { qr: '10.00', referencia_qr };
+    expect(error(await s.conta('paquetes', { id_estudiante: b, minutos: 60, precio: '10.00', ...qr }))).toEqual(NO);
+    await s.confirmar(
+      await s.declaracion((await s.e.sql(`SELECT id_cita::text AS id FROM servicios_educativos.cita`))[0].id),
+    );
+    expect(error(await s.conta(`deudas/${a}/cobros`, qr))).toEqual(NO);
+    // Si no paga por QR, lo escrito ahí no cuenta.
+    expect((await s.conta(`deudas/${a}/cobros`, { efectivo: '10.00', referencia_qr })).status).toBe(201);
   });
 });
 

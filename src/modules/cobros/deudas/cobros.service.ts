@@ -19,7 +19,7 @@ import {
   siguienteNumero,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
-import { exigirQuedaAFavor } from '../dominio/cuadre';
+import { exigirQuedaAFavor, referenciaDeQr } from '../dominio/cuadre';
 import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import type { CobrarDto } from './deudas.dto';
@@ -49,13 +49,12 @@ export class CobrosService {
       const aFavor = aCentavos(cuerpo.saldo_a_favor);
       const queda = aCentavos(cuerpo.queda_a_favor);
       const total = efectivo + qr + aFavor;
-      const referencia = cuerpo.referencia_qr?.trim() || null;
       if (total === 0) throw falta('efectivo', 'Indica cuánto paga en efectivo, por QR o con su saldo a favor.');
       if (aFavor + queda && !esAlumno) {
         const campo = aFavor ? 'saldo_a_favor' : 'queda_a_favor';
         throw regla('REGLA_NO_CUMPLIDA', campo, 'El saldo a favor es de los alumnos.');
       }
-      if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
+      const referencia = referenciaDeQr(cuerpo.referencia_qr, qr);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
 
       if (esAlumno) await bloquearAlumnos(manager, [deudor.id]);
@@ -65,7 +64,7 @@ export class CobrosService {
       }
       await exigirSinRepetir(manager, 'RECIBO', cuerpo.es_otra, [
         ...[esAlumno ? deudor.id : null, esAlumno ? null : deudor.id, fecha, aImporte(efectivo), aImporte(qr)],
-        ...[aImporte(aFavor), qr > 0 ? referencia : null],
+        ...[aImporte(aFavor), referencia],
       ]);
       const pendientes = (
         await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
