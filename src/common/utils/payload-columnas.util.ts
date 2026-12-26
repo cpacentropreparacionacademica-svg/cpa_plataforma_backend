@@ -45,7 +45,8 @@ const estaVacio = (valor: unknown) => valor === null || (typeof valor === 'strin
  *   - al crear, un vacío en una columna con valor por defecto deja que la base lo ponga;
  *   - fechas y horas: ver `fecha-negocio.util.ts`.
  *
- * Los campos que no son columnas de la tabla se ignoran, como hasta ahora.
+ * Los campos que no son columnas de la tabla se ignoran, y los de auditoría también: quién y
+ * cuándo los pone el servidor.
  */
 export function prepararPayload(
   tabla: Tabla,
@@ -66,12 +67,13 @@ export function prepararPayload(
     });
   }
 
+  const autor = columnaDeAutor(columnas);
   const resultado: Record<string, unknown> = {};
   for (const columna of columnas) {
     const { columnName } = columna;
     const valor = payload[columnName];
     if (valor === undefined) continue;
-    if (modo === 'actualizar' && CAMPOS_DE_AUDITORIA.has(columnName)) continue;
+    if (CAMPOS_DE_AUDITORIA.has(columnName) || columnName === autor) continue;
 
     if (!estaVacio(valor)) {
       resultado[columnName] = convertir(tabla, columna, valor);
@@ -87,6 +89,13 @@ export function prepararPayload(
     }
   }
   return resultado;
+}
+
+/** Unas tablas guardan quién creó la fila en `id_usuario_creador` y otras, más antiguas, en `id_usuario`. */
+export function columnaDeAutor(columnas: ReadonlyArray<{ columnName: string }>): string | undefined {
+  const tiene = (nombre: string) => columnas.some(({ columnName }) => columnName === nombre);
+  if (tiene('id_usuario_creador')) return 'id_usuario_creador';
+  return tiene('id_usuario') && tiene('id_usuario_modificacion') ? 'id_usuario' : undefined;
 }
 
 /** PostgreSQL también acepta 'NaN', '0x1' o '1_0'. Un NaN guardado contamina todas las sumas. */

@@ -1,0 +1,131 @@
+import { RESOURCES } from '../../modules/resource-registry';
+
+export interface OpcionMenu {
+  codigo: string;
+  titulo: string;
+  acciones: string[];
+}
+export interface AreaMenu {
+  codigo: string;
+  titulo: string;
+  opciones: OpcionMenu[];
+}
+
+const AREAS: Array<[codigo: string, titulo: string]> = [
+  ['tutor', 'Mi trabajo'],
+  ['servicios_educativos', 'Clases y cursos'],
+  ['personas', 'Personas'],
+  ['inventario', 'Inventario y tienda'],
+  ['contabilidad', 'Contabilidad'],
+  ['deuda', 'Deudas'],
+  ['administracion', 'Personal'],
+  ['infraestructura', 'Sucursales y aulas'],
+  ['societario', 'Sociedad'],
+  ['reportes', 'Reportes'],
+  ['seguridad', 'Accesos y auditoría'],
+];
+
+/** Recursos que se crean con un proceso propio y no con el alta genérica. */
+const ALTA_PROPIA: Record<string, string> = {
+  'administracion/empleado': 'ADMINISTRACION.EMPLEADO.REGISTRAR',
+  'contabilidad/transaccion': 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
+  'contabilidad/venta-clase-registro': 'CONTABILIDAD.VENTA_CLASE.REGISTRAR',
+  'personas/estudiante': 'PERSONAS.ESTUDIANTE.REGISTRAR',
+  'personas/tutor': 'PERSONAS.TUTOR.REGISTRAR',
+  'personas/usuario': 'PERSONAS.USUARIO.REGISTRAR',
+};
+
+type Proceso = [area: string, codigo: string, titulo: string, acciones: Record<string, string>];
+
+/** Pantallas que no son el listado de una tabla. La primera acción es la que permite entrar. */
+const PROCESOS: Proceso[] = [
+  ['tutor', 'tutor/clases', 'Mis clases', { ver: 'TUTORIA.CLASES.VER', cerrar: 'TUTORIA.CLASES.CERRAR' }],
+  [
+    'tutor',
+    'tutor/clases-curso',
+    'Mis clases de curso',
+    { ver: 'TUTORIA.CLASES.VER', asistencia: 'TUTORIA.ASISTENCIA.REGISTRAR' },
+  ],
+  ['tutor', 'tutor/horarios', 'Mis horarios', { ver: 'TUTORIA.HORARIOS.VER' }],
+  ['tutor', 'tutor/estudiantes', 'Mis estudiantes', { ver: 'TUTORIA.ESTUDIANTES.VER' }],
+  ['tutor', 'tutor/pagos', 'Mis pagos', { ver: 'TUTORIA.PAGOS.VER' }],
+  ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
+  ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
+  ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
+  [
+    'contabilidad',
+    'periodos',
+    'Periodos contables',
+    {
+      ver: 'CONTABILIDAD.PERIODO.READ',
+      crear: 'CONTABILIDAD.PERIODO.CREATE',
+      cerrar: 'CONTABILIDAD.PERIODO.CERRAR',
+      reabrir: 'CONTABILIDAD.PERIODO.REABRIR',
+    },
+  ],
+  ['reportes', 'reportes/resumen', 'Resumen contable', { ver: 'CONTABILIDAD.DASHBOARD.READ' }],
+  ['reportes', 'reportes/libro-diario', 'Libro diario', { ver: 'CONTABILIDAD.LIBRO_DIARIO.READ' }],
+  ['reportes', 'reportes/libro-mayor', 'Libro mayor', { ver: 'CONTABILIDAD.LIBRO_MAYOR.READ' }],
+  ['reportes', 'reportes/comprobacion', 'Balance de comprobación', { ver: 'CONTABILIDAD.BALANCE_COMPROBACION.READ' }],
+  ['reportes', 'reportes/resultados', 'Estado de resultados', { ver: 'CONTABILIDAD.ESTADO_RESULTADOS.READ' }],
+  ['reportes', 'reportes/balance', 'Balance general', { ver: 'CONTABILIDAD.BALANCE_GENERAL.READ' }],
+  [
+    'seguridad',
+    'accesos',
+    'Dar acceso',
+    {
+      ver: 'PERSONAS.USUARIO.REGISTRAR',
+      roles: 'SISTEMA.USUARIOS.ASIGNAR_ROL',
+      clave_temporal: 'SISTEMA.USUARIOS.RESET_PASSWORD',
+    },
+  ],
+  ['seguridad', 'auditoria', 'Auditoría', { ver: 'AUDITORIA.VER' }],
+];
+
+const titulo = (entidad: string) => {
+  const texto = entidad.replaceAll('_', ' ');
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+};
+
+/** Solo lo que se puede usar: una opción sin permiso de entrada no aparece. */
+export function construirMenu(permisos: ReadonlySet<string>, esTutor: boolean): AreaMenu[] {
+  const opciones: Array<OpcionMenu & { area: string }> = [];
+  const agregar = (area: string, codigo: string, nombre: string, acciones: Record<string, string | undefined>) => {
+    const permitidas = Object.keys(acciones).filter((accion) => permisos.has(acciones[accion] ?? ''));
+    if (permitidas[0] !== Object.keys(acciones)[0]) return;
+    opciones.push({ area, codigo, titulo: nombre, acciones: permitidas });
+  };
+
+  for (const [area, codigo, nombre, acciones] of PROCESOS) {
+    if (area !== 'tutor' || esTutor) agregar(area, codigo, nombre, acciones);
+  }
+  for (const recurso of RESOURCES) {
+    const codigo = `${recurso.routeModule}/${recurso.routePath}`;
+    agregar(recurso.routeModule, codigo, titulo(recurso.entity), {
+      ver: recurso.permissions?.read,
+      crear: ALTA_PROPIA[codigo] ?? recurso.permissions?.create,
+      editar: recurso.permissions?.update,
+    });
+  }
+  return AREAS.map(([codigo, nombre]) => ({
+    codigo,
+    titulo: nombre,
+    opciones: opciones.filter(({ area }) => area === codigo).map(({ area: _area, ...opcion }) => opcion),
+  })).filter((area) => area.opciones.length > 0);
+}
+
+const INICIO: Array<[rol: string, inicio: string]> = [
+  ['DIRECCION', 'direccion'],
+  ['ADMINISTRACION', 'administracion'],
+  ['CONTADOR', 'contabilidad'],
+  ['COORDINADOR_ACADEMICO', 'coordinacion'],
+  ['TUTOR_DOCENTE', 'tutor'],
+  ['CAJERO', 'caja'],
+  ['AUDITOR_LECTURA', 'auditoria'],
+];
+
+/** Pantalla de llegada según el rol; con varios, manda el de más alcance. */
+export function pantallaDeInicio(roles: string[], superUsuario: boolean): string {
+  if (superUsuario) return 'direccion';
+  return INICIO.find(([rol]) => roles.includes(rol))?.[1] ?? 'general';
+}

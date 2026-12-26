@@ -33,6 +33,8 @@ interface OpcionesLlamada {
 interface OpcionesEntorno {
   /** Consulta los permisos sembrados en la base en vez de concederlos todos. */
   permisosReales?: boolean;
+  /** El CRUD responde sin escribir: para recorrer rutas sin preparar datos. */
+  sinEscribir?: boolean;
   /** Se ejecuta sobre la base vacía, antes de migrar: sirve para partir de una versión anterior. */
   preparar?: (cliente: Client) => Promise<void>;
 }
@@ -91,7 +93,7 @@ async function levantar(base: string, opcionesEntorno: OpcionesEntorno): Promise
     AUTH_REQUIRED: 'true',
     RATE_LIMIT_MAX: '100000',
     PUBLIC_RATE_LIMIT_MAX: '100000',
-    SMOKE_DRY_RUN_CRUD_WRITES: 'false',
+    SMOKE_DRY_RUN_CRUD_WRITES: String(opcionesEntorno.sinEscribir ?? false),
   });
   const migrado = spawnSync('node', ['scripts/migrate-prod.js'], { cwd: RAIZ, env: process.env, encoding: 'utf8' });
   const migracion = `${migrado.stdout}${migrado.stderr}`;

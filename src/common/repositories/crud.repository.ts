@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
-import { leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
+import { columnaDeAutor, leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
 import { toHttpDatabaseException } from '../utils/database-error.util';
 import { stripSensitiveFields } from '../security/sensitive-fields';
 
@@ -211,13 +211,10 @@ export class CrudRepository {
     payload: Record<string, unknown>,
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
-    const columns = await this.metadata.getColumns(resource);
-    const columnNames = await this.metadata.getColumnNames(resource);
+    const columns = await this.metadata.getColumns(resource, manager);
     const cleanPayload = prepararPayload(resource, { ...payload, ...(resource.defaultCreateValues || {}) }, columns, 'crear');
-
-    if (authUserId && columnNames.has('id_usuario_creador') && cleanPayload.id_usuario_creador === undefined) {
-      cleanPayload.id_usuario_creador = authUserId;
-    }
+    const autor = columnaDeAutor(columns);
+    if (authUserId && autor) cleanPayload[autor] = authUserId;
 
     if (Object.keys(cleanPayload).length === 0) {
       throw new BadRequestException('No existen campos válidos para crear el registro.');
@@ -248,8 +245,8 @@ export class CrudRepository {
       return this.updatePersonaChild(manager, resource, idValues, payload, authUserId);
     }
 
-    const columnNames = await this.metadata.getColumnNames(resource);
-    const cleanPayload = prepararPayload(resource, payload, await this.metadata.getColumns(resource), 'actualizar');
+    const columnNames = await this.metadata.getColumnNames(resource, manager);
+    const cleanPayload = prepararPayload(resource, payload, await this.metadata.getColumns(resource, manager), 'actualizar');
 
     for (const primaryKey of resource.primaryKeys) {
       delete cleanPayload[primaryKey];
@@ -295,8 +292,8 @@ export class CrudRepository {
     payload: Record<string, unknown>,
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
-    const childColumns = await this.metadata.getColumnNames(resource);
-    const childClean = prepararPayload(resource, payload, await this.metadata.getColumns(resource), 'actualizar');
+    const childColumns = await this.metadata.getColumnNames(resource, manager);
+    const childClean = prepararPayload(resource, payload, await this.metadata.getColumns(resource, manager), 'actualizar');
     for (const primaryKey of resource.primaryKeys) {
       delete childClean[primaryKey];
     }
@@ -308,7 +305,7 @@ export class CrudRepository {
     const personaClean = prepararPayload(
       PERSONA_METADATA_RESOURCE,
       personaPayload,
-      await this.metadata.getColumns(PERSONA_METADATA_RESOURCE),
+      await this.metadata.getColumns(PERSONA_METADATA_RESOURCE, manager),
       'actualizar',
     );
 
@@ -351,7 +348,7 @@ export class CrudRepository {
     ].join(', ');
 
     if (hasPersonaChanges && idPersona !== undefined && idPersona !== null) {
-      const personaColumns = await this.metadata.getColumnNames(PERSONA_METADATA_RESOURCE);
+      const personaColumns = await this.metadata.getColumnNames(PERSONA_METADATA_RESOURCE, manager);
       if (authUserId && personaColumns.has('id_usuario_modificacion')) personaClean.id_usuario_modificacion = authUserId;
       if (personaColumns.has('fecha_modificacion')) personaClean.fecha_modificacion = new Date();
 

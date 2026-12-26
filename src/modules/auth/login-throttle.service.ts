@@ -44,7 +44,13 @@ export class LoginThrottleService {
     const ownKey = `login:account-ip:${account}:${ip}`;
     const ipKey = `login:ip:${ip}`;
     await this.limiter.reserve(ownKey, maximum, this.windowMs(), LOGIN_MESSAGE);
-    await this.limiter.reserve(ipKey, getPositiveInteger(this.config, 'LOGIN_RATE_LIMIT_IP_MAX', 30), this.windowMs(), LOGIN_MESSAGE);
+    try {
+      await this.limiter.reserve(ipKey, getPositiveInteger(this.config, 'LOGIN_RATE_LIMIT_IP_MAX', 30), this.windowMs(), LOGIN_MESSAGE);
+    } catch (error) {
+      // La clave no se llegó a comprobar: el tope de la conexión no gasta el cupo de la persona.
+      await this.limiter.refund(ownKey);
+      throw error;
+    }
     return { ownKey, ipKey };
   }
 

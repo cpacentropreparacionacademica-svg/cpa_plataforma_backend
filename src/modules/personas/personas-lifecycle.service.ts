@@ -1,25 +1,23 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
-import { PasswordHasherService } from '../../common/security/password-hasher.service';
-import { assertPasswordPolicy } from '../../common/security/password-policy';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
+import { AccesoService, leerRoles } from './acceso.service';
+import { exigirCorreoLibre, exigirPersona } from './persona-base.util';
 
 @Injectable()
 export class PersonasLifecycleService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
-    private readonly passwords: PasswordHasherService,
-    private readonly grants: GrantPolicyService,
+    private readonly acceso: AccesoService,
   ) {}
 
   async registrarEstudiante(payload: Record<string, unknown>, authUserId?: string) {
     await this.assertPermission(authUserId, 'PERSONAS.ESTUDIANTE.REGISTRAR');
     try {
       const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.insertPersona(manager, this.extractPersonaPayload(payload), authUserId);
+        const persona = await this.resolverPersona(manager, payload, authUserId);
         const estudiante = await this.insertEstudiante(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'estudiante'), authUserId);
         await this.ensureStudentAccountingAccounts(manager, Number(persona.id_persona), authUserId);
         return { persona, estudiante };
@@ -41,7 +39,7 @@ export class PersonasLifecycleService {
     await this.assertPermission(authUserId, 'PERSONAS.PERSONA_PADRE.CREATE');
     try {
       const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.insertPersona(manager, this.extractPersonaPayload(payload), authUserId);
+        const persona = await this.resolverPersona(manager, payload, authUserId);
         const padre = await this.insertPadre(
           manager,
           Number(persona.id_persona),
@@ -62,7 +60,7 @@ export class PersonasLifecycleService {
     await this.assertPermission(authUserId, 'PERSONAS.TUTOR.REGISTRAR');
     try {
       const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.insertPersona(manager, this.extractPersonaPayload(payload), authUserId);
+        const persona = await this.resolverPersona(manager, payload, authUserId);
         const tutor = await this.insertTutor(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'tutor'), authUserId);
         await this.ensureTutorAccountingAccounts(manager, Number(tutor.id_tutor), authUserId);
         return { persona, tutor };
@@ -79,12 +77,23 @@ export class PersonasLifecycleService {
     await this.assertPermission(authUserId, 'PERSONAS.USUARIO.REGISTRAR');
     try {
       const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.insertPersona(manager, this.extractPersonaPayload(payload), authUserId);
-        const usuario = await this.insertUsuario(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'usuario'), authUserId);
-        await this.assignRolesIfProvided(manager, Number(persona.id_persona), payload, authUserId);
+        const datos = this.extractChildPayload(payload, 'usuario');
+        const persona = await this.resolverPersona(manager, payload, authUserId, true);
+        const usuario = await this.acceso.crearUsuario(
+          manager,
+          {
+            idPersona: String(persona.id_persona),
+            nombreUsuario: this.requiredString(datos.nombre_usuario ?? datos.usuario, 'usuario.nombre_usuario'),
+            clave: this.optionalString(datos.password ?? datos.contrasena ?? datos.contraseña),
+            tipoUsuario: this.optionalString(datos.tipo_usuario),
+            superUsuario: ['true', '1'].includes(String(datos.es_super_usuario).toLowerCase()),
+            roles: leerRoles(payload),
+          },
+          authUserId,
+        );
         return { persona, usuario };
       });
-      return { success: true, message: 'Usuario registrado correctamente con persona base y credenciales del sistema.', data };
+      return { success: true, message: 'Usuario registrado. Deberá cambiar su clave al entrar por primera vez.', data };
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
       if (httpException) throw httpException;
@@ -106,7 +115,6 @@ export class PersonasLifecycleService {
 
     const nombres = this.requiredString(source.nombres ?? source.nombre, 'persona.nombres');
     return {
-      id_persona: this.optionalPositiveInt(source.id_persona),
       nombres,
       apellidos: this.optionalString(source.apellidos),
       telefono: this.optionalString(source.telefono),
@@ -126,16 +134,24 @@ export class PersonasLifecycleService {
     return payload;
   }
 
-  private async insertPersona(manager: EntityManager, persona: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
-    const idPersona = this.optionalPositiveInt(persona.id_persona);
+  /** Con `id_persona` se completa a alguien que ya existe; sin él, se crea la persona. */
+  private async resolverPersona(
+    manager: EntityManager,
+    payload: Record<string, unknown>,
+    authUserId?: string,
+    correoUnico = false,
+  ): Promise<Record<string, unknown>> {
+    const nested = payload.persona as Record<string, unknown> | undefined;
+    const idPersona = this.optionalPositiveInt(nested?.id_persona ?? payload.id_persona);
+    if (idPersona) return exigirPersona(manager, idPersona);
+    const persona = this.extractPersonaPayload(payload);
+    if (correoUnico) await exigirCorreoLibre(manager, persona.email);
     const rows = await manager.query(
       `INSERT INTO persona.persona
-        (${idPersona ? 'id_persona, ' : ''}nombres, apellidos, telefono, fecha_nacimiento, email, estado_registro, id_usuario_creador)
-       VALUES (${idPersona ? '$1, ' : ''}$${idPersona ? 2 : 1}, $${idPersona ? 3 : 2}, $${idPersona ? 4 : 3}, $${idPersona ? 5 : 4}, $${idPersona ? 6 : 5}, 'Activo', $${idPersona ? 7 : 6})
+        (nombres, apellidos, telefono, fecha_nacimiento, email, estado_registro, id_usuario_creador)
+       VALUES ($1, $2, $3, $4, $5, 'Activo', $6)
        RETURNING *`,
-      idPersona
-        ? [idPersona, persona.nombres, persona.apellidos || null, persona.telefono || null, persona.fecha_nacimiento || null, persona.email || null, authUserId || null]
-        : [persona.nombres, persona.apellidos || null, persona.telefono || null, persona.fecha_nacimiento || null, persona.email || null, authUserId || null],
+      [persona.nombres, persona.apellidos || null, persona.telefono || null, persona.fecha_nacimiento || null, persona.email || null, authUserId || null],
     ) as Record<string, unknown>[];
     return rows[0];
   }
@@ -215,48 +231,6 @@ export class PersonasLifecycleService {
       [idPersona, pagoPorHora, nivelExperiencia, tipoEspecialidad, tipoEspecialidad === 'COLEGIAL' ? nivelEspecialidad : null, authUserId || null],
     ) as Record<string, unknown>[];
     return rows[0];
-  }
-
-  private async insertUsuario(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
-    const nombreUsuario = this.requiredString(payload.nombre_usuario ?? payload.usuario, 'usuario.nombre_usuario');
-    const password = this.requiredString(payload.password ?? payload.contrasena ?? payload.contraseña, 'usuario.password');
-    assertPasswordPolicy(password, nombreUsuario);
-    const tipoUsuario = this.optionalString(payload.tipo_usuario) || 'USUARIO_INTERNO';
-    const esSuperUsuario = payload.es_super_usuario === true || String(payload.es_super_usuario).toLowerCase() === 'true';
-
-    await this.grants.assertCanCreateUser(authUserId, esSuperUsuario, []);
-
-    const rows = await manager.query(
-      `INSERT INTO persona.persona_usuario
-        (id_persona, nombre_usuario, contrasena_hash, tipo_usuario, estado_registro, es_super_usuario, id_usuario_creador)
-       VALUES ($1, $2, $3, $4, 'Activo', $5, $6)
-       RETURNING id_persona, nombre_usuario, tipo_usuario, estado_registro, es_super_usuario, debe_cambiar_contrasena, fecha_registro`,
-      [idPersona, nombreUsuario, await this.passwords.hash(password), tipoUsuario, esSuperUsuario, authUserId || null],
-    ) as Record<string, unknown>[];
-    return rows[0];
-  }
-
-  private async assignRolesIfProvided(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<void> {
-    const rawRoles = payload.roles ?? payload.codigos_roles ?? payload.roles_codigo;
-    const roles = Array.isArray(rawRoles) ? rawRoles.map((role) => String(role).trim()).filter(Boolean) : [];
-    if (roles.length === 0) return;
-
-    await this.assertPermission(authUserId, 'SISTEMA.USUARIOS.ASIGNAR_ROL');
-    await this.grants.assertCanCreateUser(authUserId, false, roles);
-
-    await manager.query(
-      `INSERT INTO seguridad.usuario_rol (id_persona, id_rol, estado_registro, id_usuario_creador)
-       SELECT $1, r.id_rol, 'Activo', $3
-       FROM seguridad.rol r
-       WHERE r.codigo = ANY($2::text[])
-         AND COALESCE(r.estado_registro, 'Activo') IN ('Activo', 'ACTIVO', 'activo')
-       ON CONFLICT (id_persona, id_rol) DO UPDATE SET
-         estado_registro = 'Activo',
-         fecha_modificacion = NOW(),
-         version_registro = COALESCE(seguridad.usuario_rol.version_registro, 1) + 1,
-         id_usuario_modificacion = EXCLUDED.id_usuario_creador`,
-      [idPersona, roles, authUserId || null],
-    );
   }
 
   private async ensureStudentAccountingAccounts(manager: EntityManager, idEstudiante: number, authUserId?: string): Promise<void> {

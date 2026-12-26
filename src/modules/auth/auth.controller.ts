@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Post, Req, Res } fro
 import { ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { Public } from '../../common/decorators/public.decorator';
-import { OwnAccount } from '../../common/decorators/authenticated-only.decorator';
+import { AuthenticatedOnly, OwnAccount } from '../../common/decorators/authenticated-only.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { AuthService } from './auth.service';
 import { ActivateUserDto, ChangeOwnPasswordDto, ChangePasswordDto, LoginDto, RequestPasswordTokenDto, SignupDto } from './dto/auth.dto';
@@ -52,6 +52,12 @@ export class AuthController {
   @Post('privateAuth/me')
   mePost(@Req() request: Request) {
     return this.auth.me(request.user?.idPersona);
+  }
+
+  @AuthenticatedOnly()
+  @Get('privateAuth/menu')
+  menu(@Req() request: Request) {
+    return this.auth.menu(request.user!.idPersona);
   }
 
   @OwnAccount()

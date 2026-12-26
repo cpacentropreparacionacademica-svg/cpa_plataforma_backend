@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { identificarEnAuditoria } from '../auditoria/contexto-auditoria';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { OpaqueSessionService } from '../services/opaque-session.service';
 
@@ -32,6 +33,7 @@ export class OpaqueSessionGuard implements CanActivate {
         tipo_usuario: 'DEV',
         es_super_usuario: true,
       };
+      identificarEnAuditoria(request.user);
       return true;
     }
 
@@ -44,6 +46,7 @@ export class OpaqueSessionGuard implements CanActivate {
     request.sessionToken = extractedToken.token;
     request.sessionTransport = extractedToken.transport;
     request.user = user;
+    identificarEnAuditoria(user);
     return true;
   }
 

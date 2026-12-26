@@ -8,7 +8,7 @@ const usuarios: Record<string, number> = {};
 
 beforeAll(async () => {
   e = await crearEntorno('permisos', { permisosReales: true });
-  for (const rol of ['SIN_ROL', 'CONTADOR_GENERAL', 'CONTADOR', 'CAJERO', 'ADMIN_GENERAL']) {
+  for (const rol of ['SIN_ROL', 'CONTADOR_GENERAL', 'CONTADOR', 'CAJERO', 'ADMIN_GENERAL', 'DIRECCION']) {
     const id = await crearPersona(e, rol);
     await e.sql(
       `INSERT INTO persona.persona_usuario (id_persona, nombre_usuario, contrasena_hash, es_super_usuario) VALUES ($1, $2, 'x', false)`,
@@ -42,7 +42,8 @@ it.each(RUTAS)('%s %s exige permiso', async (metodo, ruta) => {
   const cuerpo = metodo === 'get' ? undefined : {};
   expect((await e.llamar(metodo, ruta, cuerpo, { usuario: usuarios.SIN_ROL })).status).toBe(403);
   // Con el permiso, el pedido llega a la validación: cualquier cosa menos un rechazo de acceso.
-  expect((await e.llamar(metodo, ruta, cuerpo, { usuario: usuarios.ADMIN_GENERAL })).status).not.toBe(403);
+  const autorizado = ruta.endsWith('/reabrir') ? usuarios.DIRECCION : usuarios.ADMIN_GENERAL;
+  expect((await e.llamar(metodo, ruta, cuerpo, { usuario: autorizado })).status).not.toBe(403);
 });
 
 it('las opciones de formularios piden sesión, no permiso', async () => {
@@ -56,10 +57,10 @@ it('el contador cierra; solo dirección reabre', async () => {
   const ruta = `contabilidad/reportes/periodos/${periodo.id_periodo}`;
   await e.ok('post', `${ruta}/cerrar`, {}, contador);
   const motivo = { motivo: 'Corrección autorizada por dirección' };
-  for (const rol of ['CONTADOR_GENERAL', 'CONTADOR', 'CAJERO']) {
+  for (const rol of ['CONTADOR_GENERAL', 'CONTADOR', 'CAJERO', 'ADMIN_GENERAL']) {
     expect((await e.llamar('post', `${ruta}/reabrir`, motivo, { usuario: usuarios[rol] })).status).toBe(403);
   }
-  await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.ADMIN_GENERAL });
+  await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.DIRECCION });
 });
 
 it('ni un permiso directo ni otro rol permiten reabrir', async () => {
@@ -87,12 +88,12 @@ it('ni un permiso directo ni otro rol permiten reabrir', async () => {
       (p) => p.codigo,
     );
   const motivo = { motivo: 'Sin autorización de dirección' };
-  for (const rol of ['CONTADOR_GENERAL', 'CONTADOR']) {
+  for (const rol of ['CONTADOR_GENERAL', 'CONTADOR', 'ADMIN_GENERAL']) {
     expect((await e.llamar('post', `${ruta}/reabrir`, motivo, { usuario: usuarios[rol] })).status).toBe(403);
     expect(await verPermisos(usuarios[rol])).not.toContain('CONTABILIDAD.PERIODO.REABRIR');
   }
-  expect(await verPermisos(usuarios.ADMIN_GENERAL)).toContain('CONTABILIDAD.PERIODO.REABRIR');
-  await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.ADMIN_GENERAL });
+  expect(await verPermisos(usuarios.DIRECCION)).toContain('CONTABILIDAD.PERIODO.REABRIR');
+  await e.ok('post', `${ruta}/reabrir`, motivo, { usuario: usuarios.DIRECCION });
 });
 
 it('el cajero vende, pero no anula ni asienta', async () => {

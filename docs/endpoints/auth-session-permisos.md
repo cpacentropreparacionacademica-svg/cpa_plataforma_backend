@@ -12,6 +12,8 @@ POST /api/auth/privateAuth/refresh-session
 POST /api/auth/privateAuth/refreshSession
 ```
 
+`GET /api/auth/privateAuth/menu` devuelve lo que la persona puede usar, por áreas, con sus roles, su ficha de tutor o empleado (`ficha`) y la pantalla de inicio.
+
 ## Campos relevantes
 
 ```json

@@ -609,6 +609,13 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
     expect(directPersonaCreate.status).toBe(400);
     expect(String(directPersonaCreate.body?.message || '').toLowerCase()).toContain('creación fragmentada');
 
+    // Con `id_persona`, el alta completa a una persona que ya existe en vez de crear otra.
+    await dataSource.query(
+      `INSERT INTO persona.persona (id_persona, nombres, apellidos)
+       VALUES ($1, 'SMOKE FULL', 'ESTUDIANTE'), ($2, 'SMOKE FULL', 'TUTOR')`,
+      [smokeEstudianteId, smokeTutorPersonaId],
+    );
+
     const estudiante = await agent
       .post('/api/personas/estudiante/registrar')
       .set('X-Session-Token', sessionToken)
