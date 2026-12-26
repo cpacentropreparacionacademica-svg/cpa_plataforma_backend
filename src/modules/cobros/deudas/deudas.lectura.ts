@@ -35,6 +35,16 @@ export const DOCUMENTO = (asiento: string) => `(
     (SELECT l.numero FROM contabilidad.pago_tutor l WHERE ${asiento} IN (l.id_transaccion_devengo, l.id_transaccion_pago) LIMIT 1),
     (SELECT n.numero FROM contabilidad.asiento_numero n WHERE n.id_transaccion = ${asiento})))`;
 
+/** Ese mismo documento, para abrirlo, imprimirlo o anularlo. `ASIENTO`: un asiento manual, sin documento. */
+const ORIGEN = (asiento: string) => `(
+  SELECT json_build_object('tipo', o.tipo, 'id', o.id::text) FROM (
+    SELECT 1 AS orden, 'RECIBO' AS tipo, r.id_recibo AS id FROM contabilidad.recibo_cobro r WHERE r.id_transaccion = ${asiento}
+    UNION ALL SELECT 2, 'DEVOLUCION', v.id_devolucion FROM contabilidad.devolucion_saldo v WHERE v.id_transaccion = ${asiento}
+    UNION ALL SELECT 3, 'DECLARACION', v.id_declaracion FROM contabilidad.declaracion_evento v
+               WHERE v.id_transaccion = ${asiento} AND v.tipo = 'CONFIRMADA'
+    UNION ALL SELECT 4, 'PAQUETE', q.id_paquete_alumno FROM contabilidad.paquete_alumno q WHERE q.id_transaccion = ${asiento}
+    UNION ALL SELECT 5, 'ASIENTO', ${asiento}) o ORDER BY o.orden LIMIT 1)`;
+
 /** Con el signo de una deuda: lo que el centro le debe al alumno, resta. */
 export const COMO_DEUDA = `CASE p.entidad_tipo WHEN 'ESTUDIANTE_A_FAVOR' THEN -p.saldo ELSE p.saldo END`;
 
@@ -67,7 +77,7 @@ export class DeudasLectura {
       ),
       db.query(
         `${base} SELECT t.id_estudiante::text AS id, ${nombreDe('p')} AS nombre, t.desde::text, (${HOY} - t.desde) AS dias,
-                ${importes.map((uno) => `t.${uno}::text`).join(', ')}
+                ${importes.map((uno) => `t.${uno}::numeric(14,2)::text`).join(', ')}
            FROM tramos t JOIN persona.persona p ON p.id_persona = t.id_estudiante
           ORDER BY t.saldo DESC, t.id_estudiante LIMIT ${limit} OFFSET ${offset}`,
         [texto],
@@ -80,7 +90,8 @@ export class DeudasLectura {
   async partidas(db: Db, entidad: 'ESTUDIANTE_CXC' | 'TUTOR_CXC', titular: string): Promise<Partida[]> {
     return (await db.query(
       `SELECT p.id_partida::text AS id, p.fecha::text, ${HOY} - p.fecha AS dias, ${DOCUMENTO('p.id_transaccion')} AS documento,
-              COALESCE(t.glosa, '') AS concepto, p.importe::text, p.aplicado::text AS pagado, p.saldo::text
+              ${ORIGEN('p.id_transaccion')} AS origen, COALESCE(t.glosa, '') AS concepto, p.importe::numeric(12,2)::text, p.aplicado::numeric(12,2)::text AS pagado,
+              p.saldo::numeric(12,2)::text
          FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
         WHERE p.entidad_tipo = $1 AND COALESCE(p.id_estudiante, p.id_tutor) = $2 AND p.saldo <> 0
         ORDER BY p.fecha, p.id_partida`,
@@ -101,14 +112,14 @@ export class DeudasLectura {
       this.partidas(db, 'ESTUDIANTE_CXC', idEstudiante),
       // Lo apartado es lo que ya se eligió usar en clases que todavía no se confirmaron.
       db.query(
-        `SELECT total::text, (total - disponible)::text AS reservado, disponible::text
+        `SELECT total::text, (total - disponible)::numeric(12,2)::text AS reservado, disponible::numeric(12,2)::text
            FROM (SELECT COALESCE(SUM(disponible), 0)::numeric(12,2) AS total, contabilidad.fn_saldo_a_favor($1, ${HOY}) AS disponible
                    FROM contabilidad.fn_partidas_a_favor($1)) x`,
         [idEstudiante],
       ) as Promise<Array<{ total: string; reservado: string; disponible: string }>>,
       // De qué cobro salió cada saldo, mientras quede algo.
       db.query(
-        `SELECT p.fecha::text, ${DOCUMENTO('p.id_transaccion')} AS documento, n.numero AS numero_asiento, p.id_transaccion::text AS id_asiento,
+        `SELECT p.fecha::text, ${DOCUMENTO('p.id_transaccion')} AS documento, ${ORIGEN('p.id_transaccion')} AS origen, n.numero AS numero_asiento, p.id_transaccion::text AS id_asiento,
                 COALESCE(t.glosa, '') AS concepto, ${nombreDe('q')} AS registrado_por, p.importe::numeric(12,2)::text,
                 (p.importe - p.disponible)::numeric(12,2)::text AS usado, p.disponible::numeric(12,2)::text AS queda
            FROM contabilidad.fn_partidas_a_favor($1) p JOIN contabilidad.transaccion t USING (id_transaccion)
@@ -118,9 +129,11 @@ export class DeudasLectura {
       ) as Promise<Fila[]>,
       db.query(
         `SELECT m.fecha_transaccion::text AS fecha, ${DOCUMENTO('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS documento,
-                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.es_reversion AS anulacion, m.glosa AS concepto,
-                m.debe::text AS cargo, m.haber::text AS abono,
-                (SUM(m.debe - m.haber) OVER (ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento))::text AS saldo
+                ${ORIGEN('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS origen,
+                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.es_reversion AS anulacion,
+                EXISTS (SELECT 1 FROM contabilidad.transaccion x WHERE x.id_transaccion_revertida = m.id_transaccion) AS anulado, m.glosa AS concepto,
+                m.debe::numeric(12,2)::text AS cargo, m.haber::numeric(12,2)::text AS abono,
+                (SUM(m.debe - m.haber) OVER (ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento))::numeric(14,2)::text AS saldo
            FROM contabilidad.v_movimiento_contable m LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
           WHERE m.id_cuenta IN (SELECT a.id_cuenta FROM contabilidad.cuenta_asignacion a
                                  WHERE a.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR') AND a.id_persona_estudiante = $1)
