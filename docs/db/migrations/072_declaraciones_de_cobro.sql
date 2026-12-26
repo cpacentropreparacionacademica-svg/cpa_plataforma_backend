@@ -8,7 +8,8 @@
 --   RETIRADA: se deshizo la cancelación que la originó. Conserva su número.
 --
 -- Qué garantiza la base:
---   * efectivo + QR + paquete + saldo a favor + debe + descuento = precio, por alumno y al centavo;
+--   * efectivo + QR + paquete + saldo a favor + debe + descuento = precio, por alumno y al centavo. Si
+--     pagó de más, la diferencia está escrita en `queda_a_favor`: nadie la deduce;
 --   * cada corrección es una versión nueva; las anteriores quedan completas;
 --   * quien declaró no confirma, y lo confirmado solo vuelve atrás si su asiento se anuló;
 --   * una cita tiene una sola declaración viva;
@@ -152,11 +153,14 @@ CREATE TABLE IF NOT EXISTS contabilidad.declaracion_alumno (
   valor_paquete    numeric(12,2) NOT NULL CHECK (valor_paquete >= 0),
   saldo_a_favor    numeric(12,2) NOT NULL DEFAULT 0 CHECK (saldo_a_favor >= 0),
   debe             numeric(12,2) NOT NULL CHECK (debe >= 0),
+  queda_a_favor    numeric(12,2) NOT NULL DEFAULT 0 CHECK (queda_a_favor >= 0),
   descuento        numeric(12,2) NOT NULL CHECK (descuento >= 0),
   descuento_motivo varchar(200),
   descuento_por    bigint,
   PRIMARY KEY (id_declaracion, version, id_estudiante),
-  CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento = precio),
+  CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento = precio + queda_a_favor),
+  CONSTRAINT ck_declaracion_queda_a_favor CHECK (
+    queda_a_favor = 0 OR (queda_a_favor <= efectivo + qr AND debe = 0 AND saldo_a_favor = 0)),
   CONSTRAINT ck_declaracion_referencia CHECK (qr = 0 OR btrim(referencia_qr) <> ''),
   CONSTRAINT ck_declaracion_minutos CHECK (minutos_paquete > 0 OR valor_paquete = 0),
   CONSTRAINT ck_declaracion_descuento CHECK (descuento = 0 OR (btrim(descuento_motivo) <> '' AND descuento_por IS NOT NULL))
@@ -165,16 +169,39 @@ COMMENT ON TABLE contabilidad.declaracion_alumno IS 'Lo declarado por alumno en 
 COMMENT ON COLUMN contabilidad.declaracion_alumno.precio IS 'Lo que corresponde cobrar: el precio de la clase, o el cargo si faltó o canceló tarde.';
 COMMENT ON COLUMN contabilidad.declaracion_alumno.saldo_a_favor IS
   'Lo que se paga con dinero que el alumno ya tenía a favor. Queda apartado mientras la declaración espera.';
+COMMENT ON COLUMN contabilidad.declaracion_alumno.queda_a_favor IS
+  'Lo que pagó por encima de lo que correspondía y se confirmó dejar a su favor. Existe como saldo al confirmar.';
 CREATE INDEX IF NOT EXISTS ix_declaracion_alumno_estudiante ON contabilidad.declaracion_alumno (id_estudiante);
 CREATE INDEX IF NOT EXISTS ix_declaracion_alumno_a_favor ON contabilidad.declaracion_alumno (id_estudiante) WHERE saldo_a_favor > 0;
 
+-- El dinero a favor de un alumno, documento por documento. `en_deuda`: quedó en su cuenta por cobrar.
+CREATE OR REPLACE FUNCTION contabilidad.fn_partidas_a_favor(p_estudiante bigint)
+RETURNS TABLE (id_partida bigint, fecha date, id_transaccion bigint, importe numeric, disponible numeric, en_deuda boolean)
+LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT p.id_partida, p.fecha, p.id_transaccion, abs(p.importe), abs(p.saldo), p.entidad_tipo = 'ESTUDIANTE_CXC'
+    FROM contabilidad.partida_abierta p
+   WHERE p.id_estudiante = p_estudiante
+     AND ((p.entidad_tipo = 'ESTUDIANTE_A_FAVOR' AND p.saldo > 0) OR (p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo < 0))
+$fn$;
+
+-- De qué partidas saldría un importe. Primero la más reciente que ya existía ese día: las anteriores
+-- sirven también para las clases más viejas que todavía esperan. La usan la propuesta y el asiento.
+CREATE OR REPLACE FUNCTION contabilidad.fn_elegir_saldo_a_favor(p_estudiante bigint, p_fecha date, p_importe numeric)
+RETURNS TABLE (id_partida bigint, importe numeric, en_deuda boolean) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT x.id_partida, LEAST(x.disponible, p_importe - x.antes), x.en_deuda
+    FROM (SELECT p.*, COALESCE(SUM(p.disponible) OVER (ORDER BY p.fecha DESC, p.id_partida DESC
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS antes
+            FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.fecha <= p_fecha) x
+   WHERE x.antes < p_importe
+$fn$;
+
 -- Lo que un alumno puede usar de su saldo a favor en esa fecha: lo que ya tenía ese día menos lo que
 -- apartaron las clases sin confirmar, salvo la que se está cerrando o corrigiendo.
+-- Sale de su cuenta de pasivo y de lo que un asiento manual haya dejado de más en su cuenta por cobrar.
 CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_a_favor(p_estudiante bigint, p_fecha date, p_cita bigint DEFAULT NULL)
 RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
   SELECT GREATEST(
-    COALESCE((SELECT -SUM(p.saldo) FROM contabilidad.partida_abierta p
-               WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = p_estudiante AND p.saldo < 0 AND p.fecha <= p_fecha), 0)
+    COALESCE((SELECT SUM(p.disponible) FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.fecha <= p_fecha), 0)
     - COALESCE((SELECT SUM(a.saldo_a_favor) FROM contabilidad.declaracion_alumno a
                   JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
                  WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')

@@ -5,7 +5,9 @@
 --   con un criterio razonable y que él todavía no revisó.
 --
 --   Para los descuentos se activa la cuenta 4.4.001, que ya existía en el plan y resta de los
---   ingresos. El resto usa cuentas activas. No se crea ninguna cuenta ni se define ningún impuesto.
+--   ingresos. Lo que un alumno paga de más va al grupo 2.1.07, que también existía: cada alumno
+--   tendrá ahí su cuenta la primera vez que haga falta. El resto usa cuentas activas. No se crea
+--   ninguna cuenta ni se define ningún impuesto.
 -- Idempotente: si la configuración ya existe, respeta la cuenta elegida.
 
 SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['contabilidad.grupo_cuenta', 'contabilidad.cuenta',
@@ -15,7 +17,7 @@ ALTER TABLE contabilidad.configuracion_cuenta_operativa ADD COLUMN IF NOT EXISTS
 COMMENT ON COLUMN contabilidad.configuracion_cuenta_operativa.por_confirmar IS 'Valor inicial que el contador todavía no revisó.';
 
 UPDATE contabilidad.grupo_cuenta SET estado_registro = 'Activo'
- WHERE codigo = '4.4' AND estado_registro <> 'Activo'
+ WHERE codigo IN ('4.4', '2.1.07') AND estado_registro <> 'Activo'
    AND NOT EXISTS (SELECT 1 FROM contabilidad.configuracion_cuenta_operativa WHERE codigo = 'INGRESO_DESCUENTO_CLASE');
 UPDATE contabilidad.cuenta SET estado_registro = 'Activo'
  WHERE codigo = '4.4.001' AND estado_registro <> 'Activo'

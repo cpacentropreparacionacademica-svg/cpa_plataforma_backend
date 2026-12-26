@@ -9,7 +9,7 @@ CREATE OR REPLACE VIEW contabilidad.v_cuadre_auxiliares AS
 WITH titulares AS (
   SELECT DISTINCT ON (a.id_cuenta) a.id_cuenta, a.entidad_tipo, a.id_persona_estudiante AS id_estudiante, a.id_persona_tutor AS id_tutor
     FROM contabilidad.cuenta_asignacion a
-   WHERE a.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP')
+   WHERE a.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP')
      AND num_nonnulls(a.id_persona_estudiante, a.id_persona_tutor) = 1
    ORDER BY a.id_cuenta, a.prioridad, a.id_cuenta_asignacion),
 mayor AS (
@@ -41,7 +41,7 @@ UNION ALL
 -- Saldos en cuentas de estos grupos que no son de nadie: no hay documento que los explique.
 SELECT 'SIN_TITULAR', c.id_cuenta, c.codigo, c.nombre_cuenta, NULL, NULL, m.saldo, 0, NULL, m.saldo
   FROM contabilidad.cuenta c JOIN contabilidad.grupo_cuenta g USING (id_grupo_cuenta) JOIN mayor m USING (id_cuenta)
- WHERE g.codigo IN ('1.1.02.01', '2.1.03', '2.1.06') AND m.saldo <> 0 AND c.id_cuenta NOT IN (SELECT id_cuenta FROM titulares);
+ WHERE g.codigo IN ('1.1.02.01', '2.1.03', '2.1.06', '2.1.07') AND m.saldo <> 0 AND c.id_cuenta NOT IN (SELECT id_cuenta FROM titulares);
 COMMENT ON VIEW contabilidad.v_cuadre_auxiliares IS
   'Una fila por cuenta de alumno o tutor. `diferencia` debe ser 0. SIN_TITULAR: saldo que nadie respalda.';
 
@@ -90,6 +90,23 @@ SELECT 'QR_Y_DOCUMENTO', COALESCE(x.documento, q.documento), format('Declara Bs 
          WHERE r.qr > 0 AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = r.id_transaccion)) x
   FULL JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY documento) q USING (documento)
  WHERE x.qr IS DISTINCT FROM q.importe
+UNION ALL
+-- Lo que un documento dejó a favor, o devolvió, es lo que movió su asiento en la cuenta del alumno.
+SELECT 'SALDO_A_FAVOR_Y_ASIENTO', x.numero, format('Dice Bs %s y movió Bs %s', x.importe, k.importe)
+  FROM (SELECT d.numero, d.id_transaccion, SUM(a.queda_a_favor) AS importe FROM contabilidad.declaracion_cobro d
+          JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version) WHERE d.estado = 'CONFIRMADA' AND d.id_transaccion IS NOT NULL
+         GROUP BY 1, 2
+        UNION ALL SELECT p.numero, p.id_transaccion, p.queda_a_favor FROM contabilidad.paquete_alumno p WHERE p.id_transaccion IS NOT NULL
+        UNION ALL SELECT r.numero, r.id_transaccion, r.queda_a_favor FROM contabilidad.recibo_cobro r) x
+  CROSS JOIN LATERAL (SELECT COALESCE(SUM(b.importe), 0) AS importe FROM contabilidad.partida_abierta b
+                       WHERE b.id_transaccion = x.id_transaccion AND b.entidad_tipo = 'ESTUDIANTE_A_FAVOR') k
+ WHERE x.importe <> k.importe
+UNION ALL
+SELECT 'SALDO_A_FAVOR_Y_ASIENTO', v.numero, format('Dice Bs %s y movió Bs %s', v.importe, k.importe)
+  FROM contabilidad.devolucion_saldo v
+  CROSS JOIN LATERAL (SELECT COALESCE(SUM(abs(a.importe)), 0) AS importe FROM contabilidad.partida_aplicacion a
+                       WHERE a.id_transaccion = v.id_transaccion) k
+ WHERE v.importe <> k.importe
 UNION ALL
 SELECT 'CONTADOR_DE_PAQUETE', p.numero, format('Kardex: %s reservados, %s usados, %s vencidos', k.reservados, k.usados, k.vencidos)
   FROM contabilidad.paquete_alumno p

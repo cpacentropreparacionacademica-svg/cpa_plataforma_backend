@@ -135,7 +135,7 @@ ALTER TABLE contabilidad.declaracion_alumno
   DROP CONSTRAINT IF EXISTS ck_declaracion_cuadra,
   DROP CONSTRAINT IF EXISTS ck_declaracion_descuento;
 ALTER TABLE contabilidad.declaracion_alumno
-  ADD CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento + por_autorizar = precio),
+  ADD CONSTRAINT ck_declaracion_cuadra CHECK (efectivo + qr + valor_paquete + saldo_a_favor + debe + descuento + por_autorizar = precio + queda_a_favor),
   ADD CONSTRAINT ck_declaracion_descuento
     CHECK (descuento + por_autorizar = 0 OR (btrim(descuento_motivo) <> '' AND descuento_por IS NOT NULL));
 COMMENT ON COLUMN contabilidad.declaracion_alumno.por_autorizar IS

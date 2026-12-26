@@ -2,10 +2,11 @@
 -- Propósito:
 --   1. Cada asiento recibe su número AS-AAAA-NNNN, correlativo por gestión y sin huecos.
 --   2. Partidas abiertas: qué documento originó cada saldo por cobrar o por pagar y con qué se
---      fue cancelando. Es el auxiliar de tres cuentas de control:
---        ESTUDIANTE_CXC  lo que debe un alumno
---        TUTOR_CXC       el efectivo que un tutor declaró y no entregó
---        TUTOR_CXP       lo que se debe a un tutor
+--      fue cancelando. Es el auxiliar de cuatro cuentas de control:
+--        ESTUDIANTE_CXC      lo que debe un alumno
+--        ESTUDIANTE_A_FAVOR  lo que un alumno pagó de más: el centro se lo debe (pasivo)
+--        TUTOR_CXC           el efectivo que un tutor declaró y no entregó
+--        TUTOR_CXP           lo que se debe a un tutor
 --
 -- El auxiliar no se escribe aparte: lo escribe el propio mayor. Un trigger convierte cada
 -- movimiento de esas cuentas en una partida o en su cancelación, venga de la bandeja, del parte
@@ -14,8 +15,10 @@
 --
 -- Reglas:
 --   * un cobro cancela las partidas que indique quien lo registra; sin indicarlas, las más antiguas;
---   * lo que sobra queda como partida negativa: saldo a favor. Un cargo nuevo no lo gasta solo: se
---     usa cuando alguien lo elige (`cpa.partidas_a_favor`), y anular ese uso lo devuelve;
+--   * lo que un cobro deja de más va a la cuenta ESTUDIANTE_A_FAVOR porque alguien lo confirmó. Lo que
+--     sobra en una cuenta por cobrar, por un asiento manual, queda como partida negativa. De los dos
+--     se usa cuando alguien lo elige (`cpa.partidas`, `cpa.partidas_a_favor`), y anular ese uso lo devuelve;
+--   * de ESTUDIANTE_A_FAVOR no se saca más de lo que hay;
 --   * al anular el documento que originó una partida, ésta debe estar sin cobros; si los tiene,
 --     se anula antes el cobro. Al anular un cobro, las partidas vuelven a deber lo que debían.
 --
@@ -59,12 +62,12 @@ CREATE CONSTRAINT TRIGGER trg_numerar_asiento AFTER INSERT ON contabilidad.trans
 
 ALTER TABLE contabilidad.cuenta_asignacion DROP CONSTRAINT IF EXISTS ck_cuenta_asignacion_entidad_tipo;
 ALTER TABLE contabilidad.cuenta_asignacion ADD CONSTRAINT ck_cuenta_asignacion_entidad_tipo CHECK (entidad_tipo = ANY (ARRAY[
-  'ESTUDIANTE_CXC', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP', 'EMPLEADO_CXP', 'PROVEEDOR_CXP',
+  'ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP', 'EMPLEADO_CXP', 'PROVEEDOR_CXP',
   'SUCURSAL', 'TIENDA', 'BIEN', 'DEUDA', 'DEPARTAMENTO']::text[])) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS contabilidad.partida_abierta (
   id_partida     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  entidad_tipo   text NOT NULL CHECK (entidad_tipo = ANY (ARRAY['ESTUDIANTE_CXC', 'TUTOR_CXC', 'TUTOR_CXP']::text[])),
+  entidad_tipo   text NOT NULL CHECK (entidad_tipo = ANY (ARRAY['ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'TUTOR_CXC', 'TUTOR_CXP']::text[])),
   id_estudiante  bigint REFERENCES persona.persona_estudiante (id_persona),
   id_tutor       bigint REFERENCES persona.persona_tutor (id_tutor),
   id_cuenta      bigint NOT NULL REFERENCES contabilidad.cuenta (id_cuenta),
@@ -74,13 +77,13 @@ CREATE TABLE IF NOT EXISTS contabilidad.partida_abierta (
   importe        numeric(14,2) NOT NULL CHECK (importe <> 0),
   aplicado       numeric(14,2) NOT NULL DEFAULT 0,
   saldo          numeric(14,2) GENERATED ALWAYS AS (importe - aplicado) STORED,
-  CONSTRAINT ck_partida_titular CHECK (CASE WHEN entidad_tipo = 'ESTUDIANTE_CXC'
+  CONSTRAINT ck_partida_titular CHECK (CASE WHEN entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR')
     THEN id_estudiante IS NOT NULL AND id_tutor IS NULL ELSE id_tutor IS NOT NULL AND id_estudiante IS NULL END),
   CONSTRAINT ck_partida_saldo CHECK (CASE WHEN importe > 0 THEN aplicado BETWEEN 0 AND importe
                                           ELSE aplicado BETWEEN importe AND 0 END)
 );
 COMMENT ON TABLE contabilidad.partida_abierta IS
-  'Saldo por documento de las cuentas de alumnos y tutores. La escribe el mayor. Importe negativo: saldo a favor.';
+  'Saldo por documento de las cuentas de alumnos y tutores. La escribe el mayor. Importe negativo: saldo a favor en una cuenta por cobrar.';
 CREATE INDEX IF NOT EXISTS ix_partida_abierta_cuenta ON contabilidad.partida_abierta (id_cuenta, fecha, id_partida);
 CREATE INDEX IF NOT EXISTS ix_partida_abierta_pendiente ON contabilidad.partida_abierta (entidad_tipo, id_cuenta) WHERE saldo <> 0;
 CREATE INDEX IF NOT EXISTS ix_partida_abierta_transaccion ON contabilidad.partida_abierta (id_transaccion);
@@ -132,7 +135,7 @@ DECLARE
 BEGIN
   SELECT a.entidad_tipo, a.id_persona_estudiante, a.id_persona_tutor INTO v_titular
     FROM contabilidad.cuenta_asignacion a
-   WHERE a.id_cuenta = p_movimiento.id_cuenta AND a.entidad_tipo IN ('ESTUDIANTE_CXC', 'TUTOR_CXC', 'TUTOR_CXP')
+   WHERE a.id_cuenta = p_movimiento.id_cuenta AND a.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'TUTOR_CXC', 'TUTOR_CXP')
      AND num_nonnulls(a.id_persona_estudiante, a.id_persona_tutor) = 1
    ORDER BY a.prioridad, a.id_cuenta_asignacion LIMIT 1;
   IF NOT FOUND THEN RETURN; END IF;
@@ -141,7 +144,7 @@ BEGIN
     FROM contabilidad.transaccion t WHERE t.id_transaccion = p_movimiento.id_transaccion;
 
   -- Positivo: aumenta lo pendiente. Negativo: lo cancela.
-  v_resto := CASE WHEN v_titular.entidad_tipo = 'TUTOR_CXP' THEN p_movimiento.haber - p_movimiento.debe
+  v_resto := CASE WHEN v_titular.entidad_tipo IN ('TUTOR_CXP', 'ESTUDIANTE_A_FAVOR') THEN p_movimiento.haber - p_movimiento.debe
                   ELSE p_movimiento.debe - p_movimiento.haber END;
 
   IF v_resto > 0 THEN
@@ -207,8 +210,10 @@ BEGIN
              SELECT 1 FROM contabilidad.partida_aplicacion a
               WHERE a.id_partida = p.id_partida AND a.id_transaccion = v_asiento.id_transaccion) THEN
           RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_partida_con_cobros',
-            MESSAGE = format('Sobre este saldo ya se registró %s de Bs %s (asiento %s). Anula primero ese documento.',
-              CASE WHEN v_titular.entidad_tipo = 'TUTOR_CXP' THEN 'un pago' ELSE 'un cobro' END, p.aplicado,
+            MESSAGE = format(CASE v_titular.entidad_tipo
+                WHEN 'ESTUDIANTE_A_FAVOR' THEN 'De este saldo a favor ya se usaron Bs %s (asiento %s). Anula primero ese documento.'
+                WHEN 'TUTOR_CXP' THEN 'Sobre este saldo ya se registró un pago de Bs %s (asiento %s). Anula primero ese documento.'
+                ELSE 'Sobre este saldo ya se registró un cobro de Bs %s (asiento %s). Anula primero ese documento.' END, p.aplicado,
               contabilidad.fn_partida_usada_en(p.id_partida, 1));
         END IF;
         v_parte := LEAST(p.saldo, v_resto);
@@ -249,6 +254,10 @@ BEGIN
         v_resto := v_resto - v_parte;
       END LOOP;
     END IF;
+    IF v_resto > 0 AND p_estricto AND v_titular.entidad_tipo = 'ESTUDIANTE_A_FAVOR' THEN
+      RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_saldo_a_favor',
+        MESSAGE = format('El alumno no tiene tanto a favor: faltan Bs %s. No se guardó nada.', v_resto);
+    END IF;
     v_resto := -v_resto;
   END IF;
 
@@ -276,7 +285,7 @@ END $fn$;
 
 SELECT contabilidad.fn_partidas_reconstruir(c.id_cuenta)
   FROM (SELECT DISTINCT id_cuenta FROM contabilidad.cuenta_asignacion
-         WHERE entidad_tipo IN ('ESTUDIANTE_CXC', 'TUTOR_CXC', 'TUTOR_CXP') ORDER BY 1) c;
+         WHERE entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'TUTOR_CXC', 'TUTOR_CXP') ORDER BY 1) c;
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_movimiento_a_partida()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -290,7 +299,7 @@ CREATE OR REPLACE TRIGGER trg_movimiento_a_partida AFTER INSERT ON contabilidad.
 CREATE OR REPLACE FUNCTION contabilidad.fn_titular_a_partidas()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 BEGIN
-  IF NEW.entidad_tipo IN ('ESTUDIANTE_CXC', 'TUTOR_CXC', 'TUTOR_CXP') THEN
+  IF NEW.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'TUTOR_CXC', 'TUTOR_CXP') THEN
     PERFORM contabilidad.fn_partidas_reconstruir(NEW.id_cuenta);
   END IF;
   RETURN NULL;

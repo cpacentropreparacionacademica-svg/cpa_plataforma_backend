@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS contabilidad.paquete_alumno (
   qr                      numeric(12,2) NOT NULL DEFAULT 0 CHECK (qr >= 0),
   referencia_qr           varchar(80),
   debe                    numeric(12,2) NOT NULL DEFAULT 0 CHECK (debe >= 0),
+  queda_a_favor           numeric(12,2) NOT NULL DEFAULT 0 CHECK (queda_a_favor >= 0),
   fecha_venta             date NOT NULL,
   vence                   date,
   estado                  varchar(20) NOT NULL DEFAULT 'POR_CONFIRMAR'
@@ -80,7 +81,7 @@ CREATE TABLE IF NOT EXISTS contabilidad.paquete_alumno (
   version_registro        integer NOT NULL DEFAULT 1,
   id_usuario_creador      bigint,
   id_usuario_modificacion bigint,
-  CONSTRAINT ck_paquete_pago CHECK (efectivo + qr + debe = precio),
+  CONSTRAINT ck_paquete_pago CHECK (efectivo + qr + debe = precio + queda_a_favor AND (queda_a_favor = 0 OR debe = 0)),
   CONSTRAINT ck_paquete_referencia CHECK (qr = 0 OR btrim(referencia_qr) <> ''),
   CONSTRAINT ck_paquete_vence CHECK (vence >= fecha_venta),
   CONSTRAINT ck_paquete_minutos CHECK (reservados + usados + vencidos <= minutos),
@@ -101,6 +102,8 @@ CREATE TABLE IF NOT EXISTS contabilidad.paquete_alumno (
 COMMENT ON TABLE contabilidad.paquete_alumno IS
   'Paquete de horas vendido a un alumno. Los contadores y el estado los mantiene su kardex.';
 COMMENT ON COLUMN contabilidad.paquete_alumno.id_tienda IS 'La caja donde se cobró. Vacía si quien vendió no cierra caja.';
+COMMENT ON COLUMN contabilidad.paquete_alumno.queda_a_favor IS
+  'Lo que se pagó por encima del precio y se confirmó dejar a favor del alumno. Nace con el asiento.';
 COMMENT ON COLUMN contabilidad.paquete_alumno.valor_reservado IS 'Lo que costaron las horas reservadas: se fija al reservarlas.';
 CREATE INDEX IF NOT EXISTS ix_paquete_alumno_pendiente ON contabilidad.paquete_alumno (fecha_venta) WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO');
 CREATE INDEX IF NOT EXISTS ix_paquete_alumno_vendedor ON contabilidad.paquete_alumno (id_usuario_creador, fecha_venta);
@@ -232,7 +235,7 @@ DECLARE
   v_libres text[] := ARRAY['fecha_modificacion', 'version_registro', 'id_usuario_modificacion', 'observacion'];
   c_kardex constant text[] := ARRAY['reservados', 'usados', 'vencidos', 'valor_usado', 'valor_reservado', 'estado', 'motivo_observado',
     'id_transaccion', 'fecha_contable', 'confirmado_por', 'confirmado_en'];
-  c_pago constant text[] := ARRAY['efectivo', 'qr', 'referencia_qr', 'debe'];
+  c_pago constant text[] := ARRAY['efectivo', 'qr', 'referencia_qr', 'debe', 'queda_a_favor'];
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.estado = 'POR_CONFIRMAR' AND NEW.reservados = 0 THEN RETURN NEW; END IF;

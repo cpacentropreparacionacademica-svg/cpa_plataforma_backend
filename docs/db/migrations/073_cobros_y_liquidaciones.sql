@@ -1,6 +1,7 @@
 -- 073_cobros_y_liquidaciones.sql
 -- Propósito:
---   1. Recibos: el pago de una deuda de un alumno, o la entrega de lo que debía un tutor.
+--   1. Recibos: el pago de una deuda de un alumno, o la entrega de lo que debía un tutor. Y
+--      devoluciones: el efectivo que se le entrega a un alumno de su saldo a favor.
 --   2. Liquidación de tutores sobre `pago_tutor`, que ya existía: gana su número, los minutos
 --      reales de cada clase, las faltas y cancelaciones tardías, y sus dos asientos.
 --
@@ -26,6 +27,7 @@ CREATE TABLE IF NOT EXISTS contabilidad.recibo_cobro (
   qr                 numeric(12,2) NOT NULL DEFAULT 0 CHECK (qr >= 0),
   referencia_qr      varchar(80),
   saldo_a_favor      numeric(12,2) NOT NULL DEFAULT 0 CHECK (saldo_a_favor >= 0),
+  queda_a_favor      numeric(12,2) NOT NULL DEFAULT 0 CHECK (queda_a_favor >= 0),
   observacion        varchar(200),
   id_transaccion     bigint NOT NULL UNIQUE REFERENCES contabilidad.transaccion (id_transaccion),
   fecha_registro     timestamptz NOT NULL DEFAULT now(),
@@ -33,14 +35,33 @@ CREATE TABLE IF NOT EXISTS contabilidad.recibo_cobro (
   CONSTRAINT ck_recibo_titular CHECK (num_nonnulls(id_estudiante, id_tutor) = 1),
   CONSTRAINT ck_recibo_importe CHECK (efectivo + qr + saldo_a_favor > 0),
   CONSTRAINT ck_recibo_saldo_a_favor CHECK (saldo_a_favor = 0 OR id_estudiante IS NOT NULL),
+  CONSTRAINT ck_recibo_queda_a_favor CHECK (queda_a_favor = 0 OR (id_estudiante IS NOT NULL AND saldo_a_favor = 0 AND queda_a_favor < efectivo + qr)),
   CONSTRAINT ck_recibo_referencia CHECK (qr = 0 OR btrim(referencia_qr) <> '')
 );
 COMMENT ON TABLE contabilidad.recibo_cobro IS
   'Cobro de una deuda. Está anulado si su asiento tiene inverso; no se edita.';
 COMMENT ON COLUMN contabilidad.recibo_cobro.saldo_a_favor IS 'Parte que no es dinero nuevo: se pagó con lo que el alumno ya tenía a favor.';
+COMMENT ON COLUMN contabilidad.recibo_cobro.queda_a_favor IS 'Lo que pagó por encima de su deuda y se confirmó dejar a su favor.';
 CREATE INDEX IF NOT EXISTS ix_recibo_cobro_estudiante ON contabilidad.recibo_cobro (id_estudiante, fecha) WHERE id_estudiante IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_recibo_cobro_tutor ON contabilidad.recibo_cobro (id_tutor, fecha) WHERE id_tutor IS NOT NULL;
 CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON contabilidad.recibo_cobro
+  FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_historial_inmutable();
+
+CREATE TABLE IF NOT EXISTS contabilidad.devolucion_saldo (
+  id_devolucion      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  numero             varchar(20) NOT NULL UNIQUE CHECK (numero ~ '^DV-[0-9]{4}-[0-9]{4,}$'),
+  id_estudiante      bigint NOT NULL REFERENCES persona.persona_estudiante (id_persona),
+  fecha              date NOT NULL,
+  importe            numeric(12,2) NOT NULL CHECK (importe > 0),
+  motivo             varchar(200) NOT NULL CHECK (btrim(motivo) <> ''),
+  id_transaccion     bigint NOT NULL UNIQUE REFERENCES contabilidad.transaccion (id_transaccion),
+  fecha_registro     timestamptz NOT NULL DEFAULT now(),
+  id_usuario_creador bigint
+);
+COMMENT ON TABLE contabilidad.devolucion_saldo IS
+  'Efectivo entregado a un alumno de su saldo a favor. Está anulada si su asiento tiene inverso; no se edita.';
+CREATE INDEX IF NOT EXISTS ix_devolucion_saldo_estudiante ON contabilidad.devolucion_saldo (id_estudiante, fecha);
+CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON contabilidad.devolucion_saldo
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_historial_inmutable();
 
 -- ── Liquidación ──────────────────────────────────────────────────────────────────────────
@@ -191,3 +212,4 @@ SELECT p.id_clase, p.id_tutor, p.hora_llegada, p.hora_salida, p.segundos / 60.0 
                     WHERE d.vigente AND (d.id_clase = p.id_clase OR d.id_cita = p.id_cita));
 
 SELECT seguridad.fn_auditar_tabla('contabilidad.recibo_cobro');
+SELECT seguridad.fn_auditar_tabla('contabilidad.devolucion_saldo');

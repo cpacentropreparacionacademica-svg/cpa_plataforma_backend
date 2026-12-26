@@ -20,7 +20,7 @@ CREATE INDEX IF NOT EXISTS ix_pago_tutor_pago ON contabilidad.pago_tutor (id_tra
 CREATE OR REPLACE FUNCTION contabilidad.fn_titular_estable()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE
-  c_auxiliares constant text[] := ARRAY['ESTUDIANTE_CXC', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP'];
+  c_auxiliares constant text[] := ARRAY['ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR', 'ESTUDIANTE_PAQUETE_DIFERIDO', 'TUTOR_CXC', 'TUTOR_CXP'];
   v_cambia boolean;
 BEGIN
   IF TG_OP = 'UPDATE' THEN
