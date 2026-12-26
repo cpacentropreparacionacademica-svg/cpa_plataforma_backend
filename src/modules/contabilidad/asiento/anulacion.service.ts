@@ -162,7 +162,10 @@ export class AnulacionService {
         ...referencias,
         fecha_transaccion: fecha,
         sub_tipo_transaccion: 'REVERSO',
-        glosa: String(toOptionalString(body.glosa) ?? `Reversión del asiento ${id} - ${motivo}`).slice(0, 300),
+        glosa: String(
+          toOptionalString(body.glosa) ??
+            `Reversión del asiento ${await this.repositorio.numeroDe(manager, id)} - ${motivo}`,
+        ).slice(0, 300),
         id_transaccion_revertida: id,
         motivo_reversion: motivo,
         fecha_reversion: new Date(),

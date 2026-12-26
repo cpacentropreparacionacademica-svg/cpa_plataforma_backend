@@ -44,7 +44,9 @@ export class DocumentosService implements OnModuleInit, GanchoAnulacion {
     const [[{ total }], filas] = (await Promise.all([
       this.dataSource.query(`SELECT count(*)::int AS total ${desde}`, [tipo, texto]),
       this.dataSource.query(
-        `SELECT d.*, NULLIF(concat_ws(' ', u.nombres, u.apellidos), '') AS autor ${desde}
+        `SELECT d.*, NULLIF(concat_ws(' ', u.nombres, u.apellidos), '') AS autor,
+                (SELECT numero FROM contabilidad.asiento_numero n WHERE n.id_transaccion = d.id_transaccion) AS numero_asiento,
+                (SELECT numero FROM contabilidad.asiento_numero n WHERE n.id_transaccion = d.id_transaccion_anulacion) AS numero_asiento_anulacion ${desde}
           ORDER BY d.fecha DESC, d.fecha_registro DESC NULLS LAST, d.id DESC LIMIT ${limit} OFFSET ${offset}`,
         [tipo, texto],
       ),

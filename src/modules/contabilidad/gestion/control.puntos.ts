@@ -16,6 +16,9 @@ export interface PuntoAutomatico {
 }
 
 const EJEMPLOS = (texto: string, orden: string) => `(ARRAY_AGG(${texto} ORDER BY ${orden}))[1:5] AS ejemplos`;
+/** El número con el que se busca el asiento; su llave, solo si todavía no tiene número. */
+const NUMERO = (llave: string) =>
+  `COALESCE((SELECT n.numero FROM contabilidad.asiento_numero n WHERE n.id_transaccion = ${llave}), ${llave}::text)`;
 const ACTIVA = (alias: string) => `lower(COALESCE(${alias}.estado_registro, 'activo')) = 'activo'`;
 
 export const PUNTOS: readonly PuntoAutomatico[] = [
@@ -40,7 +43,7 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     titulo: 'Asientos completos y cuadrados',
     nivel: 'BLOQUEA',
     mensaje: 'Hay asientos descuadrados o sin líneas. Corrígelos antes de cerrar.',
-    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(ABS(d.diferencia)), 0) AS importe, ${EJEMPLOS("concat('Asiento ', d.id)", 'd.id')}
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(ABS(d.diferencia)), 0) AS importe, ${EJEMPLOS(`concat('Asiento ', ${NUMERO('d.id')})`, 'd.id')}
             FROM (SELECT t.id_transaccion AS id, COALESCE(SUM(m.debe - m.haber), 0) AS diferencia
                     FROM contabilidad.transaccion t LEFT JOIN contabilidad.transaccion_movimiento_cuenta m
                       ON m.id_transaccion = t.id_transaccion AND ${ACTIVA('m')}
@@ -120,7 +123,7 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     nivel: 'ADVIERTE',
     mensaje:
       'Hay asientos anteriores al balance de apertura o a la primera gestión: podrían estar contados dos veces. Si cierras, sus ingresos y gastos se trasladan a resultados acumulados.',
-    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat('Asiento ', t.id_transaccion, ' del ', to_char(t.fecha_transaccion, 'DD/MM/YYYY'))", 't.fecha_transaccion')}
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS(`concat('Asiento ', ${NUMERO('t.id_transaccion')}, ' del ', to_char(t.fecha_transaccion, 'DD/MM/YYYY'))`, 't.fecha_transaccion')}
             FROM contabilidad.transaccion t
             JOIN (SELECT GREATEST(g.fecha_inicio, o.fecha_transaccion) AS fecha FROM contabilidad.gestion_contable g
                     LEFT JOIN contabilidad.asiento_de_gestion a ON a.id_gestion = g.id_gestion AND a.vigente AND a.clase = 'APERTURA_INICIAL'

@@ -71,6 +71,11 @@ const RESPALDOS: Pista[] = [
     sql: `SELECT id_transaccion::text AS id, numero, referencia_qr AS referencia, ${CENTIMOS('qr')} AS importe
             FROM contabilidad.paquete_alumno WHERE id_transaccion = ANY ($1::bigint[]) AND qr > 0`,
   },
+  // Al final: compras, sueldos y cuotas no tienen documento propio aquí y se buscan por su asiento.
+  {
+    sql: `SELECT id_transaccion::text AS id, numero, '' AS referencia, NULL::float8 AS importe
+            FROM contabilidad.asiento_numero WHERE id_transaccion = ANY ($1::bigint[])`,
+  },
 ];
 
 const FERIADOS: Pista = {

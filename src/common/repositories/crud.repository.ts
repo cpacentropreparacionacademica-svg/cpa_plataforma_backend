@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { quoteIdentifier, quoteTable } from '../utils/sql.util';
 import { busquedaPorPersona, textoBuscado } from './busqueda-persona';
+import { columnasLeidas } from './columnas-leidas';
 import { condicionDeBusqueda, filtrosFijos, textoDeBusqueda } from './filtros-de-lista';
 import { ResourceMetadataService } from '../services/resource-metadata.service';
 import { columnaDeAutor, leerPaginacion, prepararPayload } from '../utils/payload-columnas.util';
@@ -155,7 +156,7 @@ export class CrudRepository {
     }
 
     const where = this.buildWhereSql(resource, idValues, 1);
-    const rows = toRows(await db.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
+    const rows = toRows(await db.query(`SELECT ${columnasLeidas(resource)} FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
     if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
     return rows[0];
   }
@@ -210,7 +211,7 @@ export class CrudRepository {
     const orderBy = typeof effectiveQuery.orderBy === 'string' && columnNames.has(effectiveQuery.orderBy) ? effectiveQuery.orderBy : resource.primaryKeys[0];
     const orderDir = String(effectiveQuery.orderDir || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
-    const selectColumns = resource.personaJoin ? `c.*, ${this.personaSelectColumns(resource)}` : '*';
+    const selectColumns = resource.personaJoin ? `c.*, ${this.personaSelectColumns(resource)}` : columnasLeidas(resource);
     const fromSql = resource.personaJoin ? `${table} c ${this.personaJoinClause(resource)}` : `${table}`;
     // Contar no necesita a la persona base, salvo que se busque por su nombre.
     const countFromSql = buscado || !resource.personaJoin ? fromSql : `${table} c`;
