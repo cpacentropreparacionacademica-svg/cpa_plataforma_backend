@@ -84,6 +84,10 @@ it.each(['SIN_ROL', ...ROLES.map(({ codigo }) => codigo)])('%s: cada ruta respon
 const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post contabilidad/reportes/periodos/1/reabrir', ['DIRECCION']],
   ['post contabilidad/reportes/periodos/1/cerrar', ['CONTADOR']],
+  ['get contabilidad/gestiones/1/previa', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['put contabilidad/gestiones/1/apertura', ['CONTADOR']],
+  ['post contabilidad/gestiones/1/cerrar', ['CONTADOR']],
+  ['post contabilidad/gestiones/1/reabrir', ['DIRECCION']],
   ['post contabilidad/transaccion/con-movimientos', ['CONTADOR']],
   ['post contabilidad/venta/1/anular', ['CONTADOR']],
   ['post contabilidad/venta-clase/registrar-batch', ['CONTADOR']],

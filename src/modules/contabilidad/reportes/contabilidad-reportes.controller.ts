@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { ContabilidadComprobacionService } from './contabilidad-comprobacion.service';
 import { ContabilidadEstadosFinancierosService } from './contabilidad-estados-financieros.service';
 import { ContabilidadLibrosService } from './contabilidad-libros.service';
 import { ContabilidadPeriodosService } from './contabilidad-periodos.service';
@@ -21,6 +22,7 @@ import { ContabilidadSelectoresService } from './contabilidad-selectores.service
 export class ContabilidadReportesController {
   constructor(
     private readonly libros: ContabilidadLibrosService,
+    private readonly comprobacion: ContabilidadComprobacionService,
     private readonly estados: ContabilidadEstadosFinancierosService,
     private readonly periodos: ContabilidadPeriodosService,
     private readonly selectores: ContabilidadSelectoresService,
@@ -41,7 +43,7 @@ export class ContabilidadReportesController {
   @Get('balance-comprobacion')
   @RequirePermission('CONTABILIDAD.BALANCE_COMPROBACION.READ')
   getBalanceComprobacion(@Query() query: Record<string, unknown>) {
-    return this.libros.getBalanceComprobacion(query);
+    return this.comprobacion.getBalanceComprobacion(query);
   }
 
   @Get('estado-resultados')

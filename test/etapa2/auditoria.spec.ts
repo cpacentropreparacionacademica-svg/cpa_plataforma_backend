@@ -124,6 +124,7 @@ describe('Qué se guarda', () => {
         ORDER BY 1`,
     );
     expect(sinRastro.map(({ tabla }) => tabla)).toEqual([
+      // Un contador: el rastro queda en cada documento que toma su número.
       'infraestructura.correlativo_documento',
       'infraestructura.operacion_idempotente',
       'infraestructura.schema_migrations',

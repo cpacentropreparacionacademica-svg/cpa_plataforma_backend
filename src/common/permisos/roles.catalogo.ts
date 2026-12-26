@@ -39,6 +39,7 @@ const REPORTES_CONTABLES = [
   ...['BALANCE_COMPROBACION', 'BALANCE_GENERAL', 'DASHBOARD', 'ESTADO_RESULTADOS', 'LIBRO_DIARIO', 'LIBRO_MAYOR'].map(
     (reporte) => `CONTABILIDAD.${reporte}.READ`,
   ),
+  'CONTABILIDAD.GESTION.READ',
   'CONTABILIDAD.PERIODO.READ',
   'REPORTERIA.CONTABILIDAD.READ',
 ];
@@ -118,6 +119,10 @@ const CONTADOR = unir(
   // Nadie revisa su propia caja: lo impide cada cierre.
   ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
   [
+    'CONTABILIDAD.CONCILIACION.GESTIONAR',
+    'CONTABILIDAD.CONCILIACION.READ',
+    'CONTABILIDAD.GESTION.CERRAR',
+    'CONTABILIDAD.GESTION.GESTIONAR',
     'CONTABILIDAD.PERIODO.CERRAR',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
     'CONTABILIDAD.TRANSACCION.REVERT',
@@ -202,7 +207,11 @@ export const ROLES: readonly RolCatalogo[] = [
   heredado('CONTADOR_GENERAL', 'Contador general', 'Contador que además vende en tienda.', [...CONTADOR, ...CAJA]),
   heredado('AUXILIAR_CONTABLE', 'Auxiliar contable', 'Consulta contable y registro de asientos.', [
     ...REPORTES_CONTABLES,
-    ...sin(modulo('V', 'CONTABILIDAD'), 'CONTABILIDAD.CONFIGURACION_CUENTA_OPERATIVA.READ'),
+    ...sin(
+      modulo('V', 'CONTABILIDAD'),
+      'CONTABILIDAD.CONCILIACION.READ',
+      'CONTABILIDAD.CONFIGURACION_CUENTA_OPERATIVA.READ',
+    ),
     ...crud('C', 'CONTABILIDAD.ARCHIVO', 'CONTABILIDAD.ARCHIVO_TRANSACCION', 'CONTABILIDAD.ARCHIVOS_TRANSACCION'),
     ...crud('V', 'INVENTARIO.BIEN', 'PERSONAS.PROVEEDOR'),
     'CAJA.CIERRES.VER',
@@ -254,9 +263,15 @@ export const ROL_TUTOR = 'TUTOR_DOCENTE';
  */
 export const FUNCIONES_INCOMPATIBLES: ReadonlyArray<{ una: string[]; otra: string[]; aviso: string }> = [
   {
-    una: ['CONTABILIDAD.PERIODO.REABRIR'],
-    otra: ['CONTABILIDAD.PERIODO.CERRAR', 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS'],
-    aviso: 'La misma persona podría reabrir un periodo y registrar en él.',
+    una: ['CONTABILIDAD.PERIODO.REABRIR', 'CONTABILIDAD.GESTION.REABRIR', 'CONTABILIDAD.CONCILIACION.REABRIR'],
+    otra: [
+      'CONTABILIDAD.CONCILIACION.GESTIONAR',
+      'CONTABILIDAD.PERIODO.CERRAR',
+      'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
+      'CONTABILIDAD.GESTION.CERRAR',
+      'CONTABILIDAD.GESTION.GESTIONAR',
+    ],
+    aviso: 'La misma persona podría reabrir un periodo, una gestión o una conciliación y registrar en ellos.',
   },
   {
     una: ['SISTEMA.USUARIOS.ASIGNAR_ROL', 'SISTEMA.PERMISOS.GESTIONAR', 'SISTEMA.ROLES.GESTIONAR'],
