@@ -295,9 +295,14 @@ describe('Corregir, anular y dar de baja', () => {
     await expect(
       s.e.sql('DELETE FROM servicios_educativos.inscripcion_curso WHERE id_inscripcion = $1', [id_inscripcion]),
     ).rejects.toThrow();
-    const porCrud = await s.e.llamar('patch', `servicios_educativos/inscripcion-curso/${id_inscripcion}`, { estado_registro: 'Inactivo' }, {
-      usuario: s.administracion,
-    });
+    const porCrud = await s.e.llamar(
+      'patch',
+      `servicios_educativos/inscripcion-curso/${id_inscripcion}`,
+      { estado_registro: 'Inactivo' },
+      {
+        usuario: s.administracion,
+      },
+    );
     expect(error(porCrud)).toEqual([409, 'MATRICULA_CON_COBRO']);
   });
 });

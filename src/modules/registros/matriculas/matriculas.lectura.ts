@@ -47,6 +47,7 @@ const MATRICULAS = `
 
 interface Quien {
   idPersona: string;
+  matricula: boolean;
   autoriza: boolean;
   revierte: boolean;
 }
@@ -126,31 +127,35 @@ export class MatriculasLectura {
   }
 
   private async quien(idPersona: string): Promise<Quien> {
-    const [autoriza, revierte] = await Promise.all([
+    const [matricula, autoriza, revierte] = await Promise.all([
+      this.permisos.hasPermission(idPersona, 'SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE'),
       this.permisos.hasPermission(idPersona, 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'),
       this.permisos.hasPermission(idPersona, 'CONTABILIDAD.TRANSACCION.REVERT'),
     ]);
-    return { idPersona, autoriza, revierte };
+    return { idPersona, matricula, autoriza, revierte };
   }
 }
 
 /** Las acciones son una ayuda para la pantalla: cada una se vuelve a exigir al hacerla. */
-function presentar({ idPersona, autoriza, revierte }: Quien, fila: Fila) {
+function presentar({ idPersona, matricula, autoriza, revierte }: Quien, fila: Fila) {
   const { orden: _orden, texto: _texto, total: _total, id_rebajada_por, asistio, id_curso_version, ...datos } = fila;
   const cobro = String(fila.estado_cobro);
   const ajena = (fila.alumno as { id: string }).id !== idPersona;
   const abierta = cobro === 'POR_CONFIRMAR' || cobro === 'OBSERVADA';
   const acciones = (
     [
-      ['COBRAR', cobro === 'SIN_COBRO' || cobro === 'NO_CORRESPONDE'],
+      ['COBRAR', matricula && (cobro === 'SIN_COBRO' || cobro === 'NO_CORRESPONDE')],
       ['NO_COBRAR', cobro === 'SIN_COBRO' && autoriza && ajena],
-      ['CORREGIR', cobro === 'OBSERVADA'],
+      ['CORREGIR', matricula && cobro === 'OBSERVADA'],
       [
         'RESOLVER_REBAJA',
         abierta && Number(fila.por_autorizar) > 0 && autoriza && ajena && id_rebajada_por !== idPersona,
       ],
-      ['ANULAR', cobro !== 'ANULADA' && !asistio && (cobro !== 'CONFIRMADA' || revierte) && (ajena || !fila.cobro)],
-      ['DAR_DE_BAJA', cobro !== 'ANULADA' && fila.estado === 'ACTIVA'],
+      [
+        'ANULAR',
+        matricula && cobro !== 'ANULADA' && !asistio && (cobro !== 'CONFIRMADA' || revierte) && (ajena || !fila.cobro),
+      ],
+      ['DAR_DE_BAJA', matricula && cobro !== 'ANULADA' && fila.estado === 'ACTIVA'],
     ] as Array<[string, boolean]>
   )
     .filter(([, si]) => si)

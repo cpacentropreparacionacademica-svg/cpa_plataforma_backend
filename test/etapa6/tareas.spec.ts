@@ -117,18 +117,22 @@ describe('Curso con horario', () => {
 });
 
 describe('Matrícula', () => {
+  const cobro = { efectivo: '350' };
+
   it('el último lugar es de uno solo, y quien se retiró puede volver', async () => {
     const { id_curso_version } = await hecho('curso', curso());
     const [ana, beto] = [await crearEstudiante(e), await crearEstudiante(e)];
     const envios = await Promise.all(
-      [ana, beto].map((id_estudiante) => enviar('matricula', { id_curso_version, id_estudiante })),
+      [ana, beto].map((id_estudiante) => enviar('matricula', { id_curso_version, id_estudiante, cobro })),
     );
     expect(envios.map(({ status }) => status).sort()).toEqual([201, 409]);
     const dentro = envios[0].status === 201 ? ana : beto;
     const otro = dentro === ana ? beto : ana;
-    const repetida = await enviar('matricula', { id_curso_version, id_estudiante: dentro });
+    const repetida = await enviar('matricula', { id_curso_version, id_estudiante: dentro, cobro });
     expect(repetida.body.error.code).toBe('YA_EXISTE');
-    expect((await enviar('matricula', { id_curso_version, id_estudiante: otro })).body.error.code).toBe('SIN_CUPO');
+    expect((await enviar('matricula', { id_curso_version, id_estudiante: otro, cobro })).body.error.code).toBe(
+      'SIN_CUPO',
+    );
     const { body } = await e.llamar('get', 'registros/cursos', undefined, { usuario: usuarios.COORDINADOR_ACADEMICO });
     expect(body.data.find((c: Fila) => c.id_curso_version === id_curso_version)).toMatchObject({
       precio: '350.00',
@@ -140,13 +144,17 @@ describe('Matrícula', () => {
         WHERE id_curso_version = $1`,
       [id_curso_version],
     );
-    const vuelve = await hecho('matricula', { id_curso_version, id_estudiante: dentro }, 'COORDINADOR_ACADEMICO');
+    const vuelve = await hecho(
+      'matricula',
+      { id_curso_version, id_estudiante: dentro, reincorporar: true },
+      'COORDINADOR_ACADEMICO',
+    );
     expect(vuelve.lugares_libres).toBe(0);
   });
 
   it('un curso terminado no admite matrículas', async () => {
     const { id_curso_version } = await hecho('curso', curso({ fecha_inicio: '2025-03-01', fecha_fin: '2025-03-31' }));
-    const { body } = await enviar('matricula', { id_curso_version, id_estudiante: await crearEstudiante(e) });
+    const { body } = await enviar('matricula', { id_curso_version, id_estudiante: await crearEstudiante(e), cobro });
     expect(body.error.code).toBe('CURSO_TERMINADO');
   });
 });

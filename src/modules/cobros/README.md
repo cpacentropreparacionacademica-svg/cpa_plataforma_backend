@@ -34,6 +34,21 @@ De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el pa
 
 Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: así el prepago llega a cero cuando se acaban los minutos.
 
+## El asiento de una matrícula
+
+Matricular en un curso crea una declaración de origen `MATRICULA` (`matriculas/cobro-matricula.service.ts`), sin cita ni tutor. Usa la misma función del asiento: ingreso por cursos por el precio de lista, con la fecha de la matrícula, contra caja, banco, saldo a favor, descuentos y lo que quede debiendo.
+
+- El dinero lo confirma contabilidad, nunca quien matriculó. Si el efectivo no coincide se observa: no hay tutor a quien cobrarle la diferencia.
+- La rebaja vive en `inscripcion_curso`, con el mismo límite y la misma autorización que la de una clase. Rechazada, el exceso queda como deuda.
+- **Anular** deshace el cobro (asiento contrario y dinero por devolver) y libera el lugar; no se puede si el alumno ya asistió o si su deuda ya se cobró en parte. **Dar de baja** libera el lugar y conserva el cobro y la deuda.
+- Las matrículas anteriores a la migración 100 no se cobran solas. Se registra su cobro con fecha de hoy, o se deja dicho por qué no corresponde (`DESCUENTO.AUTORIZAR`).
+
+## Las horas de curso en el pago al tutor
+
+Una sesión entra en la liquidación si se dictó: coordinación la marcó `Dictada`, o ya terminó y tiene al menos un alumno presente. Se paga por sus horas programadas, o las reales si se anotaron, con la tarifa del tutor en esa fecha (`liquidaciones/cursos-en-liquidacion.ts`). `vigente` impide pagarla dos veces, igual que a una clase.
+
+Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fechas, preparar responde `409 AJUSTES_EN_EL_PERIODO` hasta que se envía `confirma_ajustes: true`; una sesión ya pagada así se marca con `liquidaciones/cursos-pagados`.
+
 ## Reglas
 
 - Cobrar de menos es deuda. La rebaja es la acordada con el alumno y vive en `cita_estudiante`; lo que pasa del límite (`agenda_regla.rebaja_maxima_porcentaje`) queda en `por_autorizar` y la declaración no se confirma hasta que otra persona de administración lo aprueba (descuento) o lo rechaza (deuda). Quien la acordó no decide, tampoco administración. No cambia el pago al tutor.

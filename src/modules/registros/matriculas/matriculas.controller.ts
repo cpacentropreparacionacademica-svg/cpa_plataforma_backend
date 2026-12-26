@@ -7,6 +7,8 @@ import { MatriculasService } from './matriculas.service';
 
 type Datos = Record<string, unknown>;
 const MATRICULAR = 'SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE';
+/** Quien solo mira las ve, sin acciones. */
+const VER = 'SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.READ';
 const AUTORIZAR = 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR';
 
 /** Matrículas y su cobro. */
@@ -33,13 +35,13 @@ export class MatriculasController {
   }
 
   @Get('matriculas')
-  @RequirePermission(MATRICULAR)
+  @RequirePermission(VER)
   listar(@Query() query: Datos, @Idempotente() { idUsuario }: SolicitudIdempotente) {
     return this.lectura.listar(String(idUsuario), query);
   }
 
   @Get('matriculas/:id')
-  @RequirePermission(MATRICULAR)
+  @RequirePermission(VER)
   una(@Param('id') id: string, @Idempotente() { idUsuario }: SolicitudIdempotente) {
     return this.lectura.una(String(idUsuario), id);
   }

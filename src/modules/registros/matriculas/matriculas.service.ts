@@ -53,7 +53,7 @@ export class MatriculasService {
       const vivo = await this.cobros.vivo(manager, inscripcion.id);
       if (vivo && !cuerpo.si('reincorporar')) {
         const mensaje = `${estudiante} ya tiene el cobro ${vivo.numero} por este curso. Confirma si vuelve con ese mismo cobro.`;
-        throw conflicto('MATRICULA_CON_COBRO', mensaje, { numero: vivo.numero });
+        throw cuerpo.error('reincorporar', mensaje, 'MATRICULA_CON_COBRO', 409);
       }
       const numero = vivo ? vivo.numero : await this.primerCobro(tarea, cuerpo, inscripcion.id);
       return {
