@@ -7,17 +7,17 @@ const comoTexto = ({ value }: { value: unknown }) => (typeof value === 'number' 
 export class CrearAccesoDto {
   @IsOptional()
   @Transform(comoTexto)
-  @Matches(IDENTIFICADOR, { message: 'id_tutor debe ser un número entero.' })
+  @Matches(IDENTIFICADOR, { message: 'El tutor elegido no es válido.' })
   id_tutor?: string;
 
   @IsOptional()
   @Transform(comoTexto)
-  @Matches(IDENTIFICADOR, { message: 'id_empleado debe ser un número entero.' })
+  @Matches(IDENTIFICADOR, { message: 'El empleado elegido no es válido.' })
   id_empleado?: string;
 
   @IsOptional()
   @Transform(comoTexto)
-  @Matches(IDENTIFICADOR, { message: 'id_persona debe ser un número entero.' })
+  @Matches(IDENTIFICADOR, { message: 'La persona elegida no es válida.' })
   id_persona?: string;
 
   @IsString()
