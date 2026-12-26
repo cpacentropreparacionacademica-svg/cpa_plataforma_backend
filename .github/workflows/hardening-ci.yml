@@ -13,10 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
-    name: Build, test and dependency gate
+  checks:
+    name: Build, migrations and dependencies
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:17-alpine
@@ -91,14 +91,102 @@ jobs:
       - name: Run the container startup sequence
         run: yarn db:startup
 
-      - name: Unit and integration tests
-        run: yarn test:ci --coverage
+      # Si un archivo quedara fuera de los repartos, sus pruebas dejarían de correr sin avisar.
+      - name: Every test file belongs to exactly one shard
+        run: |
+          yarn jest --listTests 2>/dev/null | grep '\.spec\.ts$' | sort > "$RUNNER_TEMP/todas.txt"
+          for i in 1 2 3; do yarn jest --listTests --shard="$i/3" 2>/dev/null | grep '\.spec\.ts$'; done | sort > "$RUNNER_TEMP/repartidas.txt"
+          test -s "$RUNNER_TEMP/todas.txt"
+          diff "$RUNNER_TEMP/todas.txt" "$RUNNER_TEMP/repartidas.txt"
+          echo "Archivos de prueba: $(wc -l < "$RUNNER_TEMP/todas.txt")"
 
       - name: Production build
         run: yarn build
 
       - name: Audit high-severity dependencies
         run: yarn audit:dependencies
+
+  tests:
+    name: Tests ${{ matrix.shard }} of 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cpa_ci
+          POSTGRES_USER: cpa_ci
+          POSTGRES_PASSWORD: solo-para-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cpa_ci -d cpa_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    # Base efímera propia de cada reparto. Las pruebas fallan si falta o si su nombre no declara
+    # que es desechable (test/support/disposable-database.ts).
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: cpa_ci
+      PGUSER: cpa_ci
+      PGPASSWORD: solo-para-ci
+      PGSSLMODE: disable
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install locked dependencies
+        run: yarn install --immutable
+
+      - name: Migrate an empty database
+        run: yarn db:migrate:prod
+
+      - name: Run the container startup sequence
+        run: yarn db:startup
+
+      - name: Unit and integration tests
+        run: yarn test:ci --coverage --shard=${{ matrix.shard }}/3
+
+  quality:
+    name: Build, test and dependency gate
+    if: ${{ always() }}
+    needs: [checks, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Cancelado u omitido también cuenta como falla.
+      - name: Require every job to succeed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          echo "checks=$CHECKS tests=$TESTS"
+          test "$CHECKS" = success
+          test "$TESTS" = success
 
   secrets:
     name: Secret scanning
