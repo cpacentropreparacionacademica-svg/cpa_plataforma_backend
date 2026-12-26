@@ -83,6 +83,9 @@ ALTER TABLE contabilidad.pago_tutor ADD CONSTRAINT ck_pago_tutor_liquidacion CHE
   AND (estado_pago NOT IN ('APROBADO', 'PAGADO') OR id_transaccion_devengo IS NOT NULL)
   AND (estado_pago = 'PAGADO') = (id_transaccion_pago IS NOT NULL)
   AND (medio_pago IS NULL OR medio_pago = ANY (ARRAY['EFECTIVO', 'TRANSFERENCIA', 'DESCUENTO']::text[]))));
+ALTER TABLE contabilidad.pago_tutor ADD COLUMN IF NOT EXISTS pagado_en timestamp;
+COMMENT ON COLUMN contabilidad.pago_tutor.pagado_en IS
+  'Cuándo se registró el pago, en hora de La Paz. `fecha_pago` es la fecha del asiento, que puede ser otra. Nulo en los anteriores.';
 COMMENT ON COLUMN contabilidad.pago_tutor.descuento_faltantes IS
   'Efectivo que el tutor debía entregar y se descuenta de este pago. El gasto sigue siendo el total.';
 
@@ -158,6 +161,7 @@ BEGIN
 
   IF NEW.estado_pago = 'APROBADO' AND NEW.fecha_aprobacion IS NULL THEN NEW.fecha_aprobacion := now(); END IF;
   IF NEW.estado_pago = 'PAGADO' AND NEW.fecha_pago IS NULL THEN NEW.fecha_pago := now(); END IF;
+  NEW.pagado_en := CASE WHEN NEW.estado_pago = 'PAGADO' THEN servicios_educativos.fn_agenda_ahora() END;
   RETURN NEW;
 END $fn$;
 

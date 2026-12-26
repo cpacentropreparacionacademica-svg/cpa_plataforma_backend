@@ -157,12 +157,12 @@ export class LiquidacionesLectura {
 
   private historial(db: Db, id: string): Promise<Fila[]> {
     return db.query(
-      `SELECT x.paso, x.momento, ${nombreDe('per')} AS por FROM contabilidad.pago_tutor p
-        CROSS JOIN LATERAL (VALUES ('PREPARADA', ${instante("p.fecha_registro AT TIME ZONE 'America/La_Paz'")}, p.id_usuario_creador),
-          ('APROBADA', ${instante("p.fecha_aprobacion AT TIME ZONE 'America/La_Paz'")}, p.id_usuario_aprobacion),
-          ('PAGADA', ${instante("p.fecha_pago AT TIME ZONE 'America/La_Paz'")}, p.id_usuario_pago)) AS x(paso, momento, persona)
+      `SELECT x.paso, x.momento, x.fecha, ${nombreDe('per')} AS por FROM contabilidad.pago_tutor p
+        CROSS JOIN LATERAL (VALUES (1, 'PREPARADA', ${instante("p.fecha_registro AT TIME ZONE 'America/La_Paz'")}, p.fecha_registro::date::text, p.id_usuario_creador),
+          (2, 'APROBADA', ${instante("p.fecha_aprobacion AT TIME ZONE 'America/La_Paz'")}, p.fecha_aprobacion::date::text, p.id_usuario_aprobacion),
+          (3, 'PAGADA', ${instante("COALESCE(p.pagado_en, p.fecha_pago) AT TIME ZONE 'America/La_Paz'")}, p.fecha_pago::date::text, p.id_usuario_pago)) AS x(orden, paso, momento, fecha, persona)
         LEFT JOIN persona.persona per ON per.id_persona = x.persona
-        WHERE p.id_pago_tutor = $1 AND x.momento IS NOT NULL`,
+        WHERE p.id_pago_tutor = $1 AND x.momento IS NOT NULL ORDER BY x.orden`,
       [id],
     ) as Promise<Fila[]>;
   }
