@@ -96,14 +96,17 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
   },
   {
     codigo: 'MOVIMIENTOS_ANTERIORES',
-    titulo: 'Sin movimientos antes de la apertura',
+    titulo: 'Sin movimientos anteriores',
     nivel: 'ADVIERTE',
-    mensaje: 'Hay asientos con fecha anterior al balance de apertura: podrían estar contados dos veces.',
+    mensaje:
+      'Hay asientos anteriores al balance de apertura o a la primera gestión: podrían estar contados dos veces. Si cierras, sus ingresos y gastos se trasladan a resultados acumulados.',
     sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat('Asiento ', t.id_transaccion, ' del ', to_char(t.fecha_transaccion, 'DD/MM/YYYY'))", 't.fecha_transaccion')}
             FROM contabilidad.transaccion t
-            JOIN (SELECT o.fecha_transaccion AS fecha FROM contabilidad.asiento_de_gestion a JOIN contabilidad.transaccion o USING (id_transaccion)
-                    JOIN contabilidad.gestion_contable g USING (id_gestion)
-                   WHERE a.vigente AND a.clase = 'APERTURA_INICIAL' AND g.fecha_inicio = $1::date AND g.fecha_fin = $2::date) ap
+            JOIN (SELECT GREATEST(g.fecha_inicio, o.fecha_transaccion) AS fecha FROM contabilidad.gestion_contable g
+                    LEFT JOIN contabilidad.asiento_de_gestion a ON a.id_gestion = g.id_gestion AND a.vigente AND a.clase = 'APERTURA_INICIAL'
+                    LEFT JOIN contabilidad.transaccion o ON o.id_transaccion = a.id_transaccion
+                   WHERE g.fecha_inicio = $1::date AND g.fecha_fin = $2::date
+                     AND NOT EXISTS (SELECT 1 FROM contabilidad.gestion_contable x WHERE x.fecha_inicio < g.fecha_inicio)) ap
               ON t.fecha_transaccion < ap.fecha
            WHERE ${ACTIVA('t')} AND NOT EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion x WHERE x.id_transaccion = t.id_transaccion)`,
   },
