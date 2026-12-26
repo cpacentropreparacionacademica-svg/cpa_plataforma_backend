@@ -1,10 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { PermissionService } from '../../common/services/permission.service';
+import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { AccesoService, leerRoles } from './acceso.service';
 import { FIJAR_PAGO, leerPagoPropio, pagoAplicado, sinPermisoDePago } from './pago-tutor';
-import { avisosDeCorreo, exigirCorreoLibre, exigirPersona } from './persona-base.util';
+import { avisosDeCorreo, exigirCorreoLibre } from './persona-base.util';
 
 @Injectable()
 export class PersonasLifecycleService {
@@ -12,6 +13,7 @@ export class PersonasLifecycleService {
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
     private readonly acceso: AccesoService,
+    private readonly personas: PersonaVisibleService,
   ) {}
 
   async registrarEstudiante(payload: Record<string, unknown>, authUserId?: string) {
@@ -21,7 +23,7 @@ export class PersonasLifecycleService {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const estudiante = await this.insertEstudiante(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'estudiante'), authUserId);
         await this.ensureStudentAccountingAccounts(manager, Number(persona.id_persona), authUserId);
-        return { persona, estudiante, warnings: await avisosDeCorreo(manager, persona) };
+        return { persona, estudiante, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
       });
       return { success: true, message: 'Estudiante registrado correctamente con persona base y cuentas contables asociadas.', data };
     } catch (error) {
@@ -47,7 +49,7 @@ export class PersonasLifecycleService {
           this.extractChildPayload(payload, 'padre'),
           authUserId,
         );
-        return { persona, padre, warnings: await avisosDeCorreo(manager, persona) };
+        return { persona, padre, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
       });
       return { success: true, message: 'Padre registrado correctamente con su persona base.', data };
     } catch (error) {
@@ -64,7 +66,7 @@ export class PersonasLifecycleService {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const tutor = await this.insertTutor(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'tutor'), authUserId);
         await this.ensureTutorAccountingAccounts(manager, Number(tutor.id_tutor), authUserId);
-        return { persona, tutor, warnings: await avisosDeCorreo(manager, persona) };
+        return { persona, tutor, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
       });
       return { success: true, message: 'Tutor registrado correctamente con persona base y cuenta por pagar asociada.', data };
     } catch (error) {
@@ -144,9 +146,9 @@ export class PersonasLifecycleService {
   ): Promise<Record<string, unknown>> {
     const nested = payload.persona as Record<string, unknown> | undefined;
     const idPersona = this.optionalPositiveInt(nested?.id_persona ?? payload.id_persona);
-    if (idPersona) return exigirPersona(manager, idPersona);
+    if (idPersona) return this.personas.exigir(manager, idPersona, authUserId);
     const persona = this.extractPersonaPayload(payload);
-    if (correoUnico) await exigirCorreoLibre(manager, persona.email);
+    if (correoUnico) await exigirCorreoLibre(manager, persona.email, { personas: this.personas, actor: authUserId });
     const rows = await manager.query(
       `INSERT INTO persona.persona
         (nombres, apellidos, telefono, fecha_nacimiento, email, estado_registro, id_usuario_creador)

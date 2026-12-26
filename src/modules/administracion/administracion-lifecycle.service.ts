@@ -1,6 +1,7 @@
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { PermissionService } from '../../common/services/permission.service';
+import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { exigirFecha } from '../../common/utils/fecha-negocio.util';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
@@ -11,6 +12,7 @@ export class AdministracionLifecycleService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
+    private readonly personas: PersonaVisibleService,
   ) {}
 
   async registrarEmpleado(payload: Record<string, unknown>, authUserId?: string) {
@@ -19,7 +21,7 @@ export class AdministracionLifecycleService {
       const data = await this.dataSource.transaction(async (manager) => {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const empleado = await this.insertEmpleado(manager, Number(persona.id_persona), this.extractEmpleadoPayload(payload), authUserId);
-        return { persona, empleado, warnings: await avisosDeCorreo(manager, persona) };
+        return { persona, empleado, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
       });
       return { success: true, message: 'Empleado registrado correctamente con persona base y ficha laboral.', data };
     } catch (error) {
@@ -40,13 +42,7 @@ export class AdministracionLifecycleService {
     const nested = payload.persona as Record<string, unknown> | undefined;
     const idPersona = this.optionalPositiveInt(nested?.id_persona ?? payload.id_persona);
     if (!idPersona) return this.insertPersona(manager, this.extractPersonaPayload(payload), authUserId);
-
-    const rows = await manager.query(`SELECT * FROM persona.persona WHERE id_persona = $1`, [idPersona]) as Record<string, unknown>[];
-    if (rows[0]) return rows[0];
-    throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'La persona elegida no existe. Vuelve a seleccionarla.', {
-      code: 'REFERENCIA_INEXISTENTE',
-      field: 'id_persona',
-    });
+    return this.personas.exigir(manager, idPersona, authUserId, { tambienInactiva: true });
   }
 
   private extractPersonaPayload(payload: Record<string, unknown>): Record<string, unknown> {
