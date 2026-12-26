@@ -65,8 +65,18 @@ const USUARIOS = unir(crud('VCE', 'PERSONAS.PERSONA_USUARIO'), [
   'SISTEMA.USUARIOS.VER',
 ]);
 
-const COORDINACION = unir(
-  modulo('VCE', 'SERVICIOS_EDUCATIVOS'),
+/** Precio, plazos y porcentajes: los fija administración. Coordinación los consulta. */
+const CONDICIONES = crud(
+  'CE',
+  'SERVICIOS_EDUCATIVOS.AGENDA_REGLA',
+  'SERVICIOS_EDUCATIVOS.MOTIVO_CANCELACION',
+  'SERVICIOS_EDUCATIVOS.TARIFA_CLASE',
+);
+const DICTAR_POR_TUTOR = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
+
+const GESTION_ACADEMICA = unir(
+  sin(modulo('VCE', 'SERVICIOS_EDUCATIVOS'), ...CONDICIONES),
+  ['SERVICIOS_EDUCATIVOS.CITA.CANCEL'],
   crud('VCE', 'PERSONAS.PERSONA_ESTUDIANTE', 'PERSONAS.PERSONA_PADRE', 'PERSONAS.ESTUDIANTE_PADRE'),
   crud('VCE', 'PERSONAS.UNIDAD_EDUCATIVA'),
   crud('V', 'PERSONAS.PERSONA_TUTOR'),
@@ -74,10 +84,15 @@ const COORDINACION = unir(
   ['PERSONAS.ESTUDIANTE.REGISTRAR', 'PERSONAS.SELECTOR.READ'],
 );
 
+/** Lo único que coordinación hace y administración no: dictar en lugar del tutor. */
+const COORDINACION = unir(GESTION_ACADEMICA, [DICTAR_POR_TUTOR]);
+
 const TUTOR = unir([...PERMISOS.keys()].filter(esPermisoPropio), crud('V', 'SERVICIOS_EDUCATIVOS.MATERIA_TREE'));
 
 const ADMINISTRACION = unir(
-  COORDINACION,
+  GESTION_ACADEMICA,
+  CONDICIONES,
+  ['SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'],
   CAJA,
   USUARIOS,
   REPORTES_CONTABLES,
@@ -107,7 +122,7 @@ const CONTADOR = unir(
   crud('V', 'INFRAESTRUCTURA.ESPACIO', 'INVENTARIO.BIEN', 'PERSONAS.PERSONA', 'PERSONAS.PERSONA_TUTOR'),
   crud(
     'V',
-    ...['CLASE_POR_HORA', 'CLASE_CURSO', 'CURSO_VERSION', 'HORARIOS', 'MATERIA_TREE'].map(
+    ...['CITA', 'CLASE_POR_HORA', 'CLASE_CURSO', 'CURSO_VERSION', 'HORARIOS', 'MATERIA_TREE', 'TARIFA_CLASE'].map(
       (tabla) => `SERVICIOS_EDUCATIVOS.${tabla}`,
     ),
     'SERVICIOS_EDUCATIVOS.PAQUETES_PRODUCTO_EDUCATIVO',
@@ -233,7 +248,7 @@ export const FUNCIONES_INCOMPATIBLES: ReadonlyArray<{ una: string[]; otra: strin
     aviso: 'La misma persona podría dar accesos y registrar asientos.',
   },
   {
-    una: ['TUTORIA.CLASES.CERRAR'],
+    una: ['TUTORIA.CLASES.CERRAR', 'TUTORIA.CITAS.DICTAR', DICTAR_POR_TUTOR],
     otra: ['CONTABILIDAD.VENTA_CLASE.REGISTRAR', 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS'],
     aviso: 'La misma persona podría dictar la clase y confirmar su cobro.',
   },

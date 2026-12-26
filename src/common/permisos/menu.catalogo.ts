@@ -39,6 +39,19 @@ type Proceso = [area: string, codigo: string, titulo: string, acciones: Record<s
 
 /** Pantallas que no son el listado de una tabla. La primera acción es la que permite entrar. */
 const PROCESOS: Proceso[] = [
+  [
+    'tutor',
+    'tutor/calendario',
+    'Mi calendario',
+    {
+      ver: 'TUTORIA.CITAS.VER',
+      crear: 'TUTORIA.CITAS.CREAR',
+      editar: 'TUTORIA.CITAS.EDITAR',
+      cancelar: 'TUTORIA.CITAS.CANCELAR',
+      dictar: 'TUTORIA.CITAS.DICTAR',
+      disponibilidad: 'TUTORIA.DISPONIBILIDAD.EDITAR',
+    },
+  ],
   ['tutor', 'tutor/clases', 'Mis clases', { ver: 'TUTORIA.CLASES.VER', cerrar: 'TUTORIA.CLASES.CERRAR' }],
   [
     'tutor',
@@ -49,6 +62,21 @@ const PROCESOS: Proceso[] = [
   ['tutor', 'tutor/horarios', 'Mis horarios', { ver: 'TUTORIA.HORARIOS.VER' }],
   ['tutor', 'tutor/estudiantes', 'Mis estudiantes', { ver: 'TUTORIA.ESTUDIANTES.VER' }],
   ['tutor', 'tutor/pagos', 'Mis pagos', { ver: 'TUTORIA.PAGOS.VER' }],
+  [
+    'servicios_educativos',
+    'agenda/calendario',
+    'Calendario',
+    {
+      ver: 'SERVICIOS_EDUCATIVOS.CITA.READ',
+      crear: 'SERVICIOS_EDUCATIVOS.CITA.CREATE',
+      editar: 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
+      cancelar: 'SERVICIOS_EDUCATIVOS.CITA.CANCEL',
+      dictar: 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR',
+      descontar: 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR',
+      disponibilidad: 'SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE',
+      feriados: 'SERVICIOS_EDUCATIVOS.FERIADO.UPDATE',
+    },
+  ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
   [

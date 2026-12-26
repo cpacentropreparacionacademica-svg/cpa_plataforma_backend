@@ -9,7 +9,11 @@ export interface DetalleError {
   fields?: string[];
   /** Posición (desde 0) de la fila con error en un envío por lote. */
   index?: number | null;
+  /** Datos con los que la pantalla se corrige sola: el registro vigente, los choques… */
+  datos?: Record<string, unknown>;
 }
+
+type DetalleCompleto = Required<Omit<DetalleError, 'datos'>>;
 
 /** Error de negocio: mensaje en español para la persona y código estable para el programa. */
 export class ErrorNegocio extends HttpException {
@@ -29,17 +33,25 @@ const CODIGO_POR_ESTADO: Record<number, string> = {
   429: 'DEMASIADAS_SOLICITUDES',
 };
 
-export function completarDetalle(detalle: DetalleError): Required<DetalleError> {
+/** Los `datos` salen junto al código: `error.actual`, `error.choques`. */
+export function completarDetalle({ datos, ...detalle }: DetalleError): DetalleCompleto {
   const fields = detalle.fields ?? (detalle.field ? [detalle.field] : []);
-  return { code: detalle.code, field: detalle.field ?? fields[0] ?? null, fields, index: detalle.index ?? null };
+  return {
+    ...datos,
+    code: detalle.code,
+    field: detalle.field ?? fields[0] ?? null,
+    fields,
+    index: detalle.index ?? null,
+  };
 }
 
 /** Lee el detalle de cualquier excepción HTTP; las que no lo traen reciben uno por su estado. */
-export function detalleDeError(exception: HttpException | null, status: number): Required<DetalleError> {
+export function detalleDeError(exception: HttpException | null, status: number): DetalleCompleto {
   const payload = exception?.getResponse();
   const error = payload && typeof payload === 'object' ? (payload as { error?: unknown }).error : undefined;
   if (error && typeof error === 'object' && typeof (error as DetalleError).code === 'string') {
-    return completarDetalle(error as DetalleError);
+    // Lo que escribió `ErrorNegocio` ya está completo, con sus datos adicionales.
+    return { ...error, ...completarDetalle(error as DetalleError) };
   }
   // Otras excepciones propias llevan el código junto al mensaje.
   const codigo = payload && typeof payload === 'object' ? (payload as { code?: unknown }).code : undefined;

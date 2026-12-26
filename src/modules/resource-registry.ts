@@ -1,4 +1,4 @@
-import { RECURSO_TUTOR_ESTUDIANTE } from './servicios_educativos/tutor-estudiante.resource';
+import { RECURSOS_APARTE } from './recursos-aparte';
 export interface ResourceConfig {
   key: string;
   entity: string;
@@ -26,7 +26,7 @@ export interface ResourceConfig {
 }
 
 export const RESOURCES: ResourceConfig[] = [
-  RECURSO_TUTOR_ESTUDIANTE,
+  ...RECURSOS_APARTE,
   {
     "key": "registro_borrador",
     "entity": "registro_borrador",

@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { RegistroAuditoriaService } from '../auditoria/registro-auditoria.service';
 import { ErrorNegocio } from '../errors/error-negocio';
 import { exigirFecha } from '../utils/fecha-negocio.util';
+import { sinTildes } from '../utils/sql.util';
 import { leerPaginacion } from '../utils/payload-columnas.util';
 import { AlcanceTutor, exigirAlcance } from './alcance-tutor';
 
@@ -140,7 +141,7 @@ export class RecursoPropioService {
         partes.push(`(${filtro.sql.replaceAll('$?', `$${valores.length}`)})`);
       } else {
         valores.push(valor.trim().slice(0, 80));
-        partes.push(`strpos(LOWER(${recurso.busqueda}), LOWER($${valores.length})) > 0`);
+        partes.push(`strpos(${sinTildes(recurso.busqueda as string)}, ${sinTildes(`$${valores.length}`)}) > 0`);
       }
     }
     return { where: partes.join(' AND '), valores };

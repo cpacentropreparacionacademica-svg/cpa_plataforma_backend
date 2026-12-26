@@ -126,6 +126,8 @@ export function toHttpDatabaseException(original: unknown): HttpException | null
       return new ErrorNegocio(BAD_REQUEST, 'Uno de los datos enviados tiene un tipo que no corresponde.', {
         code: 'DATO_INVALIDO',
       });
+    case '23P01':
+      return errorDeRestriccion(error, CONFLICT, 'CONFLICTO', 'Se cruza con algo que ya está registrado.', []);
     case '55000':
       return errorDeRestriccion(error, CONFLICT, 'CONFLICTO', 'La operación no es posible en el estado actual.', []);
     case 'P0001':

@@ -10,3 +10,7 @@ export function quoteIdentifier(identifier: string): string {
 export function quoteTable(schema: string, table: string): string {
   return `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`;
 }
+
+/** Texto sin tildes ni mayúsculas, para buscar «maria» y encontrar «María». Sin extensiones. */
+export const sinTildes = (sql: string) =>
+  `translate(LOWER(${sql}), 'áéíóúàèìòùäëïöüâêîôûñ', 'aeiouaeiouaeiouaeioun')`;
