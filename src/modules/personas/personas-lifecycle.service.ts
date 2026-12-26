@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { PermissionService } from '../../common/services/permission.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { AccesoService, leerRoles } from './acceso.service';
-import { exigirCorreoLibre, exigirPersona } from './persona-base.util';
+import { avisosDeCorreo, exigirCorreoLibre, exigirPersona } from './persona-base.util';
 
 @Injectable()
 export class PersonasLifecycleService {
@@ -20,7 +20,7 @@ export class PersonasLifecycleService {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const estudiante = await this.insertEstudiante(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'estudiante'), authUserId);
         await this.ensureStudentAccountingAccounts(manager, Number(persona.id_persona), authUserId);
-        return { persona, estudiante };
+        return { persona, estudiante, warnings: await avisosDeCorreo(manager, persona) };
       });
       return { success: true, message: 'Estudiante registrado correctamente con persona base y cuentas contables asociadas.', data };
     } catch (error) {
@@ -46,7 +46,7 @@ export class PersonasLifecycleService {
           this.extractChildPayload(payload, 'padre'),
           authUserId,
         );
-        return { persona, padre };
+        return { persona, padre, warnings: await avisosDeCorreo(manager, persona) };
       });
       return { success: true, message: 'Padre registrado correctamente con su persona base.', data };
     } catch (error) {
@@ -63,7 +63,7 @@ export class PersonasLifecycleService {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const tutor = await this.insertTutor(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'tutor'), authUserId);
         await this.ensureTutorAccountingAccounts(manager, Number(tutor.id_tutor), authUserId);
-        return { persona, tutor };
+        return { persona, tutor, warnings: await avisosDeCorreo(manager, persona) };
       });
       return { success: true, message: 'Tutor registrado correctamente con persona base y cuenta por pagar asociada.', data };
     } catch (error) {
