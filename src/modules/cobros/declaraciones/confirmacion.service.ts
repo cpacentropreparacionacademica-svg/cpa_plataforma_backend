@@ -19,9 +19,16 @@ import {
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
+import { conPartidas, elegirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
-import { DeclaracionesLectura, DeclaracionFila, rebajaPendiente, SesionContable } from './declaraciones.lectura';
+import {
+  DeclaracionesLectura,
+  DeclaracionFila,
+  paquetesSinConfirmar,
+  rebajaPendiente,
+  SesionContable,
+} from './declaraciones.lectura';
 
 interface Contado {
   efectivo: string;
@@ -114,7 +121,7 @@ export class ConfirmacionService {
     });
   }
 
-  private ejecutar<T>(
+  ejecutar<T>(
     operacion: string,
     solicitud: SolicitudIdempotente,
     contenido: unknown,
@@ -127,7 +134,7 @@ export class ConfirmacionService {
   }
 
   /** La declaración bloqueada, en la versión que se veía, abierta y de otra persona. */
-  private async tomar(manager: EntityManager, sesion: SesionContable, id: string, version: number) {
+  async tomar(manager: EntityManager, sesion: SesionContable, id: string, version: number) {
     await this.lectura.fila(manager, id);
     await manager.query(`SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = $1 FOR UPDATE`, [id]);
     const fila = await this.lectura.fila(manager, id);
@@ -173,6 +180,14 @@ export class ConfirmacionService {
         `La declaración ${fila.numero} tiene Bs ${aImporte(rebaja)} de rebaja por autorizar. Administración debe aprobarla o rechazarla.`,
       );
     }
+    const paquetes = paquetesSinConfirmar(fila);
+    if (paquetes.length) {
+      throw conflicto(
+        'PAQUETE_POR_CONFIRMAR',
+        `La clase usa horas de ${paquetes.join(', ')}, que todavía no se confirmó. Confirma primero ese paquete.`,
+        { paquetes },
+      );
+    }
     const contado = this.contado(fila, cuerpo);
     if (!contado) {
       throw regla('FALTA_CONTAR', 'efectivo_recibido', 'Anota primero cuánto efectivo y cuánto QR llegó de verdad.');
@@ -190,8 +205,15 @@ export class ConfirmacionService {
       manager,
       fila.alumnos.map(({ id }) => id),
     );
-    // Con los alumnos bloqueados el valor de las horas ya no cambia: el asiento usa el definitivo.
     const consumos = await this.reservas.tomados(manager, fila.id);
+    const venta = consumos.reduce((ultima, { fecha_contable: una }) => (una && una > ultima ? una : ultima), '');
+    if (venta > fecha) {
+      throw regla(
+        'FECHA_INVALIDA',
+        'fecha_contable',
+        `El paquete que usa esta clase se asentó el ${venta}: elige esa fecha contable o una posterior.`,
+      );
+    }
     const costoDe = (id: string) =>
       aImporte(
         consumos.filter((c) => c.id_estudiante === id).reduce((total, { valor }) => total + aCentavos(valor), 0),
@@ -204,21 +226,28 @@ export class ConfirmacionService {
 
     let idTransaccion: string | null = null;
     if (lineas.length) {
+      const aFavor: Record<string, string> = {};
+      for (const { id, saldo_a_favor } of fila.alumnos) {
+        Object.assign(aFavor, await elegirSaldoAFavor(manager, id, fecha, aCentavos(saldo_a_favor)));
+      }
+      const movimientos = await this.cuentas.movimientos(manager, lineas);
       await manager.query(`SELECT set_config('cpa.paquete_motor', 'si', true)`);
-      const { transaccion } = await this.asientos.crear(
-        manager,
-        {
-          tipo_transaccion: 'VENTA',
-          sub_tipo_transaccion: `COBRO_${fila.origen}`,
-          fecha_transaccion: fecha,
-          glosa: [fila.numero, fila.numero_clase, fila.materia.nombre, `clase del ${fila.fecha}`]
-            .filter(Boolean)
-            .join(' · '),
-          id_clase_por_hora: fila.id_clase,
-          id_cliente: fila.alumnos.length === 1 ? fila.alumnos[0].id : null,
-        },
-        await this.cuentas.movimientos(manager, lineas),
-        sesion.idPersona,
+      const { transaccion } = await conPartidas(manager, { aFavor }, () =>
+        this.asientos.crear(
+          manager,
+          {
+            tipo_transaccion: 'VENTA',
+            sub_tipo_transaccion: `COBRO_${fila.origen}`,
+            fecha_transaccion: fecha,
+            glosa: [fila.numero, fila.numero_clase, fila.materia.nombre, `clase del ${fila.fecha}`]
+              .filter(Boolean)
+              .join(' · '),
+            id_clase_por_hora: fila.id_clase,
+            id_cliente: fila.alumnos.length === 1 ? fila.alumnos[0].id : null,
+          },
+          movimientos,
+          sesion.idPersona,
+        ),
       );
       await manager.query(`SELECT set_config('cpa.paquete_motor', '', true)`);
       idTransaccion = String(transaccion.id_transaccion);

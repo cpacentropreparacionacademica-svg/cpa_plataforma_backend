@@ -56,6 +56,8 @@ export const MIS_MOVIMIENTOS: RecursoPropio = {
     id_movimiento: 'm.id',
     tipo: 'm.tipo',
     id_venta: 'm.id_venta',
+    /** Un paquete de horas en vez de una venta de tienda. */
+    id_paquete: 'm.id_paquete_alumno',
     fecha: 'm.fecha::text',
     registrado: hora('m.fecha_registro'),
     detalle: 'm.glosa',
@@ -75,6 +77,44 @@ export const MIS_MOVIMIENTOS: RecursoPropio = {
   },
   busqueda: `CONCAT_WS(' ', m.id_venta, m.glosa)`,
   orden: 'm.fecha_registro DESC',
+};
+
+/** Los paquetes de horas que vendí y en qué van. El dinero lo confirma contabilidad. */
+export const MIS_PAQUETES: RecursoPropio = {
+  nombre: 'el paquete',
+  tabla: 'contabilidad.paquete_alumno',
+  desde: `contabilidad.paquete_alumno p JOIN persona.persona a ON a.id_persona = p.id_estudiante
+    LEFT JOIN infraestructura.tienda ti ON ti.id_tienda = p.id_tienda`,
+  llave: 'p.id_paquete_alumno',
+  titular: 'idPersona',
+  pertenece: 'p.id_usuario_creador = $1',
+  columnas: {
+    id: 'p.id_paquete_alumno::text',
+    numero: 'p.numero',
+    version_fila: 'p.version_registro',
+    alumno: `CONCAT_WS(' ', a.nombres, a.apellidos)`,
+    nombre: 'p.nombre',
+    minutos: 'p.minutos',
+    precio: 'p.precio',
+    efectivo: 'p.efectivo',
+    qr: 'p.qr',
+    referencia_qr: 'p.referencia_qr',
+    debe: 'p.debe',
+    fecha: 'p.fecha_venta::text',
+    vence: 'p.vence::text',
+    estado: 'p.estado',
+    motivo_observado: 'p.motivo_observado',
+    con_horas_tomadas: '(p.reservados + p.usados + p.vencidos > 0)',
+    id_tienda: 'p.id_tienda',
+    tienda: 'ti.nombre',
+  },
+  filtros: {
+    desde: { sql: 'p.fecha_venta >= $?::date', tipo: 'fecha' },
+    hasta: { sql: 'p.fecha_venta <= $?::date', tipo: 'fecha' },
+    estado: { sql: 'p.estado = UPPER($?::text)', tipo: 'texto' },
+  },
+  busqueda: `CONCAT_WS(' ', p.numero, p.nombre, a.nombres, a.apellidos)`,
+  orden: 'p.fecha_registro DESC',
 };
 
 /** Los cierres de mi caja, también los que se reabrieron. */

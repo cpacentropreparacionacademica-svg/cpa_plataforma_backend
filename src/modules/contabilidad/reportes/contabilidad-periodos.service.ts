@@ -213,16 +213,27 @@ export class ContabilidadPeriodosService {
       `SELECT COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
               COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int     AS observadas,
               COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno a
-                WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar
+                WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar,
+              (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno
+                WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND fecha_venta BETWEEN $1::date AND $2::date) AS paquetes_por_confirmar
          FROM contabilidad.declaracion_cobro d WHERE fecha BETWEEN $1::date AND $2::date`,
       [periodo.fecha_inicio, periodo.fecha_fin],
-    )) as Array<{ por_confirmar: number; observadas: number; rebajas_por_autorizar: number }>;
-    if (!datos.observadas && (!datos.por_confirmar || motivo)) return;
+    )) as Array<{
+      por_confirmar: number;
+      observadas: number;
+      rebajas_por_autorizar: number;
+      paquetes_por_confirmar: number;
+    }>;
+    if (!datos.observadas && ((!datos.por_confirmar && !datos.paquetes_por_confirmar) || motivo)) return;
+    const pendientes = [
+      `${datos.por_confirmar} cobro(s) por confirmar${datos.rebajas_por_autorizar ? `, ${datos.rebajas_por_autorizar} con una rebaja por autorizar` : ''}`,
+      ...(datos.paquetes_por_confirmar ? [`${datos.paquetes_por_confirmar} paquete(s) por confirmar`] : []),
+    ].join(' y ');
     throw new ErrorNegocio(
       HttpStatus.CONFLICT,
       datos.observadas
         ? `El periodo ${periodo.codigo} tiene ${datos.observadas} cobro(s) observado(s). El tutor debe corregirlos antes del cierre.`
-        : `El periodo ${periodo.codigo} tiene ${datos.por_confirmar} cobro(s) por confirmar${datos.rebajas_por_autorizar ? `, ${datos.rebajas_por_autorizar} con una rebaja por autorizar` : ''}. Confírmalos o escribe por qué se cierra sin ellos.`,
+        : `El periodo ${periodo.codigo} tiene ${pendientes}. Confírmalos o escribe por qué se cierra sin ellos.`,
       { code: 'DECLARACIONES_PENDIENTES', field: datos.observadas ? undefined : 'motivo_pendientes', datos },
     );
   }

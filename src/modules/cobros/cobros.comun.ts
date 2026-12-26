@@ -4,7 +4,6 @@ import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { CABECERA_IDEMPOTENCIA, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { exigirFechaContable } from '../../common/utils/fecha-negocio.util';
 import { conflicto, falta, noEncontrado, regla } from '../agenda/agenda.errores';
-import { normalizarReferencia } from './dominio/cuadre';
 
 export type Db = Pick<EntityManager, 'query'>;
 export type Fila = Record<string, unknown>;
@@ -80,29 +79,6 @@ export const bloquearTutor = (db: Db, idTutor: string): Promise<unknown> =>
 export async function numerarAsientos(db: Db): Promise<void> {
   await db.query(`SET CONSTRAINTS contabilidad.trg_numerar_asiento IMMEDIATE`);
 }
-
-/** Un pago por QR respalda un solo documento. Dentro del mismo puede repetirse: un padre que paga por dos hijos. */
-export async function anotarReferencia(db: Db, referencia: string, documento: string, index?: number): Promise<void> {
-  const clave = normalizarReferencia(referencia);
-  const anotada = (await db.query(
-    `INSERT INTO contabilidad.referencia_qr AS r (referencia, documento) VALUES ($1, $2)
-     ON CONFLICT (referencia) DO UPDATE SET documento = r.documento WHERE r.documento = EXCLUDED.documento
-     RETURNING documento`,
-    [clave, documento],
-  )) as unknown[];
-  if (anotada.length) return;
-  const [otro] = (await db.query(`SELECT documento FROM contabilidad.referencia_qr WHERE referencia = $1`, [
-    clave,
-  ])) as Array<{ documento: string }>;
-  throw new ErrorNegocio(
-    HttpStatus.CONFLICT,
-    `Ese comprobante de QR ya está en ${otro?.documento ?? 'otro documento'}. Revisa el número.`,
-    { code: 'REFERENCIA_QR_REPETIDA', field: 'referencia_qr', index, datos: { documento: otro?.documento ?? null } },
-  );
-}
-
-export const soltarReferencias = (db: Db, documento: string): Promise<unknown> =>
-  db.query(`DELETE FROM contabilidad.referencia_qr WHERE documento = $1`, [documento]);
 
 export const versionDeFila = (actual: unknown) =>
   new ErrorNegocio(

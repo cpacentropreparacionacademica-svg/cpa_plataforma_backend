@@ -1,6 +1,6 @@
 # Cobros
 
-De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el paquete y el pago al tutor. Rutas en Swagger (`/api/contabilidad/declaraciones`, `paquetes`, `deudas`, `rendicion`, `recibos`, `liquidaciones`, `cobranza`, `cuadre`).
+De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el paquete y el pago al tutor. Rutas en Swagger (`/api/contabilidad/declaraciones`, `paquetes`, `pagos-qr`, `deudas`, `rendicion`, `recibos`, `liquidaciones`, `cobranza`, `cuadre`).
 
 ## Quién guarda qué
 
@@ -10,45 +10,51 @@ De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el pa
 | `asiento_numero`                          | Número correlativo de cada asiento (`AS-2027-0001`). Lo pone la base                                                   |
 | `partida_abierta`                         | Qué se debe de cada documento: alumnos, tutores y honorarios. La derivan triggers de los movimientos; nadie la escribe |
 | `declaracion_cobro`, `_alumno`, `_evento` | Lo declarado, por versión, y su historial. Las versiones anteriores no se tocan                                        |
-| `paquete_alumno`, `paquete_movimiento`    | Horas compradas y su kardex en minutos y en bolivianos                                                                 |
+| `paquete_alumno`, `paquete_movimiento`    | Horas compradas, en qué va su venta y su kardex en minutos y en bolivianos                                             |
+| `caja_paquete`                            | Lo que un paquete dejó o sacó de la caja de quien lo vendió                                                            |
 | `prepago_sin_horas`                       | Prepago anterior que no compró horas                                                                                   |
 | `recibo_cobro`                            | Cobro de una deuda o entrega de un faltante                                                                            |
 | `pago_tutor`, `pago_tutor_detalle`        | Liquidación y sus clases. `vigente` impide pagar una clase dos veces                                                   |
-| `referencia_qr`                           | Cada comprobante de QR respalda un solo documento                                                                      |
+| `pago_qr`, `pago_qr_parte`                | Cada pago por QR, de cuánto fue y qué parte usa cada documento                                                         |
 
 ## El asiento de una clase
 
 `dominio/asiento-declaracion.ts` arma las líneas. La vista previa y la confirmación usan la misma función.
 
-| Debe                                    | Haber                             |
-| --------------------------------------- | --------------------------------- |
-| Caja: efectivo **recibido**             | Ingreso por clases                |
-| Banco: QR                               | Sobrante de caja, si llegó de más |
-| Paquetes del alumno: costo de sus horas |                                   |
-| Por cobrar al alumno: lo que debe       |                                   |
-| Por cobrar al tutor: efectivo faltante  |                                   |
-| Descuentos                              |                                   |
+| Debe                                              | Haber                             |
+| ------------------------------------------------- | --------------------------------- |
+| Caja: efectivo **recibido**                       | Ingreso por clases                |
+| Banco: QR                                         | Sobrante de caja, si llegó de más |
+| Paquetes del alumno: costo de sus horas           |                                   |
+| Por cobrar al alumno: lo que debe                 |                                   |
+| Por cobrar al tutor: efectivo faltante            |                                   |
+| Descuentos                                        |                                   |
+| Por cobrar al alumno: el saldo a favor que se usó |                                   |
 
 Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: así el prepago llega a cero cuando se acaban los minutos.
 
 ## Reglas
 
-- Cobrar de menos es deuda. La rebaja es la acordada con el alumno y vive en `cita_estudiante`; lo que pasa del límite (`agenda_regla.rebaja_maxima_porcentaje`) queda en `por_autorizar` y la declaración no se confirma hasta que administración lo aprueba (descuento) o lo rechaza (deuda). No cambia el pago al tutor.
+- Cobrar de menos es deuda. La rebaja es la acordada con el alumno y vive en `cita_estudiante`; lo que pasa del límite (`agenda_regla.rebaja_maxima_porcentaje`) queda en `por_autorizar` y la declaración no se confirma hasta que otra persona de administración lo aprueba (descuento) o lo rechaza (deuda). Quien la acordó no decide, tampoco administración. No cambia el pago al tutor.
 - El QR que no coincide se observa; nunca se confirma por otro importe.
-- Los minutos se reservan al cerrar y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
+- Un paquete se vende sin asiento y queda por confirmar. Sus horas ya se reservan, pero la clase no se confirma antes que él. Quien lo vendió o corrigió no lo confirma. Observado, no admite más reservas.
+- Lo que cobra un cajero entra a su caja al vender. Confirmar no la toca; corregir y anular dejan otro movimiento.
+- Un pago por QR se reparte entre clases, paquetes y recibos sin pasar de su total (`pagos-qr/reparto-qr.ts`; la base lo repite). Sin total escrito, el pago es lo declarado. Lo escrito solo lo corrige contabilidad.
+- El saldo a favor son las partidas negativas del alumno. Nunca se usa solo: se elige, queda apartado al declararlo y se gasta al confirmar. No sirve para una clase anterior a ese dinero.
+- Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
-- Quien declaró no confirma, y nadie liquida lo suyo. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
+- Quien declaró no confirma, y nadie liquida lo suyo; aprobar y pagar la de otro sí puede hacerlo la misma persona. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
 - Devolver una clase toma el bloqueo de su tutor, igual que preparar su liquidación: gana una de las dos.
-- Una liquidación se paga entera. Si una parte ya se pagó con un asiento manual, primero se anula ese asiento.
+- Una liquidación se paga entera, y con descuento de faltantes no lleva una fecha anterior al faltante que cubre. Si una parte ya se pagó con un asiento manual, primero se anula ese asiento.
 - Una cuenta con movimientos no cambia de titular (079).
 - Nada se edita. `ReversionService` se engancha a la anulación de asientos: anular desde el libro o desde aquí hace lo mismo.
-- Un mes no se cierra con declaraciones observadas; con declaraciones por confirmar, solo dejando un motivo (077). Después se asientan con otra `fecha_contable` y ya no se pueden observar.
+- Un mes no se cierra con declaraciones observadas; con declaraciones o paquetes por confirmar, solo dejando un motivo (077). Después se asientan con otra `fecha_contable` y ya no se pueden observar.
 - La declaración no crea `transaccion_venta`, así que aquí no se usa `cpa.agenda_motor`.
 
 ## Orden de bloqueos
 
-Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702) en orden, tutor (3703), periodo (3701) y al final el correlativo del asiento.
+Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702) en orden, tutor (3703), pagos por QR en orden, periodo (3701) y al final el correlativo del asiento.
 
 ## Cuadre
 

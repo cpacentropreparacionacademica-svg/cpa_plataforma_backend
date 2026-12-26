@@ -52,6 +52,18 @@ export class ObservarDto {
   qr_recibido?: string | null;
 }
 
+/** El importe reemplaza lo que hubiera: cero deja de usar el saldo. */
+export class SaldoAFavorDto {
+  @IsInt({ message: VERSION })
+  version_fila!: number;
+
+  @EsId('Elige al alumno.')
+  id_estudiante!: string;
+
+  @EsImporte('El importe debe tener hasta dos decimales.')
+  importe!: string;
+}
+
 export class UnaDeVariasDto extends ConfirmarDto {
   @EsId('Una de las declaraciones no es válida.')
   id!: string;

@@ -42,7 +42,8 @@ export class BandejaService {
         `SELECT ${AHORA_INSTANTE} AS ahora, (SELECT COUNT(*)::int FROM contabilidad.declaracion_cobro d WHERE ${condicion}) AS total,
                 COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
                 COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int AS observadas,
-                COUNT(*) FILTER (WHERE ${CON_REBAJA('declaracion_cobro', 'por_autorizar')})::int AS rebajas_por_autorizar
+                COUNT(*) FILTER (WHERE ${CON_REBAJA('declaracion_cobro', 'por_autorizar')})::int AS rebajas_por_autorizar,
+                (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')) AS paquetes_por_confirmar
            FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
         valores,
       ) as Promise<
@@ -52,6 +53,7 @@ export class BandejaService {
           por_confirmar: number;
           observadas: number;
           rebajas_por_autorizar: number;
+          paquetes_por_confirmar: number;
         }>
       >,
       this.cuentas.mapa(this.dataSource),
@@ -62,7 +64,7 @@ export class BandejaService {
       total,
       resumen: pendientes,
       cuentas,
-      declaraciones: filas.map((fila) => this.lectura.vista(fila, sesion, cuentas)),
+      declaraciones: await this.lectura.vistas(this.dataSource, filas, sesion, cuentas),
     };
   }
 
@@ -85,7 +87,8 @@ export class BandejaService {
       this.dataSource.query(
         `SELECT a.version, json_agg(json_build_object('id', a.id_estudiante::text, 'nombre', ${nombreDe('p')}, 'falta', a.falta,
                   'precio', a.precio::text, 'efectivo', a.efectivo::text, 'qr', a.qr::text, 'referencia_qr', a.referencia_qr,
-                  'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text, 'debe', a.debe::text,
+                  'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text,
+                  'saldo_a_favor', a.saldo_a_favor::text, 'debe', a.debe::text,
                   'descuento', a.descuento::text, 'por_autorizar', a.por_autorizar::text) ORDER BY a.id_estudiante) AS alumnos
            FROM contabilidad.declaracion_alumno a JOIN persona.persona p ON p.id_persona = a.id_estudiante
           WHERE a.id_declaracion = $1 GROUP BY a.version ORDER BY a.version`,

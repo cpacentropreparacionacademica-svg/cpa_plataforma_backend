@@ -1,8 +1,70 @@
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
+const VERSION = 'Falta la versión del paquete que estabas viendo.';
+
+/** Cómo se pagó: la suma debe ser el precio. */
+export class PagoPaqueteDto {
+  @IsOptional()
+  @EsImporte('El efectivo debe ser un importe con hasta dos decimales.')
+  efectivo?: string;
+
+  @IsOptional()
+  @EsImporte('El QR debe ser un importe con hasta dos decimales.')
+  qr?: string;
+
+  @IsOptional()
+  @IsString({ message: 'La referencia del QR debe ser un texto.' })
+  @MaxLength(80, { message: 'La referencia del QR es demasiado larga.' })
+  referencia_qr?: string | null;
+
+  /** De cuánto fue el pago por QR entero, si se reparte con una clase, otro paquete o un recibo. */
+  @IsOptional()
+  @EsImporte('El total del pago por QR debe ser un importe con hasta dos decimales.')
+  qr_total?: string | null;
+
+  @IsOptional()
+  @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
+  debe?: string;
+}
+
+export class CorregirPaqueteDto extends PagoPaqueteDto {
+  @IsInt({ message: VERSION })
+  version_fila!: number;
+
+  @IsOptional()
+  @IsString({ message: 'La nota debe ser un texto.' })
+  @MaxLength(200, { message: 'La nota es demasiado larga.' })
+  motivo?: string | null;
+}
+
+/** Lo que llegó de verdad. Si no es lo vendido, se observa. */
+export class ConfirmarPaqueteDto {
+  @IsInt({ message: VERSION })
+  version_fila!: number;
+
+  @EsImporte('El efectivo recibido debe ser un importe con hasta dos decimales.')
+  efectivo_recibido!: string;
+
+  @EsImporte('El QR recibido debe ser un importe con hasta dos decimales.')
+  qr_recibido!: string;
+
+  /** Solo si el periodo de la venta ya se cerró: con qué fecha se asienta. */
+  @IsOptional()
+  @EsFecha('La fecha contable no es válida.')
+  fecha_contable?: string | null;
+}
+
+export class ObservarPaqueteDto {
+  @IsInt({ message: VERSION })
+  version_fila!: number;
+
+  @EsMotivo('Escribe qué se debe revisar de la venta (de 3 a 200 letras).')
+  motivo!: string;
+}
+
 /** Del catálogo (`id_paquete`) o a medida (`minutos` y `precio`). Lo pagado debe sumar el precio. */
-export class VenderPaqueteDto {
+export class VenderPaqueteDto extends PagoPaqueteDto {
   @EsId('Elige al alumno.')
   id_estudiante!: string;
 
@@ -20,22 +82,10 @@ export class VenderPaqueteDto {
   @EsImporte('El precio debe ser un importe con hasta dos decimales.')
   precio?: string | null;
 
+  /** En qué caja entra. Solo cuenta si quien vende cierra caja; sin enviarla, la única tienda activa. */
   @IsOptional()
-  @EsImporte('El efectivo debe ser un importe con hasta dos decimales.')
-  efectivo?: string;
-
-  @IsOptional()
-  @EsImporte('El QR debe ser un importe con hasta dos decimales.')
-  qr?: string;
-
-  @IsOptional()
-  @IsString({ message: 'La referencia del QR debe ser un texto.' })
-  @MaxLength(80, { message: 'La referencia del QR es demasiado larga.' })
-  referencia_qr?: string | null;
-
-  @IsOptional()
-  @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
-  debe?: string;
+  @EsId('Elige una tienda válida.')
+  id_tienda?: string | null;
 
   @IsOptional()
   @EsFecha('La fecha de venta no es válida.')

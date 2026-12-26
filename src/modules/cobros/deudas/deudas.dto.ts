@@ -25,6 +25,16 @@ export class CobrarDto {
   @MaxLength(80, { message: 'La referencia del QR es demasiado larga.' })
   referencia_qr?: string | null;
 
+  /** De cuánto fue el pago por QR entero, si se reparte con una clase, un paquete u otro recibo. */
+  @IsOptional()
+  @EsImporte('El total del pago por QR debe ser un importe con hasta dos decimales.')
+  qr_total?: string | null;
+
+  /** Cuánto se paga con lo que el alumno ya tenía a favor. Solo si alguien lo elige. */
+  @IsOptional()
+  @EsImporte('El saldo a favor debe ser un importe con hasta dos decimales.')
+  saldo_a_favor?: string;
+
   @IsOptional()
   @EsFecha('La fecha no es válida.')
   fecha?: string | null;

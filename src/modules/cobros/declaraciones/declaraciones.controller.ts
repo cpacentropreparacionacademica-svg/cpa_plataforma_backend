@@ -7,9 +7,10 @@ import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { ReversionService } from '../reversion.service';
-import { ConfirmarDto, ConfirmarVariasDto, ContarDto, MotivoDto, ObservarDto } from './bandeja.dto';
+import { ConfirmarDto, ConfirmarVariasDto, ContarDto, MotivoDto, ObservarDto, SaldoAFavorDto } from './bandeja.dto';
 import { BandejaService, sesionContable } from './bandeja.service';
 import { ConfirmacionService } from './confirmacion.service';
+import { SaldoDeclaradoService } from './saldo-declarado.service';
 
 /** Bandeja «Por confirmar» del contador. */
 @ApiTags('cobros')
@@ -21,6 +22,7 @@ export class DeclaracionesController {
     private readonly bandeja: BandejaService,
     private readonly confirmacion: ConfirmacionService,
     private readonly reversion: ReversionService,
+    private readonly saldo: SaldoDeclaradoService,
   ) {}
 
   @Get()
@@ -85,6 +87,19 @@ export class DeclaracionesController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.confirmacion.observar(await sesionContable(this.dataSource, user), id, datos, solicitud);
+  }
+
+  /** Paga con el saldo a favor lo que el alumno quedó debiendo de esta clase. Cero lo quita. */
+  @Post(':id/saldo-a-favor')
+  @HttpCode(200)
+  @RequirePermission('CONTABILIDAD.DECLARACION.CONFIRMAR')
+  async aplicarSaldo(
+    @Req() { user }: Request,
+    @Param('id') id: string,
+    @Body(cuerpo(SaldoAFavorDto)) datos: Readonly<SaldoAFavorDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.saldo.aplicar(await sesionContable(this.dataSource, user), id, datos, solicitud);
   }
 
   /** Anula la confirmación: su asiento inverso y todo lo que movió. */

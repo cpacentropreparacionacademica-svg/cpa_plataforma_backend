@@ -4,6 +4,7 @@ export type Concepto =
   | 'CAJA'
   | 'BANCO_QR'
   | 'PAQUETE'
+  | 'SALDO_A_FAVOR'
   | 'CXC_ALUMNO'
   | 'CXC_TUTOR'
   | 'DESCUENTO'
@@ -27,6 +28,8 @@ export interface AlumnoDelAsiento {
   valor_paquete: string;
   /** Lo que costaron esas horas al comprarlas: es lo que se libera del ingreso diferido. */
   costo_paquete: string;
+  /** Dinero que el alumno ya tenía a favor: baja lo que el centro le debía. */
+  saldo_a_favor: string;
   debe: string;
   descuento: string;
   /** Solo en la propuesta: con algo por autorizar no se confirma. */
@@ -59,6 +62,13 @@ export function lineasDeDeclaracion(
       'PAQUETE',
       id,
       aCentavos(costo_paquete),
+      0,
+    ]),
+    // Antes que la deuda: el mayor gasta el saldo elegido con esta línea y no con la otra.
+    ...alumnos.map(({ id, saldo_a_favor }): [Concepto, string, number, number] => [
+      'SALDO_A_FAVOR',
+      id,
+      aCentavos(saldo_a_favor),
       0,
     ]),
     ...alumnos.map(({ id, debe }): [Concepto, string, number, number] => ['CXC_ALUMNO', id, aCentavos(debe), 0]),

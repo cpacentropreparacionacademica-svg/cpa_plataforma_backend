@@ -3,19 +3,12 @@ import type { EntityManager } from 'typeorm';
 import type { AlumnoCierreDto } from '../../agenda/dto/dictado.dto';
 import { AlumnoDeCita, DeclaracionDeCita, HechoAgenda, RebajaResuelta, UnionCobro } from '../../agenda/union-cobro';
 import { aCentavos } from '../../agenda/dominio/dinero';
-import {
-  anotarReferencia,
-  bloquearAlumnos,
-  conflicto,
-  Db,
-  devueltas,
-  noEncontrado,
-  regla,
-  siguienteNumero,
-  soltarReferencias,
-} from '../cobros.comun';
+import { bloquearAlumnos, conflicto, Db, devueltas, noEncontrado, regla, siguienteNumero } from '../cobros.comun';
+import { exigirSaldoAFavor, saldosAFavor } from '../deudas/saldo-a-favor';
 import { Condiciones, cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
+import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
 import { ReservasService } from '../paquetes/reservas.service';
+import { otraVersion } from './otra-version';
 
 interface CitaDeclarada {
   id_tutor: string;
@@ -66,19 +59,28 @@ export class DeclaracionesService extends UnionCobro {
       manager,
       cita.alumnos.map(({ id }) => id),
     );
-    const documento = (id: string) => ({ id, fecha: previa?.fecha ?? cita.fecha, idPersona: hecho.idPersona });
-    if (previa) {
-      await this.reservas.liberar(manager, documento(previa.id));
-      await soltarReferencias(manager, previa.numero);
+    const { idCita, idPersona } = hecho;
+    const fecha = previa?.fecha ?? cita.fecha;
+    if (previa) await this.reservas.liberar(manager, { id: previa.id, fecha, idPersona });
+    for (const [index, { id_estudiante: idEstudiante, saldo_a_favor }] of lineas.entries()) {
+      await exigirSaldoAFavor(manager, { idEstudiante, fecha, idCita }, aCentavos(saldo_a_favor), index);
     }
     const { id, numero, version } = await this.guardar(manager, hecho, cita, previa);
     await this.guardarLineas(manager, id, version, lineas);
-    for (const [index, { referencia_qr }] of lineas.entries()) {
-      if (referencia_qr) await anotarReferencia(manager, referencia_qr, numero, index);
-    }
+    await asignarQr(
+      manager,
+      numero,
+      idPersona,
+      lineas.map(({ referencia_qr, qr }, index) => ({
+        referencia: referencia_qr ?? '',
+        importe: aCentavos(qr),
+        total: hecho.alumnos?.[index].qr_total,
+        index,
+      })),
+    );
     await this.reservas.reservar(
       manager,
-      documento(id),
+      { id, fecha, idPersona },
       lineas.map((linea, index) => ({ idEstudiante: linea.id_estudiante, minutos: linea.minutos_paquete, index })),
     );
   }
@@ -98,7 +100,6 @@ export class DeclaracionesService extends UnionCobro {
         );
       }
       await this.reservas.liberar(manager, { id, fecha, idPersona });
-      await soltarReferencias(manager, numero);
       await manager.query(
         `UPDATE contabilidad.declaracion_cobro
             SET estado = 'RETIRADA', observacion = NULL, efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL,
@@ -106,6 +107,10 @@ export class DeclaracionesService extends UnionCobro {
         [id, idPersona],
       );
     }
+    await soltarQr(
+      manager,
+      vivas.map(({ numero }) => numero),
+    );
   }
 
   /** Otra versión con el mismo dinero: lo contado y las horas reservadas no cambian. */
@@ -115,26 +120,11 @@ export class DeclaracionesService extends UnionCobro {
     if (!viva || viva.estado === 'CONFIRMADA') {
       throw conflicto('TRANSICION_NO_PERMITIDA', 'La declaración de esta clase ya no admite cambios en su rebaja.');
     }
-    await manager.query(`SELECT set_config('cpa.rebaja', $1, true), set_config('cpa.motivo', $2, true)`, [
-      aprobada ? 'REBAJA_APROBADA' : 'REBAJA_RECHAZADA',
-      motivo ?? '',
-    ]);
-    await manager.query(
-      `UPDATE contabilidad.declaracion_cobro SET version = version + 1, id_usuario_modificacion = $2 WHERE id_declaracion = $1`,
-      [viva.id, idPersona],
-    );
-    await manager.query(`SELECT set_config('cpa.rebaja', '', true), set_config('cpa.motivo', '', true)`);
-    await manager.query(
-      `INSERT INTO contabilidad.declaracion_alumno
-         (id_declaracion, version, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-          debe, descuento, descuento_motivo, descuento_por, por_autorizar)
-       SELECT id_declaracion, version + 1, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-              debe + CASE WHEN suya AND NOT $4 THEN por_autorizar ELSE 0 END,
-              descuento + CASE WHEN suya AND $4 THEN por_autorizar ELSE 0 END, descuento_motivo, descuento_por,
-              CASE WHEN suya THEN 0 ELSE por_autorizar END
-         FROM (SELECT *, id_estudiante = $3 AS suya FROM contabilidad.declaracion_alumno
-                WHERE id_declaracion = $1 AND version = $2) a`,
-      [viva.id, viva.version, idEstudiante, aprobada],
+    await otraVersion(
+      manager,
+      viva,
+      { idEstudiante, de: 'por_autorizar', a: aprobada ? 'descuento' : 'debe' },
+      { tipo: aprobada ? 'REBAJA_APROBADA' : 'REBAJA_RECHAZADA', motivo: motivo ?? '', idPersona },
     );
   }
 
@@ -156,6 +146,10 @@ export class DeclaracionesService extends UnionCobro {
 
   saldos(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, number>> {
     return this.reservas.saldos(db, alumnos);
+  }
+
+  saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {
+    return saldosAFavor(db, alumnos);
   }
 
   private lineas({ origen, alumnos }: HechoAgenda, cita: CitaDeclarada): LineaDeclarada[] {
@@ -252,11 +246,11 @@ export class DeclaracionesService extends UnionCobro {
     await manager.query(
       `INSERT INTO contabilidad.declaracion_alumno
          (id_declaracion, version, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-          debe, descuento, descuento_motivo, descuento_por, por_autorizar)
+          saldo_a_favor, debe, descuento, descuento_motivo, descuento_por, por_autorizar)
        SELECT $1, $2, x.id_estudiante, x.falta, x.precio, x.efectivo, x.qr, x.referencia_qr, x.minutos_paquete, x.valor_paquete,
-              x.debe, x.descuento, x.descuento_motivo, x.descuento_por, x.por_autorizar
+              x.saldo_a_favor, x.debe, x.descuento, x.descuento_motivo, x.descuento_por, x.por_autorizar
          FROM jsonb_to_recordset($3::jsonb) AS x(id_estudiante bigint, falta boolean, precio numeric, efectivo numeric, qr numeric,
-           referencia_qr text, minutos_paquete int, valor_paquete numeric, debe numeric, descuento numeric, descuento_motivo text, descuento_por bigint,
+           referencia_qr text, minutos_paquete int, valor_paquete numeric, saldo_a_favor numeric, debe numeric, descuento numeric, descuento_motivo text, descuento_por bigint,
            por_autorizar numeric)`,
       [id, version, JSON.stringify(lineas)],
     );

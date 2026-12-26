@@ -28,6 +28,8 @@ type Operativa = keyof typeof CONFIGURACION;
 /** Grupos del plan bajo los que cada alumno o tutor tiene su subcuenta. */
 const GRUPO = {
   PAQUETE: { codigo: '2.1.06', letra: 'E' },
+  /** La misma cuenta del alumno: lo que tenía a favor estaba ahí. */
+  SALDO_A_FAVOR: { codigo: '1.1.02.01', letra: 'E' },
   CXC_ALUMNO: { codigo: '1.1.02.01', letra: 'E' },
   CXC_TUTOR: { codigo: '1.1.02.02', letra: 'T' },
   CXP_TUTOR: { codigo: '2.1.03', letra: 'T' },
@@ -58,6 +60,7 @@ export class CuentasCobrosService {
       CAJA: buscar(operativas, CONFIGURACION.CAJA),
       BANCO_QR: buscar(operativas, CONFIGURACION.BANCO_QR),
       PAQUETE: buscar(grupos, GRUPO.PAQUETE.codigo),
+      SALDO_A_FAVOR: buscar(grupos, GRUPO.SALDO_A_FAVOR.codigo),
       CXC_ALUMNO: buscar(grupos, GRUPO.CXC_ALUMNO.codigo),
       CXC_TUTOR: buscar(grupos, GRUPO.CXC_TUTOR.codigo),
       DESCUENTO: buscar(operativas, CONFIGURACION.DESCUENTO),
@@ -83,7 +86,7 @@ export class CuentasCobrosService {
 
   /** La subcuenta del alumno o del tutor; la crea la primera vez que hace falta. */
   async de(manager: EntityManager, tipo: Subcuenta, titular: string): Promise<number> {
-    if (tipo === 'PAQUETE' || tipo === 'CXC_ALUMNO') {
+    if (tipo === 'PAQUETE' || tipo === 'CXC_ALUMNO' || tipo === 'SALDO_A_FAVOR') {
       const entidad = tipo === 'PAQUETE' ? 'ESTUDIANTE_PAQUETE_DIFERIDO' : 'ESTUDIANTE_CXC';
       return this.auxiliares.resolver(manager, Number(titular), entidad, 'la cuenta del alumno');
     }

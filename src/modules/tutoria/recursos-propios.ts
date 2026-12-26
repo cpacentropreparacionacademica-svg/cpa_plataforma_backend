@@ -141,7 +141,7 @@ export const MIS_ESTUDIANTES: RecursoPropio = {
     id_estudiante: 'pe.id_persona',
     nombre: nombreDe('alumno'),
     saldo_paquete_minutos: `(SELECT COALESCE(SUM(q.minutos - q.reservados - q.usados - q.vencidos), 0)::int
-      FROM contabilidad.paquete_alumno q WHERE q.id_estudiante = pe.id_persona AND q.estado = 'VIGENTE'
+      FROM contabilidad.paquete_alumno q WHERE q.id_estudiante = pe.id_persona AND q.estado IN ('VIGENTE', 'POR_CONFIRMAR')
        AND COALESCE(q.vence, 'infinity') >= servicios_educativos.fn_agenda_ahora()::date)`,
     materias: `ARRAY(SELECT DISTINCT m.nombre FROM servicios_educativos.clase_por_hora c
       JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree

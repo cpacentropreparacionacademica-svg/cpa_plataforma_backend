@@ -3,12 +3,18 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
 import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
+import { normalizarReferencia } from '../dominio/cuadre';
+import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
   nombre: string;
   falta: boolean;
   referencia_qr: string | null;
   minutos_paquete: number;
+  /** Los que todavía esperan que se confirme su venta: esta clase se confirma después. */
+  paquetes_sin_confirmar: Array<{ id: string; numero: string; estado: string }>;
+  /** Cuánto podría pagar con lo que ya tenía a favor, contando lo que esta clase apartó. */
+  saldo_a_favor_disponible: string;
   descuento_motivo: string | null;
   descuento_por: string | null;
   /** Precio de lista menos la rebaja. */
@@ -56,28 +62,35 @@ export interface SesionContable {
 }
 
 /** En centavos. */
+export const paquetesSinConfirmar = ({ alumnos }: Pick<DeclaracionFila, 'alumnos'>): string[] =>
+  alumnos.flatMap(({ paquetes_sin_confirmar }) => paquetes_sin_confirmar.map(({ numero }) => numero));
+
 export const rebajaPendiente = ({ alumnos }: Pick<DeclaracionFila, 'alumnos'>): number =>
   alumnos.reduce((total, { por_autorizar }) => total + aCentavos(por_autorizar), 0);
 
-/** `condicion` usa `d` y `c`. El costo de las horas es el real si ya se confirmó; si no, el que tendría ahora. */
+/** `condicion` usa `d` y `c`. El costo de las horas es el que se fijó al reservarlas: no cambia al confirmar. */
 const consulta = (condicion: string, resto = '') => `
 WITH elegidas AS MATERIALIZED (
   SELECT d.* FROM contabilidad.declaracion_cobro d JOIN servicios_educativos.cita c USING (id_cita)
    WHERE ${condicion} ORDER BY d.fecha, c.inicio, d.id_declaracion ${resto}),
 costos AS (
-  SELECT r.id_declaracion, p.id_estudiante,
-         SUM(CASE WHEN r.estado = 'CONFIRMADA' THEN r.valor
-                  ELSE contabilidad.fn_paquete_valor(p.precio, p.minutos, p.usados + p.vencidos, p.valor_usado, r.minutos) END) AS costo
-    FROM (SELECT e.id_declaracion, e.estado, k.id_paquete_alumno,
-                 SUM(CASE k.tipo WHEN 'RESERVA' THEN k.minutos WHEN 'LIBERACION' THEN -k.minutos ELSE 0 END)::int AS minutos,
-                 SUM(CASE k.tipo WHEN 'CONSUMO' THEN k.valor WHEN 'DEVOLUCION' THEN -k.valor ELSE 0 END) AS valor
-            FROM elegidas e JOIN contabilidad.paquete_movimiento k USING (id_declaracion) GROUP BY 1, 2, 3) r
+  SELECT r.id_declaracion, p.id_estudiante, SUM(r.valor) AS costo,
+         COALESCE(json_agg(json_build_object('id', p.id_paquete_alumno::text, 'numero', p.numero, 'estado', p.estado) ORDER BY p.id_paquete_alumno)
+           FILTER (WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO')), '[]') AS sin_confirmar
+    FROM (SELECT e.id_declaracion, k.id_paquete_alumno,
+                 SUM(CASE k.tipo WHEN 'RESERVA' THEN k.minutos WHEN 'LIBERACION' THEN -k.minutos ELSE 0 END) AS minutos,
+                 SUM(CASE k.tipo WHEN 'RESERVA' THEN k.valor WHEN 'LIBERACION' THEN -k.valor ELSE 0 END) AS valor
+            FROM elegidas e JOIN contabilidad.paquete_movimiento k USING (id_declaracion) GROUP BY 1, 2) r
     JOIN contabilidad.paquete_alumno p USING (id_paquete_alumno) WHERE r.minutos > 0 GROUP BY 1, 2),
 alumnos AS (
   SELECT a.id_declaracion, json_agg(json_build_object('id', a.id_estudiante::text, 'nombre', ${nombreDe('p')}, 'falta', a.falta,
            'precio', a.precio::text, 'efectivo', a.efectivo::text, 'qr', a.qr::text, 'referencia_qr', a.referencia_qr,
            'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text,
-           'costo_paquete', COALESCE(costos.costo, 0)::numeric(12,2)::text, 'debe', a.debe::text, 'descuento', a.descuento::text,
+           'costo_paquete', COALESCE(costos.costo, 0)::numeric(12,2)::text, 'paquetes_sin_confirmar', COALESCE(costos.sin_confirmar, '[]'),
+           'saldo_a_favor', a.saldo_a_favor::text,
+           'saldo_a_favor_disponible', CASE WHEN e.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
+             THEN contabilidad.fn_saldo_a_favor(a.id_estudiante, e.fecha, e.id_cita) ELSE 0 END::numeric(12,2)::text,
+           'debe', a.debe::text, 'descuento', a.descuento::text,
            'por_autorizar', a.por_autorizar::text, 'total_acordado', (a.precio - a.descuento - a.por_autorizar)::text,
            'descuento_motivo', a.descuento_motivo, 'descuento_por', CASE WHEN a.descuento_por IS NOT NULL THEN ${nombreDe('da')} END)
            ORDER BY ce.id_cita_estudiante) AS lista
@@ -121,7 +134,10 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
 
 @Injectable()
 export class DeclaracionesLectura {
-  constructor(private readonly cuentas: CuentasCobrosService) {}
+  constructor(
+    private readonly cuentas: CuentasCobrosService,
+    private readonly pagosQr: PagosQrService,
+  ) {}
 
   async filas(db: Db, condicion: string, valores: unknown[], resto = ''): Promise<DeclaracionFila[]> {
     return (await db.query(consulta(condicion, resto), valores)) as DeclaracionFila[];
@@ -135,17 +151,35 @@ export class DeclaracionesLectura {
   }
 
   async una(db: Db, sesion: SesionContable, id: string) {
-    return this.vista(await this.fila(db, id), sesion, await this.cuentas.mapa(db));
+    const [vista] = await this.vistas(db, [await this.fila(db, id)], sesion, await this.cuentas.mapa(db));
+    return vista;
   }
 
-  vista(fila: DeclaracionFila, sesion: SesionContable, cuentas: CuentasDeCobro) {
+  async vistas(db: Db, filas: DeclaracionFila[], sesion: SesionContable, cuentas: CuentasDeCobro) {
+    const referencias = filas.flatMap(({ alumnos }) => alumnos.map(({ referencia_qr }) => referencia_qr));
+    const pagos = await this.pagosQr.de(
+      db,
+      referencias.filter((referencia): referencia is string => referencia !== null),
+    );
+    return filas.map((fila) => this.vista(fila, sesion, cuentas, pagos));
+  }
+
+  private vista(fila: DeclaracionFila, sesion: SesionContable, cuentas: CuentasDeCobro, pagos: Map<string, PagoQr>) {
     const { declarantes, id_transaccion, id_clase: _clase, ...declaracion } = fila;
     const abierta = fila.estado === 'POR_CONFIRMAR' || fila.estado === 'OBSERVADA';
     const suya = declarantes.includes(sesion.idPersona);
     const porAutorizar = rebajaPendiente(fila);
-    const acciones = porAutorizar ? ['CONTAR', 'OBSERVAR'] : ['CONTAR', 'CONFIRMAR', 'OBSERVAR'];
+    const espera = porAutorizar > 0 || paquetesSinConfirmar(fila).length > 0;
+    const acciones = ['CONTAR', ...(espera ? [] : ['CONFIRMAR']), 'OBSERVAR'];
+    const usaSaldo = fila.alumnos.some((a) => aCentavos(a.saldo_a_favor) + aCentavos(a.saldo_a_favor_disponible) > 0);
+    if (usaSaldo) acciones.push('SALDO_A_FAVOR');
     return {
       ...declaracion,
+      alumnos: fila.alumnos.map((alumno) => ({
+        ...alumno,
+        // El pago entero y con quién se comparte: quien confirma lo busca una sola vez en el banco.
+        pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
+      })),
       id_asiento: id_transaccion,
       asiento_propuesto: abierta ? this.propuesta(fila, cuentas) : null,
       rebaja_por_autorizar: aImporte(porAutorizar),

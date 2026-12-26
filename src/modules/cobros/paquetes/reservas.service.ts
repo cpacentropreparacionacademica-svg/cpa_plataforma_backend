@@ -16,13 +16,20 @@ export interface ConsumoDePaquete {
   id_estudiante: string;
   minutos: number;
   valor: string;
+  /** Con qué fecha entró su venta a los libros. */
+  fecha_contable: string | null;
 }
 
-/** Un paquete sirve para clases desde el día en que se vendió hasta el día en que vence. */
+/**
+ * Un paquete sirve para clases desde el día en que se vendió hasta el día en que vence, también
+ * mientras se confirma su dinero. Observado no: nadie sabe todavía si se cobró.
+ */
 const SIRVE = (paquete: string, fecha: string) =>
-  `${paquete}.estado = 'VIGENTE' AND ${paquete}.fecha_venta <= ${fecha} AND COALESCE(${paquete}.vence, ${fecha}) >= ${fecha}`;
+  `${paquete}.estado IN ('VIGENTE', 'POR_CONFIRMAR') AND ${paquete}.fecha_venta <= ${fecha} AND COALESCE(${paquete}.vence, ${fecha}) >= ${fecha}`;
 
-const RESERVADO = `SUM(CASE k.tipo WHEN 'RESERVA' THEN k.minutos WHEN 'DEVOLUCION' THEN k.minutos ELSE -k.minutos END)`;
+const NETO = (que: 'minutos' | 'valor') =>
+  `SUM(CASE WHEN k.tipo IN ('RESERVA', 'DEVOLUCION') THEN k.${que} ELSE -k.${que} END)`;
+const RESERVADO = NETO('minutos');
 
 /**
  * Los minutos de paquete de una declaración: se reservan al declarar y se consumen al confirmar.
@@ -86,12 +93,11 @@ export class ReservasService {
     }
   }
 
-  /** Lo reservado, valorado como si se consumiera ahora. Requiere los alumnos bloqueados. */
+  /** Lo reservado, con el valor que se le fijó entonces. Requiere los alumnos bloqueados. */
   async tomados(db: Db, idDeclaracion: string): Promise<ConsumoDePaquete[]> {
     return (await db.query(
-      `SELECT p.id_paquete_alumno, p.id_estudiante::text, r.minutos,
-              contabilidad.fn_paquete_valor(p.precio, p.minutos, p.usados + p.vencidos, p.valor_usado, r.minutos)::text AS valor
-         FROM (SELECT k.id_paquete_alumno, ${RESERVADO}::int AS minutos FROM contabilidad.paquete_movimiento k
+      `SELECT p.id_paquete_alumno, p.id_estudiante::text, r.minutos, r.valor::text, p.fecha_contable::text
+         FROM (SELECT k.id_paquete_alumno, ${RESERVADO}::int AS minutos, ${NETO('valor')} AS valor FROM contabilidad.paquete_movimiento k
                 WHERE k.id_declaracion = $1 GROUP BY 1) r
          JOIN contabilidad.paquete_alumno p USING (id_paquete_alumno)
         WHERE r.minutos > 0 ORDER BY p.id_paquete_alumno`,
@@ -113,14 +119,12 @@ export class ReservasService {
   /** Se anuló la confirmación: los mismos minutos y el mismo valor vuelven a estar reservados. */
   async devolver(manager: EntityManager, declaracion: Documento, idReversion: string | null): Promise<void> {
     const consumos = (await manager.query(
-      `SELECT k.id_paquete_alumno, SUM(CASE k.tipo WHEN 'CONSUMO' THEN k.minutos ELSE -k.minutos END)::int AS minutos,
-              SUM(CASE k.tipo WHEN 'CONSUMO' THEN k.valor ELSE -k.valor END)::text AS valor
-         FROM contabilidad.paquete_movimiento k WHERE k.id_declaracion = $1 AND k.tipo IN ('CONSUMO', 'DEVOLUCION')
+      `SELECT k.id_paquete_alumno, SUM(CASE k.tipo WHEN 'CONSUMO' THEN k.minutos ELSE -k.minutos END)::int AS minutos FROM contabilidad.paquete_movimiento k WHERE k.id_declaracion = $1 AND k.tipo IN ('CONSUMO', 'DEVOLUCION')
         GROUP BY 1 HAVING SUM(CASE k.tipo WHEN 'CONSUMO' THEN k.minutos ELSE -k.minutos END) > 0 ORDER BY 1`,
       [declaracion.id],
-    )) as Array<{ id_paquete_alumno: string; minutos: number; valor: string }>;
-    for (const { id_paquete_alumno, minutos, valor } of consumos) {
-      await this.mover(manager, 'DEVOLUCION', id_paquete_alumno, minutos, declaracion, idReversion, valor);
+    )) as Array<{ id_paquete_alumno: string; minutos: number }>;
+    for (const { id_paquete_alumno, minutos } of consumos) {
+      await this.mover(manager, 'DEVOLUCION', id_paquete_alumno, minutos, declaracion, idReversion);
     }
   }
 
@@ -131,13 +135,12 @@ export class ReservasService {
     minutos: number,
     { id, fecha, idPersona }: Documento,
     idTransaccion: string | null = null,
-    valor = '0',
   ): Promise<void> {
+    // El valor lo pone la base: lo fija al reservar y acompaña a esos minutos.
     await manager.query(
-      `INSERT INTO contabilidad.paquete_movimiento
-         (id_paquete_alumno, tipo, minutos, valor, fecha, id_declaracion, id_transaccion, id_usuario)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [idPaquete, tipo, minutos, valor, fecha, id, idTransaccion, idPersona],
+      `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, fecha, id_declaracion, id_transaccion, id_usuario)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [idPaquete, tipo, minutos, fecha, id, idTransaccion, idPersona],
     );
   }
 }

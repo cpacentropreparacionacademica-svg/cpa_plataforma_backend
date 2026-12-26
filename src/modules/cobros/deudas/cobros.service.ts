@@ -5,7 +5,6 @@ import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.s
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AsientoService } from '../../contabilidad/asiento/asiento.service';
 import {
-  anotarReferencia,
   bloquearAlumnos,
   bloquearTutor,
   conflicto,
@@ -19,8 +18,10 @@ import {
   siguienteNumero,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
+import { asignarQr } from '../pagos-qr/reparto-qr';
 import type { CobrarDto } from './deudas.dto';
 import { DeudasLectura, Partida } from './deudas.lectura';
+import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor } from './saldo-a-favor';
 
 /** De quién es la deuda que se cobra. */
 type Deudor = { tipo: 'ALUMNO' | 'TUTOR'; id: string };
@@ -41,9 +42,11 @@ export class CobrosService {
     return this.idempotencia.ejecutar('deuda.cobrar', solicitud, { deudor, ...cuerpo }, async (manager) => {
       const esAlumno = deudor.tipo === 'ALUMNO';
       const [efectivo, qr] = [cuerpo.efectivo, cuerpo.qr].map(aCentavos);
-      const total = efectivo + qr;
+      const aFavor = aCentavos(cuerpo.saldo_a_favor);
+      const total = efectivo + qr + aFavor;
       const referencia = cuerpo.referencia_qr?.trim() || null;
-      if (total === 0) throw falta('efectivo', 'Indica cuánto paga en efectivo o por QR.');
+      if (total === 0) throw falta('efectivo', 'Indica cuánto paga en efectivo, por QR o con su saldo a favor.');
+      if (aFavor && !esAlumno) throw regla('REGLA_NO_CUMPLIDA', 'saldo_a_favor', 'El saldo a favor es de los alumnos.');
       if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
 
@@ -61,39 +64,45 @@ export class CobrosService {
         throw regla('FECHA_INVALIDA', 'fecha', `El pago no puede ser anterior a la deuda (${reciente.fecha}).`);
       }
 
+      if (esAlumno) await exigirSaldoAFavor(manager, { idEstudiante: deudor.id, fecha }, aFavor);
+
       const numero = await siguienteNumero(manager, 'RC', fecha);
-      if (qr > 0 && referencia) await anotarReferencia(manager, referencia, numero);
-      const movimientos = [];
+      await asignarQr(manager, numero, idPersona, [
+        { referencia: referencia ?? '', importe: qr, total: cuerpo.qr_total },
+      ]);
+      const movimientos: Array<{ id_cuenta: number; debe: number; haber: number }> = [];
       if (efectivo) {
         movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'CAJA'), debe: efectivo / 100, haber: 0 });
       }
       if (qr) {
         movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'BANCO_QR'), debe: qr / 100, haber: 0 });
       }
-      movimientos.push({
-        id_cuenta: await this.cuentas.de(manager, esAlumno ? 'CXC_ALUMNO' : 'CXC_TUTOR', deudor.id),
-        debe: 0,
-        haber: total / 100,
-      });
-      // El mayor cancela exactamente estas partidas al recibir el asiento.
-      await manager.query(`SELECT set_config('cpa.partidas', $1, true)`, [JSON.stringify(elegidas)]);
-      const { transaccion } = await this.asientos.crear(
-        manager,
-        {
-          tipo_transaccion: 'GENERAL',
-          sub_tipo_transaccion: esAlumno ? 'COBRO_DEUDA_ALUMNO' : 'ENTREGA_EFECTIVO_TUTOR',
-          fecha_transaccion: fecha,
-          glosa: `${numero} · ${esAlumno ? 'Cobro de deuda' : 'Entrega de efectivo pendiente'}`,
-          id_cliente: esAlumno ? deudor.id : null,
-        },
-        movimientos,
-        idPersona,
+      const cuenta = await this.cuentas.de(manager, esAlumno ? 'CXC_ALUMNO' : 'CXC_TUTOR', deudor.id);
+      // Gastar lo que tenía a favor y cancelar lo que debe es la misma cuenta: entra y sale.
+      if (aFavor) movimientos.push({ id_cuenta: cuenta, debe: aFavor / 100, haber: 0 });
+      movimientos.push({ id_cuenta: cuenta, debe: 0, haber: total / 100 });
+      const partidas = {
+        cobradas: elegidas,
+        aFavor: aFavor ? await elegirSaldoAFavor(manager, deudor.id, fecha, aFavor) : {},
+      };
+      const { transaccion } = await conPartidas(manager, partidas, () =>
+        this.asientos.crear(
+          manager,
+          {
+            tipo_transaccion: 'GENERAL',
+            sub_tipo_transaccion: esAlumno ? 'COBRO_DEUDA_ALUMNO' : 'ENTREGA_EFECTIVO_TUTOR',
+            fecha_transaccion: fecha,
+            glosa: `${numero} · ${esAlumno ? 'Cobro de deuda' : 'Entrega de efectivo pendiente'}`,
+            id_cliente: esAlumno ? deudor.id : null,
+          },
+          movimientos,
+          idPersona,
+        ),
       );
-      await manager.query(`SELECT set_config('cpa.partidas', '', true)`);
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.recibo_cobro
-           (numero, id_estudiante, id_tutor, fecha, efectivo, qr, referencia_qr, observacion, id_transaccion, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id_recibo::text AS id`,
+           (numero, id_estudiante, id_tutor, fecha, efectivo, qr, referencia_qr, observacion, id_transaccion, id_usuario_creador, saldo_a_favor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id_recibo::text AS id`,
         [
           numero,
           esAlumno ? deudor.id : null,
@@ -105,6 +114,7 @@ export class CobrosService {
           cuerpo.observacion?.trim() || null,
           transaccion.id_transaccion,
           idPersona,
+          aImporte(aFavor),
         ],
       )) as Array<{ id: string }>;
       await numerarAsientos(manager);

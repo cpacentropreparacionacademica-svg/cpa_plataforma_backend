@@ -24,6 +24,7 @@ export interface LineaDeclarada {
   referencia_qr: string | null;
   minutos_paquete: number;
   valor_paquete: string;
+  saldo_a_favor: string;
   debe: string;
   descuento: string;
   descuento_motivo: string | null;
@@ -53,6 +54,7 @@ export function cuadrarAlumno(
   const porAutorizar = falto ? 0 : condiciones.porAutorizar;
   const porCubrir = precio - descuento;
   const [efectivo, qr, debe] = [declarado.efectivo, declarado.qr, declarado.debe].map(aCentavos);
+  const aFavor = aCentavos(declarado.saldo_a_favor);
   const minutos = declarado.minutos_paquete ?? 0;
   const referencia = declarado.referencia_qr?.trim() || null;
 
@@ -63,7 +65,7 @@ export function cuadrarAlumno(
     throw noCuadra(`Son demasiados minutos de paquete: hay que cubrir Bs ${aImporte(porCubrir)}.`, index);
   }
   const paquete = valorDeMinutos(condiciones.precio, minutosClase, minutos, porCubrir);
-  const diferencia = porCubrir - (efectivo + qr + paquete + debe);
+  const diferencia = porCubrir - (efectivo + qr + paquete + aFavor + debe);
   if (diferencia !== 0) {
     const cuanto = aImporte(Math.abs(diferencia));
     throw noCuadra(
@@ -82,6 +84,7 @@ export function cuadrarAlumno(
     referencia_qr: qr > 0 ? referencia : null,
     minutos_paquete: minutos,
     valor_paquete: aImporte(paquete),
+    saldo_a_favor: aImporte(aFavor),
     debe: aImporte(debe),
     descuento: aImporte(descuento - porAutorizar),
     descuento_motivo: descuento ? condiciones.descuentoMotivo : null,

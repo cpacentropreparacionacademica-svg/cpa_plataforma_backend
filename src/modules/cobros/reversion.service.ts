@@ -4,22 +4,18 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
 import { EstadoCitaService } from '../agenda/servicios/estado-cita.service';
 import { AnulacionService, Anulado, GanchoAnulacion } from '../contabilidad/asiento/anulacion.service';
-import {
-  bloquearAlumnos,
-  bloquearTutor,
-  conflicto,
-  exigirClave,
-  exigirOtraPersona,
-  hoyDe,
-  soltarReferencias,
-} from './cobros.comun';
+import { bloquearAlumnos, bloquearTutor, conflicto, exigirClave, exigirOtraPersona, hoyDe } from './cobros.comun';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
+import { soltarQr } from './pagos-qr/reparto-qr';
+import { deshacerEnCaja } from './paquetes/caja-paquetes';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { ReservasService } from './paquetes/reservas.service';
+import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
+import { SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
 
 type Tipo = 'DECLARACION' | 'PAQUETE' | 'VENCIMIENTO' | 'RECIBO' | 'DEVENGO' | 'PAGO';
 interface Documento {
@@ -42,6 +38,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     private readonly deudas: DeudasLectura,
     private readonly liquidaciones: LiquidacionesLectura,
     private readonly procesoLiquidacion: LiquidacionesService,
+    private readonly revisionPaquetes: RevisionPaquetesService,
     private readonly reservas: ReservasService,
     private readonly citas: EstadoCitaService,
   ) {}
@@ -72,10 +69,17 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     });
   }
 
-  anularPaquete(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  /** Antes de confirmarse no hay asiento que revertir: se deshace la venta. */
+  anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+    const { idPersona } = sesion;
     return this.ejecutar('paquete.anular', id, cuerpo, solicitud, async (manager) => {
-      await this.revertir(manager, (await this.paquetes.uno(manager, id)).id_asiento, idPersona, cuerpo);
-      return this.paquetes.conKardex(manager, id);
+      await bloquearAlumnos(manager, [(await this.paquetes.uno(manager, id)).alumno.id]);
+      const fila = await this.paquetes.uno(manager, id);
+      if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
+      else if (sinConfirmar(fila))
+        await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo.motivo);
+      else throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} ya está anulado.`);
+      return this.paquetes.conKardex(manager, sesion, id);
     });
   }
 
@@ -146,10 +150,11 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     const { tipo, id, numero } = documento;
     if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
+      await deshacerEnCaja(manager, id, anulado.fecha, anulado.idPersona);
       await this.kardex(manager, id, 'ANULACION', idTransaccion, anulado);
-      await soltarReferencias(manager, numero);
+      await soltarQr(manager, [numero]);
     } else if (tipo === 'VENCIMIENTO') await this.kardex(manager, id, 'REACTIVACION', idTransaccion, anulado);
-    else if (tipo === 'RECIBO') await soltarReferencias(manager, numero);
+    else if (tipo === 'RECIBO') await soltarQr(manager, [numero]);
     else if (tipo === 'DEVENGO') await this.procesoLiquidacion.soltarClases(manager, id, anulado.idPersona);
     else {
       await manager.query(
@@ -214,8 +219,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   private async kardex(manager: EntityManager, id: string, tipo: string, idTransaccion: string, anulado: Anulado) {
     await manager.query(
       `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, valor, fecha, id_transaccion, motivo, id_usuario)
-       SELECT id_paquete_alumno, $2, SUM(minutos), SUM(valor), $3, $4, left($5, 200), $6 FROM contabilidad.paquete_movimiento
-        WHERE id_paquete_alumno = $1 AND id_transaccion = $7 GROUP BY 1`,
+       SELECT id_paquete_alumno, $2::text, SUM(minutos), SUM(valor), $3, $4, left($5, 200), $6 FROM contabilidad.paquete_movimiento
+        WHERE id_paquete_alumno = $1 AND CASE $2::text WHEN 'ANULACION' THEN tipo = 'COMPRA' ELSE id_transaccion = $7 END GROUP BY 1`,
       [id, tipo, anulado.fecha, anulado.idReversion, anulado.motivo, anulado.idPersona, idTransaccion],
     );
   }
