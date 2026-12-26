@@ -24,7 +24,7 @@ export interface Entorno {
   cerrar(): Promise<void>;
 }
 
-type Metodo = 'get' | 'post' | 'put' | 'patch';
+type Metodo = 'get' | 'post' | 'put' | 'patch' | 'delete';
 interface OpcionesLlamada {
   clave?: string;
   usuario?: number | null;

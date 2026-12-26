@@ -53,6 +53,10 @@ npm run test:smoke
 | GET | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | POST | `/api/administracion/empleado-registro-pago/registrar` | pago + asiento contable | `-` | ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE |
 | GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
+| GET | `/api/onboarding/tutoriales/progreso` | avance propio en los tutoriales | `-` | sesión |
+| PUT | `/api/onboarding/tutoriales/progreso/:tutorialId` | guarda el avance propio en un tutorial | `-` | sesión |
+| DELETE | `/api/onboarding/tutoriales/progreso/:tutorialId` | reinicia un tutorial propio (204) | `-` | sesión |
+| DELETE | `/api/onboarding/tutoriales/progreso` | reinicia todo el avance propio (204) | `-` | sesión |
 | GET | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | GET | `/api/administracion/kpi/:id_kpi` | `administracion.kpi` | `id_kpi` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | POST | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
@@ -508,6 +512,13 @@ POST /api/contabilidad/venta-clase/registrar
 ```http
 POST /api/contabilidad/venta-clase/registrar-batch
 ```
+
+## Clases que ya estaban registradas
+
+- Si la fila coincide con una clase registrada y sin cobrar (alumno, tutor, inicio y fin), se cobra esa y no se crea otra. `clase_por_hora` trae la existente y `warnings` lo avisa. Anular la venta no anula esa clase.
+- Si se cruza sin coincidir → 409 `CLASE_YA_REGISTRADA`, `error.field = "hora_ingreso"`; el mensaje dice qué clase es.
+- Si ya está cobrada → 409 `CLASE_YA_COBRADA`.
+- `clase-por-hora` aplica la misma regla al crear o mover una clase (`error.field = "hora_llegada"`).
 
 ## Headers
 

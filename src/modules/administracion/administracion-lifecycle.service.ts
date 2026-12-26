@@ -31,7 +31,7 @@ export class AdministracionLifecycleService {
   private async assertPermission(authUserId: string | undefined, permissionCode: string): Promise<void> {
     if (!authUserId) return;
     const allowed = await this.permissions.hasPermission(String(authUserId), permissionCode);
-    if (!allowed) throw new ForbiddenException(`No tienes permiso para ejecutar ${permissionCode}.`);
+    if (!allowed) throw new ForbiddenException('No tienes permiso para usar esta función.');
   }
 
   /** Con `id_persona` se da de alta a alguien que ya existe; sin él, se crea la persona. */

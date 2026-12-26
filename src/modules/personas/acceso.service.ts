@@ -41,7 +41,7 @@ export class AccesoService {
   async crear(dto: CrearAccesoDto, actorId?: string) {
     const elegidas = [dto.id_tutor, dto.id_empleado, dto.id_persona].filter(Boolean);
     if (elegidas.length !== 1) {
-      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Indica una sola ficha: id_tutor, id_empleado o id_persona.', {
+      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Elige una sola ficha: de tutor, de empleado o de persona.', {
         code: 'DATO_INVALIDO',
         fields: ['id_tutor', 'id_empleado', 'id_persona'],
       });

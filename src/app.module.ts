@@ -20,6 +20,7 @@ import { DeudaModule } from './modules/deuda/deuda.module';
 import { HealthModule } from './modules/health/health.module';
 import { InfraestructuraModule } from './modules/infraestructura/infraestructura.module';
 import { InventarioModule } from './modules/inventario/inventario.module';
+import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { PersonasModule } from './modules/personas/personas.module';
 import { ReporteriaModule } from './modules/reporteria/reporteria.module';
 import { SeguridadModule } from './modules/seguridad/seguridad.module';
@@ -42,6 +43,7 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     DeudaModule,
     InfraestructuraModule,
     InventarioModule,
+    OnboardingModule,
     PersonasModule,
     SeguridadModule,
     ServiciosEducativosModule,

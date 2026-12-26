@@ -1,6 +1,6 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { conIndice, ErrorNegocio } from '../../../common/errors/error-negocio';
+import { conCampos, conIndice, ErrorNegocio } from '../../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
 import {
@@ -14,9 +14,10 @@ import {
   toOptionalPositiveInt,
 } from '../../../common/utils/accounting.util';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
+import { enumerar, etiquetaCampo } from '../../../common/utils/database-error-mensajes';
 import { AsientoService } from '../asiento/asiento.service';
 import { CuentasEstudianteService } from './cuentas-estudiante.service';
-import { VentaClaseNormalizer } from './venta-clase.normalizer';
+import { glosaDe, VentaClaseNormalizer } from './venta-clase.normalizer';
 import { VentaClaseRepository } from './venta-clase.repository';
 import { PagosClase, VentaClaseBody, VentaClaseItem } from './venta-clase.types';
 
@@ -45,9 +46,10 @@ export class VentaClaseService {
 
   async registrar(payload: VentaClaseBody, solicitud?: SolicitudIdempotente) {
     const [item] = this.normalizer.normalize(payload, false);
-    const data = await this.idempotencia.ejecutar('venta-clase.registrar', solicitud, payload, (manager) =>
-      this.procesar(manager, item, 1, solicitud?.idUsuario),
-    );
+    const data = await this.idempotencia.ejecutar('venta-clase.registrar', solicitud, payload, async (manager) => {
+      await this.cuentas.prepararLote(manager, [item]);
+      return this.procesar(manager, item, 1, solicitud?.idUsuario);
+    });
     return { success: true, message: 'Venta de clase registrada correctamente con detalle y asiento contable.', data };
   }
 
@@ -78,12 +80,11 @@ export class VentaClaseService {
     };
   }
 
-  private async procesar(manager: EntityManager, fila: VentaClaseItem, numeroLinea: number, authUserId?: string) {
+  private async procesar(manager: EntityManager, original: VentaClaseItem, numeroLinea: number, authUserId?: string) {
     const warnings: string[] = [];
+    const fila = await this.vincularSiYaExiste(manager, original, warnings);
     if ((fila.montoCxc > 0 || fila.montoPaquete > 0) && !fila.idEstudiante && !fila.idClasePorHora) {
-      throw new BadRequestException(
-        'La cuenta por cobrar o el paquete requieren id_estudiante: no se usa una cuenta genérica.',
-      );
+      throw new BadRequestException('Elige al alumno: la cuenta por cobrar y el paquete van a su nombre.');
     }
 
     const clase = await this.asegurarClase(manager, fila, authUserId);
@@ -98,7 +99,7 @@ export class VentaClaseService {
         tipo_transaccion: 'VENTA',
         fecha_transaccion: item.fecha,
         sub_tipo_transaccion: 'VENTA_CLASE_PASADA',
-        glosa: this.construirGlosa(item),
+        glosa: glosaDe(item),
         id_clase_por_hora: idClasePorHora,
         id_producto_educativo: item.idProductoEducativo,
         id_curso_version: item.idCursoVersion,
@@ -176,7 +177,7 @@ export class VentaClaseService {
   private async asegurarClase(manager: EntityManager, item: VentaClaseItem, authUserId?: string): Promise<Fila> {
     if (item.idClasePorHora) {
       const clase = await this.repository.buscarClase(manager, item.idClasePorHora);
-      if (!clase) throw new BadRequestException(`No existe id_clase_por_hora=${item.idClasePorHora}.`);
+      if (!clase) throw new BadRequestException(`La clase ${item.idClasePorHora} no existe.`);
       if (clase.estado_operativo === 'ANULADA') {
         throw new ErrorNegocio(
           HttpStatus.CONFLICT,
@@ -205,11 +206,29 @@ export class VentaClaseService {
     if (faltantes.length > 0) {
       throw new ErrorNegocio(
         HttpStatus.BAD_REQUEST,
-        `Para registrar parte de clases pasadas se debe crear o vincular la clase. Faltan datos obligatorios: ${faltantes.join(', ')}.`,
+        `Faltan datos de la clase: ${enumerar(faltantes.map(etiquetaCampo))}.`,
         { code: 'DATO_OBLIGATORIO', fields: faltantes },
       );
     }
-    return this.repository.insertClaseCerrada(manager, item, authUserId);
+    try {
+      return await this.repository.insertClaseCerrada(manager, item, authUserId);
+    } catch (error) {
+      throw conCampos(toHttpDatabaseException(error) ?? error, { hora_llegada: 'hora_ingreso' });
+    }
+  }
+
+  /**
+   * Si la clase de la fila ya está registrada y sin cobrar, se cobra esa: crear otra haría que se
+   * le pague dos veces al tutor. Queda anotada como vínculo, igual que si la hubieran elegido, y
+   * por eso anular la venta no anula la clase.
+   */
+  private async vincularSiYaExiste(manager: EntityManager, item: VentaClaseItem, warnings: string[]) {
+    if (item.idClasePorHora || !item.idEstudiante || !item.idTutor || !item.horaIngreso || !item.horaSalida)
+      return item;
+    const idClase = await this.repository.tomarClaseCoincidente(manager, item);
+    if (!idClase) return item;
+    warnings.push(`La clase ya estaba registrada con el número ${idClase}: se cobró esa y no se creó otra.`);
+    return { ...item, idClasePorHora: idClase, source: { ...item.source, id_clase_por_hora: idClase } };
   }
 
   private resolverPagos(item: VentaClaseItem, total: number, numeroLinea: number, warnings: string[]): PagosClase {
@@ -269,14 +288,5 @@ export class VentaClaseService {
     if (total > 0) movimientos.push({ id_cuenta: idCuentaIngreso, debe: 0, haber: total });
     assertBalanced(movimientos);
     return movimientos;
-  }
-
-  private construirGlosa(item: VentaClaseItem): string {
-    const estudiante =
-      item.estudianteTexto || (item.idEstudiante ? `estudiante ${item.idEstudiante}` : 'estudiante no identificado');
-    return `Venta clase pasada - ${estudiante} - ${item.materiaTexto || item.motivoClase || 'Clase pasada'}`.slice(
-      0,
-      300,
-    );
   }
 }

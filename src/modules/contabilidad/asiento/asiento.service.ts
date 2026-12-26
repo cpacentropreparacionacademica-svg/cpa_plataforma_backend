@@ -29,7 +29,7 @@ export class AsientoService {
 
     return {
       success: true,
-      message: 'Transacción registrada correctamente con movimientos de cuenta en batch.',
+      message: 'Asiento registrado con sus movimientos.',
       data,
     };
   }
@@ -61,11 +61,11 @@ export class AsientoService {
 
   private normalizarCabecera(payload: unknown): Fila {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      throw new BadRequestException('El campo transaccion debe ser un objeto JSON.');
+      throw new BadRequestException('Los datos del asiento no tienen un formato válido.');
     }
     const origen = payload as Fila;
     if (!origen.tipo_transaccion) {
-      throw new BadRequestException('transaccion.tipo_transaccion es obligatorio.');
+      throw new BadRequestException('El tipo de asiento es obligatorio.');
     }
 
     const cabecera: Fila = {};
@@ -82,10 +82,10 @@ export class AsientoService {
 
   private normalizarMovimientos(payload: unknown): AsientoMovimiento[] {
     if (!Array.isArray(payload) || payload.length < 2) {
-      throw new BadRequestException('movimientos debe contener al menos dos movimientos de cuenta.');
+      throw new BadRequestException('El asiento necesita al menos dos movimientos de cuenta.');
     }
     if (payload.length > 500) {
-      throw new BadRequestException('movimientos no puede superar 500 registros por transacción.');
+      throw new BadRequestException('Un asiento no puede tener más de 500 movimientos.');
     }
 
     return payload.map((movimiento, index) => {
@@ -99,23 +99,25 @@ export class AsientoService {
 
   private normalizarMovimiento(movimiento: Fila, index: number): AsientoMovimiento {
     if (!movimiento || typeof movimiento !== 'object' || Array.isArray(movimiento)) {
-      throw new BadRequestException(`El movimiento ${index + 1} debe ser un objeto JSON.`);
+      throw new BadRequestException(`El movimiento ${index + 1} no tiene un formato válido.`);
     }
     const idCuenta = Number(movimiento.id_cuenta);
     const debe = toMoneyNumber(movimiento.debe);
     const haber = toMoneyNumber(movimiento.haber);
 
     if (!Number.isSafeInteger(idCuenta) || idCuenta <= 0) {
-      throw new BadRequestException(`movimientos[${index}].id_cuenta debe ser un entero positivo.`);
+      throw new BadRequestException(`Elige la cuenta del movimiento ${index + 1}.`);
     }
     if (debe < 0 || haber < 0) {
-      throw new BadRequestException(`movimientos[${index}] no puede tener debe/haber negativos.`);
+      throw new BadRequestException(`El movimiento ${index + 1} no puede tener importes negativos.`);
     }
     if (debe === 0 && haber === 0) {
-      throw new BadRequestException(`movimientos[${index}] debe tener importe en debe o haber.`);
+      throw new BadRequestException(`El movimiento ${index + 1} necesita un importe en debe o en haber.`);
     }
     if (debe > 0 && haber > 0) {
-      throw new BadRequestException(`movimientos[${index}] no puede tener importe en debe y haber al mismo tiempo.`);
+      throw new BadRequestException(
+        `El movimiento ${index + 1} no puede tener importe en debe y en haber al mismo tiempo.`,
+      );
     }
     return { id_cuenta: idCuenta, debe, haber };
   }

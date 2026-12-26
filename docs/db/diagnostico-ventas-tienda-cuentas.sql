@@ -161,4 +161,43 @@ SELECT '13. sueldo con importe imposible' AS consulta, p.id_pago, p.fecha_pago, 
  WHERE i.importe < 0 OR i.importe >= 1e11 OR i.importe <> round(i.importe, 2)
  ORDER BY p.id_pago;
 
+-- 14. Clases cobradas dos veces: ventas vigentes del mismo alumno y tutor con horarios que se
+--     cruzan. La migración 044 impide las nuevas; de estas se anula la que sobre.
+SELECT '14. clase cobrada dos veces' AS consulta, v.id_transaccion AS venta, p.id_transaccion AS venta_anterior,
+       COALESCE(v.id_cliente, c.id_estudiante) AS id_alumno, c.id_tutor, c.hora_llegada, c.hora_salida, v.monto_total
+  FROM contabilidad.transaccion_venta v
+  JOIN servicios_educativos.clase_por_hora c ON c.id_clase = v.id_clase_por_hora
+ CROSS JOIN LATERAL contabilidad.fn_venta_de_la_misma_clase(
+         c.id_clase, COALESCE(v.id_cliente, c.id_estudiante), c.id_tutor, c.hora_llegada, c.hora_salida) p
+ WHERE p.id_transaccion < v.id_transaccion
+   AND c.estado_operativo <> 'ANULADA' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+   AND v.estado_documento = 'CONTABILIZADO' AND lower(COALESCE(v.estado_registro, 'activo')) = 'activo'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = v.id_transaccion)
+ ORDER BY v.id_transaccion;
+
+-- 15. Clases por hora registradas en un espacio que no es un aula.
+SELECT '15. clase fuera de un aula' AS consulta, c.id_clase, c.hora_llegada, e.id_espacio, e.tipo, e.nombre
+  FROM servicios_educativos.clase_por_hora c JOIN infraestructura.espacio e ON e.id_espacio = c.id_aula
+ WHERE e.tipo <> 'AULA'
+ ORDER BY c.id_clase;
+
+-- 16. Clases anotadas dos veces: vigentes, del mismo alumno y tutor, con horarios que se cruzan.
+--     Se pagarían dos veces al tutor. De estas se anula la que sobre.
+SELECT '16. clase anotada dos veces' AS consulta, c.id_clase, o.id_clase AS clase_anterior, c.id_estudiante, c.id_tutor,
+       c.hora_llegada, c.hora_salida, o.hora_llegada AS llegada_anterior, o.hora_salida AS salida_anterior
+  FROM servicios_educativos.clase_por_hora c
+  JOIN servicios_educativos.clase_por_hora o
+    ON o.id_tutor = c.id_tutor AND o.id_estudiante = c.id_estudiante AND o.id_clase < c.id_clase
+   AND o.hora_llegada < COALESCE(c.hora_salida, c.hora_llegada + interval '1 minute')
+   AND COALESCE(o.hora_salida, o.hora_llegada + interval '1 minute') > c.hora_llegada
+ WHERE c.estado_operativo <> 'ANULADA' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+   AND o.estado_operativo <> 'ANULADA' AND lower(COALESCE(o.estado_registro, 'activo')) = 'activo'
+ ORDER BY c.id_clase;
+
+-- 17. Clases de curso en un espacio que no es un aula.
+SELECT '17. clase de curso fuera de un aula' AS consulta, c.id_clase_curso, c.fecha, e.id_espacio, e.tipo, e.nombre
+  FROM servicios_educativos.clase_curso c JOIN infraestructura.espacio e ON e.id_espacio = c.id_aula
+ WHERE e.tipo <> 'AULA'
+ ORDER BY c.id_clase_curso;
+
 ROLLBACK;
