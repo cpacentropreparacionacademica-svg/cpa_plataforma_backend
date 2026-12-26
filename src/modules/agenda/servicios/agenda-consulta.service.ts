@@ -9,7 +9,7 @@ import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { parametro } from '../agenda.errores';
 import { diasEntre } from '../dominio/fechas';
 import { llaveDeSaldo, UnionCobro } from '../union-cobro';
-import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR } from './citas.lectura';
+import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR, SIN_DECLARAR } from './citas.lectura';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
@@ -129,7 +129,8 @@ export class AgendaConsultaService {
 
   /** En curso desde otro día sin que nadie las cerrara. No dependen del rango que se esté viendo. */
   porRegularizar(sesion: SesionAgenda) {
-    return this.citas.leer(this.dataSource, sesion, `c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}`, []);
+    const condicion = `(c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}) OR (c.estado = 'OBSERVADA' AND ${SIN_DECLARAR('c')})`;
+    return this.citas.leer(this.dataSource, sesion, condicion, []);
   }
 
   async cambios(sesion: SesionAgenda, query: Consulta) {

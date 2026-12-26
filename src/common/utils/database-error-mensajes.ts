@@ -33,6 +33,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_auxiliar_derivado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_titular_estable: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_auxiliar_paquete: { code: 'AUXILIAR_NO_CUADRA', status: 409 },
+  ck_clase_sin_declaracion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_declaracion_rebaja: { code: 'REBAJA_POR_AUTORIZAR', status: 409 },
   ck_declaracion_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_historial_inmutable: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },

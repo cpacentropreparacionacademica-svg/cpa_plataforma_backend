@@ -2,7 +2,8 @@
 -- Propósito:
 --   Que un mes no se cierre olvidando cobros sin revisar.
 --   * Con declaraciones observadas no se cierra: el tutor tiene que corregirlas, y con el mes
---     cerrado ya no podría.
+--     cerrado ya no podría. Cuentan igual las clases cerradas antes de activar los cobros que el
+--     tutor todavía no reenvió.
 --   * Con declaraciones por confirmar se cierra solo dejando un motivo. Quedan en la bandeja y se
 --     asientan después con otra fecha contable.
 --   * Los paquetes vendidos y sin confirmar cuentan igual. Los observados también piden solo el
@@ -27,6 +28,8 @@ BEGIN
   SELECT COUNT(*) FILTER (WHERE estado = 'OBSERVADA'), COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')
     INTO v_observadas, v_pendientes
     FROM contabilidad.declaracion_cobro WHERE fecha BETWEEN NEW.fecha_inicio AND NEW.fecha_fin;
+  v_observadas := v_observadas + (SELECT COUNT(*) FROM contabilidad.v_clase_sin_declarar
+    WHERE fecha BETWEEN NEW.fecha_inicio AND NEW.fecha_fin);
   v_pendientes := v_pendientes + (SELECT COUNT(*) FROM contabilidad.paquete_alumno
     WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND fecha_venta BETWEEN NEW.fecha_inicio AND NEW.fecha_fin);
   IF v_observadas > 0 THEN

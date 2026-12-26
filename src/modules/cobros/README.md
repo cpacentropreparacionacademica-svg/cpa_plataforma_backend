@@ -44,6 +44,7 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Pagar de más se admite solo con `queda_a_favor` igual a la diferencia (`exigirQuedaAFavor`). Nace con el asiento, en la cuenta de pasivo del alumno: no es ingreso.
 - El saldo a favor es ese pasivo más lo que un asiento manual haya dejado de más en su cuenta por cobrar (partidas negativas); `fn_partidas_a_favor` los junta. Nunca se usa solo: se elige, queda apartado al declararlo y se gasta al confirmar. No sirve para una clase anterior a ese dinero. Quien puede anular un cobro puede devolverlo en efectivo.
 - Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
+- Una clase cerrada tiene su declaración o no se cierra (`trg_exigir_declaracion`). Las que se cerraron antes de activar los cobros quedan observadas y en «por regularizar», con lo que se había enviado, hasta que se reenvían (`v_clase_sin_declarar`). Si su mes ya estaba cerrado se reenvían igual y se asientan con otra fecha contable.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
 - Quien declaró no confirma, y nadie liquida lo suyo; aprobar y pagar la de otro sí puede hacerlo la misma persona. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
@@ -64,7 +65,7 @@ Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702)
 
 ## Lo que espera al contador en una gestión
 
-Para la lista de control del cierre de gestión: `$1` primer día, `$2` último día. Cuenta declaraciones y paquetes por confirmar u observados. `test/etapa4/devolver-saldo.spec.ts` ejecuta este mismo texto.
+Para la lista de control del cierre de gestión: `$1` primer día, `$2` último día. Cuenta declaraciones y paquetes por confirmar u observados, y las clases cerradas antes de activar los cobros que nadie reenvió. `test/etapa4/devolver-saldo.spec.ts` ejecuta este mismo texto.
 
 <!-- control -->
 
@@ -79,7 +80,9 @@ SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0) AS importe,
         UNION ALL
         SELECT p.numero, p.fecha_venta, p.efectivo + p.qr
           FROM contabilidad.paquete_alumno p
-         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date) x
+         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date
+        UNION ALL
+        SELECT v.numero, v.fecha, 0 FROM contabilidad.v_clase_sin_declarar v WHERE v.fecha BETWEEN $1::date AND $2::date) x
 ```
 
 ## Por confirmar con el contador

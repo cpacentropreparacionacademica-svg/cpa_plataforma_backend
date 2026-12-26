@@ -293,6 +293,35 @@ CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON con
 SELECT seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass)
   FROM unnest(ARRAY['pago_qr', 'pago_qr_parte', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;
 
+-- Clase cerrada y declaración van juntas o no va ninguna. Protege también mientras se actualiza el
+-- servidor: la versión anterior cerraba sin declarar, y aquí se le rechaza en vez de perderse.
+CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_declaracion()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  IF EXISTS (SELECT 1 FROM servicios_educativos.cita c
+              WHERE c.id_cita = NEW.id_cita AND c.estado_registro = 'Activo'
+                AND (c.estado IN ('POR_CONFIRMAR', 'CONFIRMADA')
+                     OR ((c.estado = 'NO_ASISTIO' OR (c.estado = 'CANCELADA' AND c.cancelacion_fuera_de_plazo))
+                         AND EXISTS (SELECT 1 FROM servicios_educativos.cita_estudiante e
+                                      WHERE e.id_cita = c.id_cita AND e.estado <> 'RETIRADO' AND e.cargo IS NOT NULL)))
+                AND NOT EXISTS (SELECT 1 FROM contabilidad.declaracion_cobro d WHERE d.id_cita = c.id_cita AND d.estado <> 'RETIRADA')) THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_clase_sin_declaracion',
+      MESSAGE = 'La clase no se cerró porque falta su declaración de cobro. Actualiza la página y vuelve a intentarlo.';
+  END IF;
+  RETURN NULL;
+END $fn$;
+DROP TRIGGER IF EXISTS trg_exigir_declaracion ON servicios_educativos.cita;
+CREATE CONSTRAINT TRIGGER trg_exigir_declaracion AFTER UPDATE ON servicios_educativos.cita
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.estado IS DISTINCT FROM OLD.estado)
+  EXECUTE FUNCTION contabilidad.fn_exigir_declaracion();
+
+-- Clases cerradas antes de tener declaración que el tutor todavía no reenvió, con el día en que empezaron.
+CREATE OR REPLACE VIEW contabilidad.v_clase_sin_declarar AS
+SELECT c.id_cita, c.numero, c.id_tutor, COALESCE(k.hora_llegada, c.inicio)::date AS fecha
+  FROM servicios_educativos.cita c LEFT JOIN servicios_educativos.clase_por_hora k USING (id_clase)
+ WHERE c.estado = 'OBSERVADA' AND c.estado_registro = 'Activo'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.declaracion_cobro d WHERE d.id_cita = c.id_cita AND d.estado <> 'RETIRADA');
+
 -- ── Lo que ya había ──────────────────────────────────────────────────────────────────────
 
 INSERT INTO contabilidad.declaracion_cobro (numero, id_cita, id_tutor, origen, fecha, declarada_por, declarada_motivo, id_usuario_creador)

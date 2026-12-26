@@ -211,7 +211,8 @@ export class ContabilidadPeriodosService {
   private async exigirCobrosRevisados(manager: EntityManager, periodo: Record<string, unknown>, motivo: string | null) {
     const [datos] = (await manager.query(
       `SELECT COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
-              COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int     AS observadas,
+              COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int
+                + (SELECT COUNT(*)::int FROM contabilidad.v_clase_sin_declarar WHERE fecha BETWEEN $1::date AND $2::date) AS observadas,
               COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno a
                 WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar,
               (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno

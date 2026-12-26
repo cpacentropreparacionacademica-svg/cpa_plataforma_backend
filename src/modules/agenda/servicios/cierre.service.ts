@@ -140,7 +140,10 @@ export class CierreService {
       const mensaje = 'Solo se corrige una clase observada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA', 'CANCELADA'], mensaje);
       const vista = await this.motor.vista(turno, id);
-      await this.dictado.exigirPeriodoAbierto(turno, (vista.hora_inicio_real ?? cita.inicio).slice(0, 10));
+      // La que nunca se declaró pudo quedar en un mes ya cerrado: su asiento irá con otra fecha contable.
+      if ((await this.union.leer(turno.manager, [id])).has(id)) {
+        await this.dictado.exigirPeriodoAbierto(turno, (vista.hora_inicio_real ?? cita.inicio).slice(0, 10));
+      }
       const fin = vista.hora_fin_real ?? cita.fin;
       const cancelada = cita.estado === 'CANCELADA';
       if (cancelada && !(await this.cargoObservado(turno, id))) throw sinTransicion(mensaje);

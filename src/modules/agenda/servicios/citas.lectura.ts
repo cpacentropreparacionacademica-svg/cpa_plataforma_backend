@@ -63,6 +63,10 @@ const LIMITE = (cita: string) => `(SELECT servicios_educativos.fn_limite_de_la_c
 /** Para una cita en curso: ese momento ya pasó y nadie la cerró. */
 export const POR_REGULARIZAR = (cita: string) => `${AHORA} > ${LIMITE(cita)}`;
 
+/** Se cerró antes de que existieran las declaraciones: falta que el tutor revise lo cobrado y lo reenvíe. */
+export const SIN_DECLARAR = (cita: string) =>
+  `EXISTS (SELECT 1 FROM contabilidad.v_clase_sin_declarar v WHERE v.id_cita = ${cita}.id_cita)`;
+
 /**
  * La cita tal como sale de la API. `condicion` elige cuáles; `$1` son los valores.
  * Una sola consulta: 300 citas con sus alumnos y totales de serie.
@@ -122,7 +126,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
          'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n
                             WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
        c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia,
-       CASE WHEN c.estado = 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} ELSE false END AS por_regularizar,
+       CASE c.estado WHEN 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} WHEN 'OBSERVADA' THEN ${SIN_DECLARAR('c')} ELSE false END AS por_regularizar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
          WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
   FROM elegidas c CROSS JOIN ahora
