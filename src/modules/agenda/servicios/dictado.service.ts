@@ -46,6 +46,7 @@ export class DictadoService {
       if (ahora >= cita.fin) {
         throw conflicto('FECHA_PASADA', 'La hora de esta clase ya terminó. Coordinación la registra como dictada.');
       }
+      await this.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
       const abiertas = (await manager.query(
         `SELECT 1 FROM servicios_educativos.clase_por_hora WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA' LIMIT 1`,
         [cita.id_tutor],
@@ -80,7 +81,7 @@ export class DictadoService {
       if (sesion.soloLoMio && hoy !== fecha) {
         throw conflicto('FECHA_PASADA', 'Esta clase es de otro día. Pide a coordinación que la registre.');
       }
-      if (hoy !== fecha) await this.exigirPeriodoAbierto(turno, fecha);
+      await this.exigirPeriodoAbierto(turno, fecha);
       await manager.query(
         `UPDATE servicios_educativos.cita_estudiante
             SET estado = 'FALTO', cargo = precio_si_falta, id_usuario_modificacion = $2 WHERE id_cita = $1 AND estado <> 'RETIRADO'`,
@@ -202,6 +203,7 @@ export class DictadoService {
     await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
   }
 
+  /** También el mismo día: contabilidad pudo cerrar el mes antes de la última clase. */
   async exigirPeriodoAbierto({ manager }: Turno, fecha: string): Promise<void> {
     await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fecha]);
   }

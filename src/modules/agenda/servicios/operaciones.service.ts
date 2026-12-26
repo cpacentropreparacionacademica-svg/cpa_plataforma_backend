@@ -69,6 +69,11 @@ export class OperacionesService {
         throw no('No se puede deshacer: alguien cambió la clase después.');
       }
 
+      // Deshacer una cancelación tardía quita su cargo: tampoco cambia un periodo cerrado.
+      for (const { inicio } of actuales.filter((cita) => cita.cancelacion_fuera_de_plazo)) {
+        await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [inicio.slice(0, 10)]);
+      }
+
       const volver = citas.map(({ id: idCita, antes }): CitaFila => {
         const actual = deId.get(idCita) as CitaFila;
         if (!antes) return { ...actual, estado_registro: 'Inactivo' };

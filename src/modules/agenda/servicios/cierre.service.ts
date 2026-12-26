@@ -96,7 +96,7 @@ export class CierreService {
       )) as Array<{ inicio: string }>;
       const fin = await this.horaDeFin(turno, id, inicio, cuerpo);
       const deOtroDia = turno.hoy !== inicio.slice(0, 10);
-      if (deOtroDia) await this.dictado.exigirPeriodoAbierto(turno, inicio.slice(0, 10));
+      await this.dictado.exigirPeriodoAbierto(turno, inicio.slice(0, 10));
       if (nadieVino(cuerpo.alumnos)) {
         this.dictado.exigirEspera(turno.ahora, cita, await this.reglas.vigente(manager, inicio.slice(0, 10)));
         await this.asistencia(turno, id, cuerpo.alumnos);
@@ -130,6 +130,7 @@ export class CierreService {
     return this.motor.ejecutar(sesion, 'corregir', solicitud, { id, ...cuerpo }, async (turno) => {
       const mensaje = 'Solo se corrige una clase observada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA'], mensaje);
+      await this.dictado.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
       this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
       const vista = await this.motor.vista(turno, id);
       await this.asistencia(turno, id, cuerpo.alumnos);
