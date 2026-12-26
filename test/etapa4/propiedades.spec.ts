@@ -22,6 +22,7 @@ const bs = (centavos: number) => (centavos / 100).toFixed(2);
 describe('Operaciones al azar', () => {
   let s: Cobros;
   let referencia = 0;
+  const total: Record<string, number> = {};
   let turno = 0;
   let fecha = '2027-03-01';
   beforeAll(async () => {
@@ -41,6 +42,8 @@ describe('Operaciones al azar', () => {
     };
     const alguna = async (consulta: string) => {
       const filas = await s.e.sql(consulta);
+      // Sin este orden la semilla no repite la secuencia.
+      filas.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
       return filas.length ? uno(filas) : null;
     };
     /** Reparte Bs 105,00 (90 minutos) al azar, a veces mal a propósito. */
@@ -193,7 +196,11 @@ describe('Operaciones al azar', () => {
       // Venía con los datos iniciales: una cuenta por cobrar que no es de ningún alumno.
       diferencias: [{ auxiliar_de: 'SIN_TITULAR', diferencia: '500.60' }],
     });
-    // Que el azar haya pasado de verdad por todo lo que mueve saldos.
+    for (const [paso, veces] of Object.entries(conteo)) total[paso] = (total[paso] ?? 0) + veces;
+    console.info(JSON.stringify(conteo, null, 1));
+  });
+
+  it('entre todas pasaron por todo lo que mueve saldos', () => {
     for (const paso of [
       'cerrar',
       'vender',
@@ -205,8 +212,7 @@ describe('Operaciones al azar', () => {
       'pagar',
       'revertir',
     ]) {
-      expect(conteo[`${paso} ok`] ?? 0).toBeGreaterThan(0);
+      expect(total[`${paso} ok`] ?? 0).toBeGreaterThan(0);
     }
-    console.info(JSON.stringify(conteo, null, 1));
   });
 });

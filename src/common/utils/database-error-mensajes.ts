@@ -14,6 +14,7 @@ export interface MensajeRestriccion {
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
+  ck_declaraciones_pendientes: { code: 'DECLARACIONES_PENDIENTES', status: 409, field: 'motivo_pendientes' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
   ck_documento_contabilizado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_movimiento_cuenta_activa: { code: 'CUENTA_INACTIVA', status: 422, field: 'id_cuenta' },

@@ -61,6 +61,8 @@ export class ConfirmacionService {
     exigirClave(solicitud);
     return this.ejecutar('observar', solicitud, { id, ...cuerpo }, async (manager) => {
       const fila = await this.tomar(manager, sesion, id, cuerpo.version_fila);
+      // Con el mes cerrado el tutor ya no podría corregirla: quedaría observada para siempre.
+      await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fila.fecha]);
       const contado = this.contado(fila, cuerpo);
       if (fila.origen !== 'CANCELACION_TARDIA') {
         await this.citas.observar(manager, fila.id_cita, sesion.idPersona, cuerpo.motivo);
