@@ -30,10 +30,12 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 - **Personas.** `{ id_persona }` usa a quien ya está; `{ nombres, apellidos, telefono, … }` crea. Si el nombre (sin
   tildes, mayúsculas, signos ni orden) o el correo coinciden con alguien, responde `409 PERSONA_PARECIDA`; se confirma con
   `es_otra_persona: true`.
+- **Pago del tutor.** Sin `tutor.pago_por_hora` rige el pago general. Fijar uno propio exige
+  `SERVICIOS_EDUCATIVOS.TARIFA_CLASE.UPDATE`. La respuesta trae el que se aplica.
 - **Clave temporal.** Se devuelve solo en el envío que creó el acceso. No se guarda: en una repetición no viene y se
   restablece desde Accesos.
 - **Curso.** Crea el grupo —guardado con su curso delante: «Nivelación · Marzo 2027»—, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase, de
-  curso o por hora, a esa hora, `409 HORARIO_OCUPADO`. Un grupo con el mismo curso, fechas y horas responde
+  curso, agendada o por hora, o un bloqueo a esa hora, `409 HORARIO_OCUPADO`. Los feriados vuelven en `avisos`. Un grupo con el mismo curso, fechas y horas responde
   `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
 - **Repetidos.** Una compra o una deuda igual a otra responde `409 YA_EXISTE` en `es_otra`; se confirma con

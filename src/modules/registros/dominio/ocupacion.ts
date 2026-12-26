@@ -28,17 +28,8 @@ export async function exigirLibre({ manager }: Tarea, cuerpo: Cuerpo, sesiones: 
   if (!hay.tutor) throw noDisponible(cuerpo, 'id_tutor', 'El tutor elegido');
   if (!hay.aula) throw noDisponible(cuerpo, 'id_aula', 'El aula elegida');
 
-  // Con la agenda instalada también ocupan las citas. Su turno se toma antes de mirar: nadie agenda en medio.
-  const [{ agenda }] = (await manager.query(
-    `SELECT to_regclass('servicios_educativos.agenda_ocupacion') IS NOT NULL AS agenda`,
-  )) as Fila[];
-  if (agenda) await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
-  const citas = `UNION ALL
-       SELECT s.fecha, lower(o.periodo)::time, 'una clase agendada', o.tipo = 'TUTOR'
-         FROM s
-         JOIN servicios_educativos.agenda_ocupacion o ON o.origen = 'CITA' AND o.periodo && tsrange(s.fecha + s.desde, s.fecha + s.hasta)
-        WHERE (o.tipo = 'TUTOR' AND o.id_recurso = $4) OR (o.tipo = 'AULA' AND o.id_recurso = $5)`;
-
+  // El turno de la agenda se toma antes de mirar: nadie agenda una cita en medio.
+  await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
   const [choque] = (await manager.query(
     `WITH s AS (SELECT * FROM unnest($1::date[], $2::time[], $3::time[]) AS s(fecha, desde, hasta)),
      ocupa AS (
@@ -57,7 +48,18 @@ export async function exigirLibre({ manager }: Tarea, cuerpo: Cuerpo, sesiones: 
           AND COALESCE(ch.hora_salida, ch.hora_llegada + interval '1 minute') > s.fecha + s.desde
         WHERE ch.estado_operativo <> 'ANULADA' AND ${activo('ch')}
           AND (ch.id_tutor = $4 OR (ch.id_aula = $5 AND ch.modalidad <> 'VIRTUAL'))
-       ${agenda ? citas : ''}
+       UNION ALL
+       SELECT s.fecha, lower(o.periodo)::time, 'una clase agendada', o.tipo = 'TUTOR'
+         FROM s
+         JOIN servicios_educativos.agenda_ocupacion o
+           ON o.origen = 'CITA' AND o.periodo && tsrange(s.fecha + s.desde, s.fecha + s.hasta)
+        WHERE (o.tipo = 'TUTOR' AND o.id_recurso = $4) OR (o.tipo = 'AULA' AND o.id_recurso = $5)
+       UNION ALL
+       SELECT s.fecha, GREATEST(b.inicio, s.fecha + s.desde)::time, 'ese horario bloqueado', b.id_tutor IS NOT NULL
+         FROM s
+         JOIN servicios_educativos.bloqueo_agenda b
+           ON ${activo('b')} AND b.inicio < s.fecha + s.hasta AND b.fin > s.fecha + s.desde
+        WHERE b.id_tutor = $4 OR b.id_aula = $5
      )
      SELECT to_char(o.fecha, 'DD/MM/YYYY') AS fecha, to_char(o.hora, 'HH24:MI') AS hora, o.nombre,
             COALESCE(o.del_tutor, false) AS del_tutor
@@ -71,6 +73,19 @@ export async function exigirLibre({ manager }: Tarea, cuerpo: Cuerpo, sesiones: 
     `${quien} ya tiene ${choque.nombre} el ${choque.fecha} a las ${choque.hora}. Elige otro horario u otra opción.`,
     'HORARIO_OCUPADO',
     CONFLICT,
+  );
+}
+
+/** Los feriados no impiden dictar un curso: se avisan, y quien registra decide. */
+export async function avisosDeFeriados({ manager }: Tarea, sesiones: Sesion[]): Promise<string[]> {
+  const feriados = (await manager.query(
+    `SELECT to_char(f.fecha, 'DD/MM/YYYY') AS fecha, f.nombre FROM servicios_educativos.feriado f
+      WHERE ${activo('f')} AND f.fecha = ANY ($1::date[]) ORDER BY f.fecha`,
+    [columnas(sesiones)[0]],
+  )) as Fila[];
+  return feriados.map(
+    ({ fecha, nombre }) =>
+      `El ${fecha} es feriado (${nombre}) y quedó con clase. Si no habrá, cancélala en sus clases.`,
   );
 }
 

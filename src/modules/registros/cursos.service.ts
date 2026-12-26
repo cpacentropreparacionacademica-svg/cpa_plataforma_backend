@@ -4,7 +4,7 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
-import { columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
+import { avisosDeFeriados, columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
 import { Dia, DIAS, Sesion, sesionesDe, Turno } from './dominio/sesiones';
 import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
 
@@ -77,6 +77,7 @@ export class CursosService {
         clases: sesiones.length,
         primera: sesiones[0].fecha,
         ultima: sesiones[sesiones.length - 1].fecha,
+        avisos: await avisosDeFeriados(tarea, sesiones),
       };
     });
     return { success: true, message: `${data.curso} quedó listo con ${data.clases} clases.`, data };

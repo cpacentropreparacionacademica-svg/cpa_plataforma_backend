@@ -227,7 +227,7 @@ export class PersonasLifecycleService {
 
   private async insertTutor(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
     const pagoPorHora = leerPagoPropio(payload.pago_por_hora);
-    if (pagoPorHora !== null && authUserId && !(await this.permissions.hasPermission(authUserId, FIJAR_PAGO))) throw sinPermisoDePago();
+    if (pagoPorHora !== null && authUserId && !(await this.permissions.hasPermission(authUserId, FIJAR_PAGO, manager))) throw sinPermisoDePago();
     const nivelExperiencia = this.requiredString(payload.nivel_experiencia, 'tutor.nivel_experiencia').toUpperCase();
     const tipoEspecialidad = this.requiredString(payload.tipo_estudiante_especialidad, 'tutor.tipo_estudiante_especialidad').toUpperCase();
     const nivelEspecialidad = this.optionalString(payload.nivel_estudiante_especialidad)?.toUpperCase();
