@@ -8,17 +8,10 @@ import { exigirFechaContable } from '../../../common/utils/fecha-negocio.util';
 import { AsientoService } from '../asiento/asiento.service';
 import { exigirSolicitud, Fila, invalido, leerId, noCumple } from '../gestion/gestion.comun';
 import { aprenderConcepto } from './aprendizaje';
+import { CLASES, exigirCuentaDeLaClase } from './clases-de-asiento';
 import { aTexto, CENTIMOS, CuentaBancaria, leerCuenta, leerIds, leerLista } from './conciliacion.comun';
 import { EmparejamientosRepository } from './emparejamientos.repository';
 import { limpiar } from './texto';
-
-export const CLASES: Record<string, string> = {
-  COMISION: 'Comisión del banco',
-  ITF: 'Impuesto a las transacciones (ITF)',
-  TRASPASO: 'Traspaso entre cuentas',
-  INTERES: 'Intereses del banco',
-  OTRO: 'Movimiento del banco',
-};
 
 interface Pedido {
   banco: string[];
@@ -99,6 +92,7 @@ export class AsientosDelBancoService {
     const diferencia = lineas.reduce((suma, { importe }) => suma + importe, 0) - libro;
     if (diferencia === 0)
       throw noCumple('libro', 'Suman lo mismo: no hace falta un asiento, solo emparejarlos.', 'SIN_DIFERENCIA');
+    await exigirCuentaDeLaClase(manager, pedido.clase, pedido.id_cuenta, diferencia);
 
     const importe = Number(aTexto(Math.abs(diferencia)));
     const [debe, haber] = diferencia > 0 ? [principal, pedido.id_cuenta] : [pedido.id_cuenta, principal];

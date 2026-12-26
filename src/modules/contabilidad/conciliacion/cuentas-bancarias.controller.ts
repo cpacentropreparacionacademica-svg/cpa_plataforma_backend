@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -47,8 +59,8 @@ export class CuentasBancariasController {
 
   @Get('cuentas/:id/partidas-iniciales')
   @RequirePermission(VER)
-  partidas(@Param('id') id: string) {
-    return this.cuentas.partidas(id);
+  partidas(@Param('id') id: string, @Query() query: Fila) {
+    return this.cuentas.partidas(id, query);
   }
 
   @Put('cuentas/:id/partidas-iniciales')

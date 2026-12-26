@@ -48,7 +48,15 @@ export function leerFormato(valor: unknown, filas: Matriz): Formato {
 
 /** Lo que la persona vio y aceptó. Si algo cambia antes de guardar, no se guarda. */
 export function huellaDePrevia(archivo: string, formato: Formato, filas: Comparado[], errores: FilaConError[]): string {
-  const { titulos: _titulos, ...elegido } = formato;
+  // En un orden fijo: el mismo formato puede volver de la pantalla o de la base con sus datos en otro.
+  const { fila_titulos, columnas, decimal, orden_fecha } = formato;
+  const elegido = [
+    fila_titulos,
+    columnas.detalle,
+    PAPELES.map((papel) => columnas[papel] ?? null),
+    decimal,
+    orden_fecha,
+  ];
   const resumen = [archivo, elegido, filas.map((f) => [f.fila, f.estado]), errores.map((e) => e.fila)];
   return createHash('sha256').update(JSON.stringify(resumen)).digest('hex');
 }

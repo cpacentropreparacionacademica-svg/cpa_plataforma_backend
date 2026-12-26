@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { Fila, invalido, leerId } from '../gestion/gestion.comun';
 import { nombreDe } from '../gestion/gestion.repository';
-import { CLASES } from './asientos-del-banco.service';
+import { CLASES, exigirCuentaDeLaClase } from './clases-de-asiento';
 import { leerCuenta } from './conciliacion.comun';
 import { limpiar, normalizar } from './texto';
 
@@ -40,6 +40,7 @@ export class ReglasService {
       throw invalido('clase', `Elige una de estas: ${Object.keys(CLASES).join(', ')}.`);
     const persona = esPagador ? leerId(body?.id_persona, 'id_persona') : null;
     const cuenta = esPagador ? null : leerId(body?.id_cuenta, 'id_cuenta');
+    if (clase && cuenta) await exigirCuentaDeLaClase(this.dataSource.manager, clase, cuenta);
     try {
       await this.dataSource.query(
         `UPDATE contabilidad.conciliacion_regla SET patron = $2, id_persona = $3, clase = $4, id_cuenta = $5, origen = 'EDITADA' WHERE id_regla = $1`,

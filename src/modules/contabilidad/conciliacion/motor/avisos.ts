@@ -97,10 +97,12 @@ function duplicados(banco: LineaBanco[], calendario: Calendario, resueltos: Read
     for (let i = 1; i < lineas.length; i += 1) {
       const par = [lineas[i - 1], lineas[i]];
       if (calendario.dias(par[0].fecha, par[1].fecha) > 1 || par.every(({ id }) => resueltos.has(id))) continue;
+      const [una, otra] = par.map(({ fecha }) => dia(fecha));
+      const cuando = una === otra ? ` el ${una}` : `, del ${una} y del ${otra}`;
       avisos.push(
         aviso(
           'POSIBLE_DUPLICADO',
-          `Dos abonos iguales de ${bolivianos(par[0].importe)}, del ${dia(par[0].fecha)} y del ${dia(par[1].fecha)}, con el mismo origen. Puede ser un pago hecho dos veces.`,
+          `Dos abonos iguales de ${bolivianos(par[0].importe)}${cuando}, con el mismo origen. Puede ser un pago hecho dos veces.`,
           par,
           [],
         ),

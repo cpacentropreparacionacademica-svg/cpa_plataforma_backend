@@ -113,6 +113,39 @@ export async function personasDe(manager: EntityManager, asientos: string[]): Pr
   return new Map([...filas].map(([id, suyas]) => [id, [...new Set(suyas.map(({ persona }) => persona))]]));
 }
 
+export interface Rotulo {
+  numero: string | null;
+  referencias: string[];
+  personas: string[];
+}
+/** Lo que identifica a cada asiento en pantalla: su documento, sus referencias y de quién es. */
+export async function rotulosDe(manager: EntityManager, asientos: string[]): Promise<Map<string, Rotulo>> {
+  const personas = await personasDe(manager, asientos);
+  const respaldos = agrupar(await consultar<Respaldado>(manager, RESPALDOS, [asientos]));
+  const nombres = nombresDe(await cargarAlias(manager, [...new Set([...personas.values()].flat())]));
+  return new Map(
+    asientos.map((id) => {
+      const suyos = respaldos.get(id) ?? [];
+      return [
+        id,
+        {
+          numero: suyos.find(({ numero }) => numero)?.numero ?? null,
+          referencias: [...new Set(suyos.map(({ referencia }) => referencia).filter(Boolean))],
+          personas: (personas.get(id) ?? []).flatMap((persona) => nombres.get(persona) ?? []),
+        },
+      ];
+    }),
+  );
+}
+
+/** El nombre propio de cada persona, sin los de su familia. */
+export const nombresDe = (alias: Alias[]): Map<string, string> =>
+  new Map(
+    alias
+      .filter(({ rol }) => rol !== 'padre o tutor del alumno')
+      .map(({ id, nombres, apellidos }) => [id, `${nombres} ${apellidos}`.trim()]),
+  );
+
 type Respaldado = { id: string; numero: string | null; referencia: string; importe: number | null };
 
 /** Todo lo pendiente de una cuenta bancaria, listo para emparejar. */

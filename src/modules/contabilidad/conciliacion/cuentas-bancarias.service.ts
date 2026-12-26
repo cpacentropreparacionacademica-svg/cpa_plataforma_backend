@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
+import { exigirFecha, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { conflicto, Fila, invalido, leerId } from '../gestion/gestion.comun';
 import {
@@ -14,6 +14,10 @@ import {
   leerLista,
 } from './conciliacion.comun';
 import { limpiar } from './texto';
+
+/** Alrededor del primer extracto se busca lo que quedó en camino. Más lejos, con `desde` y `hasta`. */
+const DIAS_DE_PARTIDA = 60;
+const MAX_PARTIDAS = 1000;
 
 /** Cuentas reales del banco y las cuentas contables que reúne cada una. */
 @Injectable()
@@ -79,8 +83,17 @@ export class CuentasBancariasService {
   }
 
   /** Movimientos del libro alrededor del primer extracto: lo que el banco aún no reflejaba y los ajustes de partida. */
-  async partidas(idCuenta: string) {
+  async partidas(idCuenta: string, query: Fila = {}) {
     const cuenta = await leerCuenta(this.dataSource.manager, idCuenta);
+    const pedido = (campo: string) => (query[campo] ? exigirFecha(query[campo], campo) : null);
+    const [desde, hasta] = [pedido('desde'), pedido('hasta')];
+    const [rango] = (await this.dataSource.query(
+      `SELECT COALESCE($2::date, $1::date - $4::int)::text AS desde, COALESCE($3::date, $1::date + $4::int)::text AS hasta`,
+      [cuenta.desde, desde, hasta, DIAS_DE_PARTIDA],
+    )) as Array<{ desde: string | null; hasta: string | null }>;
+    if (rango.desde && rango.hasta && rango.desde > rango.hasta) {
+      throw invalido('hasta', 'La fecha final no puede ser anterior a la inicial.');
+    }
     const [resumen] = (await this.dataSource.query(
       `SELECT ${CENTIMOS('diferencia_inicial')} AS diferencia FROM contabilidad.fn_conciliacion_resumen($1, COALESCE($2::date, current_date))`,
       [cuenta.id, cuenta.desde],
@@ -88,9 +101,9 @@ export class CuentasBancariasService {
     const movimientos = (await this.dataSource.query(
       `SELECT v.id_movimiento::text, v.id_transaccion::text, v.fecha::text, v.glosa, v.importe::text, p.trato
          FROM contabilidad.v_libro_banco v LEFT JOIN contabilidad.conciliacion_partida_inicial p USING (id_movimiento)
-        WHERE v.id_cuenta_bancaria = $1 AND (p.trato IS NOT NULL OR (v.id_grupo IS NULL AND v.fecha BETWEEN $2::date - 60 AND $2::date + 60))
-        ORDER BY v.fecha DESC, v.id_movimiento DESC LIMIT 1000`,
-      [cuenta.id, cuenta.desde],
+        WHERE v.id_cuenta_bancaria = $1 AND (p.trato IS NOT NULL OR (v.id_grupo IS NULL AND v.fecha BETWEEN $2 AND $3))
+        ORDER BY v.fecha DESC, v.id_movimiento DESC LIMIT $4`,
+      [cuenta.id, rango.desde, rango.hasta, MAX_PARTIDAS + 1],
     )) as Fila[];
     return {
       success: true,
@@ -98,7 +111,11 @@ export class CuentasBancariasService {
         desde: cuenta.desde,
         saldo_inicial: aTextoONulo(cuenta.saldo_inicial),
         diferencia: aTextoONulo(resumen?.diferencia ?? null),
-        movimientos: movimientos.map((m) => ({ ...m, anterior: String(m.fecha) < String(cuenta.desde) })),
+        rango,
+        hay_mas: movimientos.length > MAX_PARTIDAS,
+        movimientos: movimientos
+          .slice(0, MAX_PARTIDAS)
+          .map((m) => ({ ...m, anterior: String(m.fecha) < String(cuenta.desde) })),
       },
     };
   }

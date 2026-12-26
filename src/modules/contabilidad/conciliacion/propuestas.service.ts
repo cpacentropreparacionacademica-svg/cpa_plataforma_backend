@@ -4,9 +4,9 @@ import { DataSource, EntityManager } from 'typeorm';
 import { Fila, invalido } from '../gestion/gestion.comun';
 import { construirPaginacion, parsePaginacion } from '../reportes/reportes-query.util';
 import { conciliarAparte } from './aparte';
-import { limpiar } from './texto';
+import { limpiar, paraBuscar } from './texto';
 import { aTexto, CuentaBancaria, leerCuenta } from './conciliacion.comun';
-import { cargarEntrada } from './fuentes';
+import { cargarEntrada, nombresDe } from './fuentes';
 import { Entrada, Propuesta, Resultado } from './motor/tipos';
 
 export interface Calculo {
@@ -64,9 +64,9 @@ export class PropuestasService {
       SIN_PAREJA_LIBRO: () =>
         resultado.sin_pareja.libro.map(({ id, candidatos }) => ({ ...pintar.libro(id), candidatos })),
     };
-    const busca = limpiar(query.buscar, 80).toLowerCase();
+    const busca = paraBuscar(limpiar(query.buscar, 80));
     const todas = listas[vista]();
-    const filas = busca ? todas.filter((fila) => JSON.stringify(fila).toLowerCase().includes(busca)) : todas;
+    const filas = busca ? todas.filter((fila) => paraBuscar(fila).includes(busca)) : todas;
     return {
       success: true,
       data: {
@@ -110,10 +110,7 @@ export class PropuestasService {
   private pintor({ banco, libro, alias }: Entrada) {
     const lineas = new Map(banco.map((linea) => [linea.id, linea]));
     const items = new Map(libro.map((item) => [item.id, item]));
-    const nombres = new Map<string, string>();
-    for (const { id, rol, nombres: n, apellidos } of alias) {
-      if (rol !== 'padre o tutor del alumno') nombres.set(id, `${n} ${apellidos}`.trim());
-    }
+    const nombres = nombresDe(alias);
     const pintarBanco = (id: string): Fila => {
       const linea = lineas.get(id);
       return { ...linea, importe: aTexto(linea?.importe ?? 0) };

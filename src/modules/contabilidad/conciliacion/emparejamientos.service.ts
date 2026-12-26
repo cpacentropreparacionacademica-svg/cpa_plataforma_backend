@@ -8,6 +8,7 @@ import { construirPaginacion, parsePaginacion } from '../reportes/reportes-query
 import { aprenderPagadores, olvidarPagadores } from './aprendizaje';
 import { CAMBIO_MIENTRAS_TANTO, leerCuenta, leerIds, leerLista } from './conciliacion.comun';
 import { EmparejamientosRepository, GrupoNuevo } from './emparejamientos.repository';
+import { rotulosDe } from './fuentes';
 import { claveDe } from './motor/avisos';
 import { PropuestasService } from './propuestas.service';
 
@@ -127,7 +128,10 @@ export class EmparejamientosService {
          LEFT JOIN persona.persona d ON d.id_persona = g.deshecho_por
         WHERE g.id_cuenta_bancaria = $1 AND g.vigente = $2 ORDER BY g.id_grupo DESC LIMIT $3 OFFSET $4`,
       [cuenta.id, !deshechos, paginacion.pageSize, paginacion.offset, cuenta.conciliado_hasta],
-    )) as Fila[];
+    )) as Array<Fila & { libro: Array<{ id_transaccion: string }> }>;
+    const asientos = filas.flatMap(({ libro }) => libro.map(({ id_transaccion }) => id_transaccion));
+    const rotulos = await rotulosDe(manager, [...new Set(asientos)]);
+    for (const fila of filas) fila.libro = fila.libro.map((l) => ({ ...l, ...rotulos.get(l.id_transaccion) }));
     return { success: true, data: { filas, paginacion: construirPaginacion(paginacion, total) } };
   }
 

@@ -11,6 +11,12 @@ export function normalizar(valor: unknown): string {
     .trim();
 }
 
+/** Para buscar: «munoz» encuentra «MUÑOZ». Solo mira los valores, no los nombres de los datos. */
+export const paraBuscar = (valor: unknown): string =>
+  valor && typeof valor === 'object'
+    ? Object.values(valor).map(paraBuscar).join(' ')
+    : normalizar(valor).replace(/ñ/g, 'n');
+
 export const palabras = (valor: unknown): string[] => normalizar(valor).split(' ').filter(Boolean);
 
 /** Una referencia se compara sin espacios, guiones ni ceros a la izquierda: `000-123 45` es `12345`. */
