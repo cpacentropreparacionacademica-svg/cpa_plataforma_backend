@@ -143,7 +143,8 @@ describe('Con la API trabajando', () => {
       `UPDATE servicios_educativos.clase_curso SET estado = estado WHERE id_clase_curso = 9903`,
       `INSERT INTO servicios_educativos.clase_por_hora
          (id_aula, id_estudiante, id_tutor, id_materia_tree, motivo, hora_llegada, hora_salida, estado_operativo)
-       SELECT id_aula, id_estudiante, id_tutor, id_materia_tree, motivo, hora_llegada, hora_salida, estado_operativo
+       SELECT id_aula, id_estudiante, id_tutor, id_materia_tree, motivo,
+              hora_llegada + txid_current() % 90000 * interval '1 day', hora_salida + txid_current() % 90000 * interval '1 day', estado_operativo
          FROM servicios_educativos.clase_por_hora WHERE id_clase = 9903`,
     ];
     let trabajando = true;
@@ -184,7 +185,7 @@ describe('Con la API trabajando', () => {
     const codigo = await new Promise((resolver) => proceso.on('close', resolver));
     trabajando = false;
     await Promise.all(personas);
-    expect({ codigo, salida }).toMatchObject({ codigo: 0, salida: expect.stringContaining('OK   063') });
+    expect({ codigo, salida }).toMatchObject({ codigo: 0, salida: expect.stringContaining('OK   064') });
     expect(errores).toEqual([]);
     expect(hechas).toBeGreaterThan(0);
   });

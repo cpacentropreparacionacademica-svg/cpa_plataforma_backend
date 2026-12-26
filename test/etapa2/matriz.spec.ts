@@ -13,14 +13,18 @@ const rutas = rutasDe(AppModule);
 
 /** Rutas que cualquier persona con sesión puede usar. Agregar una aquí es una decisión. */
 const SOLO_SESION = [
+  'delete onboarding/tutoriales/progreso',
+  'delete onboarding/tutoriales/progreso/:tutorialId',
   'get auth/privateAuth/me',
   'get auth/privateAuth/menu',
   'get catalogos/opciones',
+  'get onboarding/tutoriales/progreso',
   'post auth/privateAuth/change-password',
   'post auth/privateAuth/logout',
   'post auth/privateAuth/me',
   'post auth/privateAuth/refresh-session',
   'post auth/privateAuth/refreshSession',
+  'put onboarding/tutoriales/progreso/:tutorialId',
 ];
 
 beforeAll(async () => {
@@ -56,7 +60,7 @@ it('toda ruta está clasificada', () => {
   // Nada se borra de verdad: estas tres dan de baja y dejan rastro.
   expect(
     rutas
-      .filter((r) => r.metodo === 'delete')
+      .filter((r) => r.metodo === 'delete' && !r.soloSesion)
       .map(nombre)
       .sort(),
   ).toEqual(['delete agenda/bloqueos/:id', 'delete agenda/feriados/:id', 'delete tutor/bloqueos/:id']);

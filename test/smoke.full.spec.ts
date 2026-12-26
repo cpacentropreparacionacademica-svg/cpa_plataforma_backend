@@ -607,7 +607,7 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
       .set('X-Session-Token', sessionToken)
       .send({ nombres: 'SMOKE FULL', apellidos: 'FRAGMENTADO', email: `smoke.fragmentado.${smokeRunId}@cpa.com` });
     expect(directPersonaCreate.status).toBe(400);
-    expect(String(directPersonaCreate.body?.message || '').toLowerCase()).toContain('creación fragmentada');
+    expect(String(directPersonaCreate.body?.message || '').toLowerCase()).toContain('no se crea por separado');
 
     // Con `id_persona`, el alta completa a una persona que ya existe en vez de crear otra.
     await dataSource.query(

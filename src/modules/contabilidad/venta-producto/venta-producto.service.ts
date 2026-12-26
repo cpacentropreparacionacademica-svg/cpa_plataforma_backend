@@ -159,7 +159,7 @@ export class VentaProductoService {
       const precioUnitario = item.precioUnitario > 0 ? item.precioUnitario : bien.precioReferencia;
       if (precioUnitario <= 0) {
         throw new BadRequestException(
-          `${bien.nombre} (SKU ${bien.sku}) no tiene precio de referencia; envía precio_unitario en la línea ${index + 1}.`,
+          `${bien.nombre} (SKU ${bien.sku}) no tiene precio de referencia; escribe el precio en la línea ${index + 1}.`,
         );
       }
 

@@ -149,6 +149,10 @@ it('avisa de lo que conserva o retira', async () => {
     'haber_basico_pagado tiene importes',
     'Reabrir periodos',
     '810050',
+    'se cruzan con otra anterior del mismo alumno y tutor',
+    'clase(s) que se cruzan con otra anterior',
+    'mismo espacio de salida y de entrada. No se modificaron: 810005',
+    'Hay 1 clase(s) registradas en un espacio que no es aula',
   ]) {
     expect(e.migracion).toContain(aviso);
   }
@@ -159,4 +163,29 @@ it('el diagnóstico para el contador corre completo y no escribe', async () => {
   const sesion = e.db.createQueryRunner();
   await sesion.connect();
   await sesion.query(sql).finally(() => sesion.release());
+});
+
+it('repetir las migraciones 043 a 047 no falla ni cambia nada', async () => {
+  const foto = () => fotografiar((consulta) => e.sql(consulta));
+  const previa = await foto();
+  for (const archivo of readdirSync(MIGRACIONES).filter((nombre) => /^04[3-7]_/.test(nombre))) {
+    await e.sql(readFileSync(path.join(MIGRACIONES, archivo), 'utf8'));
+  }
+  expect(await foto()).toEqual(previa);
+});
+
+it('lo anterior a las reglas nuevas se sigue pudiendo corregir', async () => {
+  // Dos clases antiguas que se cruzan: se editan, y una se anula o se mueve para separarlas.
+  const cruzada = 'servicios_educativos/clase-por-hora/819001';
+  expect((await e.llamar('patch', cruzada, { modalidad: 'VIRTUAL' })).status).toBe(200);
+  expect((await e.llamar('patch', cruzada, { hora_salida: '2025-01-10T10:20' })).status).toBe(409);
+  const aparte = await e.llamar('patch', cruzada, {
+    hora_llegada: '2025-01-10T12:00',
+    hora_salida: '2025-01-10T13:00',
+  });
+  expect([aparte.status, aparte.body.message]).toEqual([200, aparte.body.message]);
+  const clase = await e.llamar('patch', 'servicios_educativos/clase-por-hora/810020', { modalidad: 'VIRTUAL' });
+  expect([clase.status, clase.body.message]).toEqual([200, clase.body.message]);
+  const baja = await e.llamar('patch', 'inventario/movimiento-detalle/810005', { estado_registro: 'Inactivo' });
+  expect([baja.status, baja.body.message]).toEqual([200, baja.body.message]);
 });

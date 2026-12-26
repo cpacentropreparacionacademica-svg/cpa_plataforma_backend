@@ -3,6 +3,13 @@ import { EntityManager } from 'typeorm';
 import { toMoneyNumber, toOptionalString } from '../../../common/utils/accounting.util';
 import { PagosClase, ReferenciasRegistro, VentaClaseItem } from './venta-clase.types';
 
+/** Inicio y fin de la fila. Una salida anterior a la llegada es del día siguiente. */
+export function horarioDe(item: VentaClaseItem): [string, string] {
+  const fin = new Date(`${item.fecha}T00:00:00Z`);
+  if (String(item.horaSalida) <= String(item.horaIngreso)) fin.setUTCDate(fin.getUTCDate() + 1);
+  return [`${item.fecha}T${item.horaIngreso}`, `${fin.toISOString().slice(0, 10)}T${item.horaSalida}`];
+}
+
 /** SQL del parte de clases. Mantiene el orquestador libre de consultas. */
 @Injectable()
 export class VentaClaseRepository {
@@ -11,6 +18,23 @@ export class VentaClaseRepository {
       idClase,
     ])) as Record<string, unknown>[];
     return rows[0];
+  }
+
+  /**
+   * La clase ya registrada que coincide exactamente con la fila (alumno, tutor, inicio y fin) y
+   * que nadie cobró. Se llama con el turno del alumno tomado, y la deja bloqueada: si mientras
+   * tanto la anularon o la movieron, ya no aparece.
+   */
+  async tomarClaseCoincidente(manager: EntityManager, item: VentaClaseItem): Promise<number | undefined> {
+    const rows = (await manager.query(
+      `SELECT c.id_clase FROM servicios_educativos.clase_por_hora c
+        WHERE c.id_estudiante = $1 AND c.id_tutor = $2 AND c.hora_llegada = $3::timestamp AND c.hora_salida = $4::timestamp
+          AND c.estado_operativo <> 'ANULADA' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+          AND NOT EXISTS (SELECT 1 FROM contabilidad.fn_venta_de_la_misma_clase(0, $1, $2, $3::timestamp, $4::timestamp))
+        ORDER BY c.id_clase LIMIT 1 FOR NO KEY UPDATE OF c`,
+      [item.idEstudiante, item.idTutor, ...horarioDe(item)],
+    )) as Array<{ id_clase: unknown }>;
+    return rows[0] && Number(rows[0].id_clase);
   }
 
   async insertClaseCerrada(

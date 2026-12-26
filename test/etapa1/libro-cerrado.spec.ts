@@ -153,7 +153,7 @@ describe('Parte de clases', () => {
     ['de más', 100],
   ])('pagar %s no se convierte solo en descuento ni en recargo', async (_caso, efectivo) => {
     const respuesta = await e.llamar('post', PARTE, {
-      fecha: '2026-07-10',
+      fecha: '2026-07-12',
       items: [fila({ precio_unitario: 80, efectivo })],
     });
     expect(respuesta.status).toBe(400);
@@ -161,13 +161,18 @@ describe('Parte de clases', () => {
   });
 
   it('sin precio, lo cobrado es el total aunque no se divida exacto', async () => {
-    const { registros } = await registrarClase({ cantidad: 3, efectivo: 100 });
+    const { registros } = await registrarClase({
+      cantidad: 3,
+      efectivo: 100,
+      hora_ingreso: '10:00',
+      hora_salida: '13:00',
+    });
     expect(registros[0].monto_total).toBe(100);
   });
 
   it('un descuento que deja la fila en 0 se rechaza con un mensaje claro', async () => {
     const respuesta = await e.llamar('post', PARTE, {
-      fecha: '2026-07-10',
+      fecha: '2026-07-12',
       items: [fila({ precio_unitario: 80, porcentaje_descuento: 100 })],
     });
     expect(respuesta.status).toBe(422);

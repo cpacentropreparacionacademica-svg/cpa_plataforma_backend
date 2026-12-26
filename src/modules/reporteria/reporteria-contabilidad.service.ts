@@ -1,3 +1,4 @@
+import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -90,12 +91,12 @@ export class ReporteriaContabilidadService {
 
   private parseDateParam(value: unknown, field: string): string {
     if (typeof value !== 'string' || !DATE_RE.test(value)) {
-      throw new BadRequestException(`El parámetro ${field} es obligatorio y debe tener formato YYYY-MM-DD.`);
+      throw new BadRequestException(`El dato «${etiquetaCampo(field)}» es obligatorio y debe tener formato YYYY-MM-DD.`);
     }
 
     const date = new Date(`${value}T00:00:00.000Z`);
     if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-      throw new BadRequestException(`El parámetro ${field} no es una fecha válida.`);
+      throw new BadRequestException(`El dato «${etiquetaCampo(field)}» no es una fecha válida.`);
     }
 
     return value;

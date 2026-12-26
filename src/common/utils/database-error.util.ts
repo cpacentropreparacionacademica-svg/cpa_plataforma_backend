@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../errors/error-negocio';
-import { etiquetaCampo, MENSAJES_RESTRICCION } from './database-error-mensajes';
+import { enumerar, etiquetaCampo, MENSAJES_RESTRICCION } from './database-error-mensajes';
 
 interface ErrorPostgres {
   code?: string;
@@ -36,7 +36,26 @@ function pickPostgres(error: ErrorPostgres): ErrorPostgres {
 function columnasDelDetalle(detail?: string): string[] {
   const match = /^Key \((.+?)\)=/.exec(detail ?? '');
   if (!match) return [];
-  return match[1].split(',').map((columna) => columna.replace(/["\s]/g, '').replace(/^.*\((\w+).*$/, '$1'));
+  return separarExpresiones(match[1]).map(columnaDeExpresion).filter(Boolean);
+}
+
+/** Separa por las comas de primer nivel: `a, COALESCE(b, 0)` son dos expresiones, no tres. */
+function separarExpresiones(lista: string): string[] {
+  const partes = [''];
+  let nivel = 0;
+  for (const letra of lista) {
+    if (letra === '(') nivel += 1;
+    if (letra === ')') nivel -= 1;
+    if (letra === ',' && nivel === 0) partes.push('');
+    else partes[partes.length - 1] += letra;
+  }
+  return partes;
+}
+
+/** Un índice puede ser sobre una expresión: de `COALESCE(id_tutor, '-1'::integer::bigint)` interesa `id_tutor`. */
+function columnaDeExpresion(expresion: string): string {
+  const sinLiterales = expresion.replace(/'[^']*'/g, '').replace(/::[\w ]+/g, '').replace(/"/g, '');
+  return /\b[a-z_]\w*\b(?!\s*\()/i.exec(sinLiterales)?.[0] ?? '';
 }
 
 /** Regla de nombres de PostgreSQL: `<tabla>_<columna>_check`. */
@@ -46,9 +65,12 @@ function columnaDelCheck(error: ErrorPostgres): string | undefined {
   return constraint.slice(table.length + 1).replace(/_check\d*$/, '') || undefined;
 }
 
-/** Los triggers propios escriben su MESSAGE en español; el de PostgreSQL está en inglés. */
+/** Inglés de PostgreSQL, nombres técnicos (`clase_por_hora`), conversiones (`::int`) o rutas de la API. */
+const TECNICO = /violates|constraint|relation|invalid input|syntax|\b[a-z]+_[a-z_]+\b|::|\/api\//i;
+
+/** Los triggers propios escriben su MESSAGE en español y para la persona; lo demás no se muestra. */
 function esMensajePropio(error: ErrorPostgres): boolean {
-  return Boolean(error.message) && !/violates|constraint|relation|invalid input|syntax/i.test(error.message as string);
+  return Boolean(error.message) && !TECNICO.test(error.message as string);
 }
 
 function errorDeRestriccion(error: ErrorPostgres, status: HttpStatus, code: string, general: string, campos: string[]) {
@@ -97,8 +119,8 @@ export function toHttpDatabaseException(original: unknown): HttpException | null
       return errorDeRestriccion(error, UNPROCESSABLE_ENTITY, 'REFERENCIA_INEXISTENTE', general, detalle);
     }
     case '23505': {
-      const campos = detalle.map(etiquetaCampo).join(' y ');
-      const general = campos ? `Ya existe un registro con el mismo ${campos}.` : 'El registro ya existe.';
+      const campos = enumerar(detalle.map(etiquetaCampo));
+      const general = campos ? `Ya existe un registro con ese valor en ${campos}.` : 'El registro ya existe.';
       return errorDeRestriccion(error, CONFLICT, 'DUPLICADO', general, detalle);
     }
     case '23514': {
@@ -134,7 +156,7 @@ export function toHttpDatabaseException(original: unknown): HttpException | null
     case '55000':
       return errorDeRestriccion(error, CONFLICT, 'CONFLICTO', 'La operación no es posible en el estado actual.', []);
     case 'P0001':
-      return new ErrorNegocio(CONFLICT, error.message || 'La operación no está permitida.', {
+      return new ErrorNegocio(CONFLICT, esMensajePropio(error) ? (error.message as string) : 'La operación no está permitida.', {
         code: /planilla/i.test(error.message ?? '') ? 'CLASE_EN_PLANILLA' : 'CONFLICTO',
       });
     case '40001':
