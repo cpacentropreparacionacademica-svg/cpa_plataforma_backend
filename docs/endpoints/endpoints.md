@@ -53,6 +53,10 @@ npm run test:smoke
 | GET | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | POST | `/api/administracion/empleado-registro-pago/registrar` | pago + asiento contable | `-` | ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE |
 | GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
+| GET | `/api/onboarding/tutoriales/progreso` | avance propio en los tutoriales | `-` | sesión |
+| PUT | `/api/onboarding/tutoriales/progreso/:tutorialId` | guarda el avance propio en un tutorial | `-` | sesión |
+| DELETE | `/api/onboarding/tutoriales/progreso/:tutorialId` | reinicia un tutorial propio (204) | `-` | sesión |
+| DELETE | `/api/onboarding/tutoriales/progreso` | reinicia todo el avance propio (204) | `-` | sesión |
 | GET | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | GET | `/api/administracion/kpi/:id_kpi` | `administracion.kpi` | `id_kpi` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
 | POST | `/api/administracion/kpi` | `administracion.kpi` | `-` | create: ADMINISTRACION.KPI.CREATE, read: ADMINISTRACION.KPI.READ, update: ADMINISTRACION.KPI.UPDATE |
