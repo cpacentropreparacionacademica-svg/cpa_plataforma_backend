@@ -14,10 +14,6 @@ export interface MensajeRestriccion {
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
-  ck_pago_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'importe' },
-  ck_cuota_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'capital_amortizado' },
-  ck_cuota_con_asiento: { code: 'REGLA_NO_CUMPLIDA', status: 409, field: 'id_deuda' },
-  ck_deuda_anulada: { code: 'DEUDA_ANULADA', status: 409, field: 'id_deuda' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
   ck_documento_contabilizado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_movimiento_cuenta_activa: { code: 'CUENTA_INACTIVA', status: 422, field: 'id_cuenta' },
@@ -28,6 +24,10 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_lote_inactivo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_lote' },
   ck_bien_con_existencias: { code: 'EN_USO', status: 409, field: 'metodo_valuacion' },
   ck_clase_cobrada: { code: 'CLASE_YA_COBRADA', status: 409, field: 'estado_operativo' },
+  ck_pago_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'importe' },
+  ck_cuota_mayor_al_saldo: { code: 'MAYOR_AL_SALDO', status: 409, field: 'capital_amortizado' },
+  ck_cuota_con_asiento: { code: 'REGLA_NO_CUMPLIDA', status: 409, field: 'id_deuda' },
+  ck_deuda_anulada: { code: 'DEUDA_ANULADA', status: 409, field: 'id_deuda' },
   ck_cuenta_operativa_tipo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_cuenta' },
   ck_saldo_paquete: { code: 'SALDO_PAQUETE_INSUFICIENTE', status: 422, field: 'monto_paquete' },
   ux_venta_vigente_por_clase: { code: 'CLASE_YA_COBRADA', status: 409, field: 'id_clase_por_hora' },

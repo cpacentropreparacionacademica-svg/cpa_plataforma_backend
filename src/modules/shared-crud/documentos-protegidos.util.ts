@@ -3,6 +3,15 @@ import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { ResourceConfig } from '../resource-registry';
 
+const DE_DOCUMENTO = [
+  'numero',
+  'id_transaccion',
+  'estado',
+  'id_transaccion_anulacion',
+  'motivo_anulacion',
+  'anulado_en',
+  'anulado_por',
+];
 const REVERTIR =
   'Un asiento contabilizado no se edita ni se elimina. Reviértelo con la opción «Anular» y registra uno nuevo.';
 const ANULAR_VENTA =
@@ -16,16 +25,6 @@ const DOCUMENTOS: Record<string, string> = {
   'contabilidad.transaccion_detalle_venta': ANULAR_VENTA,
   'contabilidad.venta_clase_registro': ANULAR_VENTA,
 };
-
-const DE_DOCUMENTO = [
-  'numero',
-  'id_transaccion',
-  'estado',
-  'id_transaccion_anulacion',
-  'motivo_anulacion',
-  'anulado_en',
-  'anulado_por',
-];
 
 /** Campos que solo fija el proceso que genera el documento. */
 const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
