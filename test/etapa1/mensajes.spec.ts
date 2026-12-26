@@ -116,6 +116,26 @@ describe('Respuestas reales', () => {
     for (const { body } of respuestas) expect(body.message).not.toMatch(TECNICO);
   });
 
+  it('guardar, listar y equivocarse en un asiento tampoco nombran tablas ni campos internos', async () => {
+    const { id_edificio } = await crearEscuela(e);
+    const espacio = { id_edificio, tipo: 'AULA', tipo_aula: 'TEORIA', nombre: 'Aula 2' };
+    const respuestas = [
+      await e.llamar('post', 'infraestructura/espacio', espacio),
+      await e.llamar('get', 'servicios_educativos/clase-por-hora'),
+      await e.llamar('get', 'contabilidad/reportes/libro-diario'),
+      await e.llamar('post', 'contabilidad/transaccion/con-movimientos', {
+        transaccion: { tipo_transaccion: 'AJUSTE', fecha_transaccion: '2026-07-10' },
+        movimientos: [{ id_cuenta: 1, debe: -1 }, {}],
+      }),
+      await e.llamar('post', 'contabilidad/transaccion/con-movimientos', {
+        transaccion: { tipo_transaccion: 'AJUSTE', fecha_transaccion: 'ayer' },
+        movimientos: [],
+      }),
+    ];
+    expect(respuestas.map((r) => r.status)).toEqual([201, 200, 400, 400, 400]);
+    for (const { body } of respuestas) expect(body.message).not.toMatch(/\[|[a-z]_[a-z]|movimientos debe/);
+  });
+
   it('las descripciones sembradas no nombran tablas', async () => {
     const filas = await e.sql(`SELECT descripcion FROM servicios_educativos.producto_educativo`);
     for (const { descripcion } of filas) expect(descripcion ?? '').not.toMatch(TECNICO);

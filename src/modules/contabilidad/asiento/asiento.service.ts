@@ -82,10 +82,10 @@ export class AsientoService {
 
   private normalizarMovimientos(payload: unknown): AsientoMovimiento[] {
     if (!Array.isArray(payload) || payload.length < 2) {
-      throw new BadRequestException('movimientos debe contener al menos dos movimientos de cuenta.');
+      throw new BadRequestException('El asiento necesita al menos dos movimientos de cuenta.');
     }
     if (payload.length > 500) {
-      throw new BadRequestException('movimientos no puede superar 500 registros por transacción.');
+      throw new BadRequestException('Un asiento no puede tener más de 500 movimientos.');
     }
 
     return payload.map((movimiento, index) => {
@@ -109,13 +109,15 @@ export class AsientoService {
       throw new BadRequestException(`Elige la cuenta del movimiento ${index + 1}.`);
     }
     if (debe < 0 || haber < 0) {
-      throw new BadRequestException(`movimientos[${index}] no puede tener debe/haber negativos.`);
+      throw new BadRequestException(`El movimiento ${index + 1} no puede tener importes negativos.`);
     }
     if (debe === 0 && haber === 0) {
-      throw new BadRequestException(`movimientos[${index}] debe tener importe en debe o haber.`);
+      throw new BadRequestException(`El movimiento ${index + 1} necesita un importe en debe o en haber.`);
     }
     if (debe > 0 && haber > 0) {
-      throw new BadRequestException(`movimientos[${index}] no puede tener importe en debe y haber al mismo tiempo.`);
+      throw new BadRequestException(
+        `El movimiento ${index + 1} no puede tener importe en debe y en haber al mismo tiempo.`,
+      );
     }
     return { id_cuenta: idCuenta, debe, haber };
   }

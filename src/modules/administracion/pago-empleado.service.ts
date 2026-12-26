@@ -1,3 +1,4 @@
+import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
@@ -194,7 +195,7 @@ export class PagoEmpleadoService {
     if (valor === undefined || valor === null || valor === '') return porDefecto;
     const numero = Number(valor);
     if (Number.isInteger(numero) && numero >= minimo && numero <= maximo) return numero;
-    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `${campo} debe estar entre ${minimo} y ${maximo}.`, {
+    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El valor de ${etiquetaCampo(campo)} debe estar entre ${minimo} y ${maximo}.`, {
       code: 'DATO_INVALIDO',
       field: campo,
     });

@@ -36,7 +36,7 @@ export class CrudService {
     assertSinCamposDelSistema(resource, payload, 'crear');
     const data = await this.repository.create(resource, payload, authUserId);
     await this.provisionAccountingAccountsAfterCreate(resource, data, authUserId);
-    return { success: true, message: `${resource.entity} creado correctamente.`, data };
+    return { success: true, message: 'Registro creado correctamente.', data };
   }
 
   async createBatch(moduleName: string, resourcePath: string, payload: unknown, authUserId?: string) {
@@ -54,7 +54,7 @@ export class CrudService {
     }
     return {
       success: true,
-      message: `${data.length} registro(s) de ${resource.entity} creados correctamente.`,
+      message: `${data.length} registro(s) creados correctamente.`,
       data,
       count: data.length,
     };
@@ -74,7 +74,7 @@ export class CrudService {
     await this.assertSecurityWriteAllowed(resource, payload, authUserId, idValues);
     assertSinCamposDelSistema(resource, payload, 'actualizar');
     const data = await this.repository.update(resource, idValues, payload, authUserId);
-    return { success: true, message: `${resource.entity} actualizado correctamente.`, data };
+    return { success: true, message: 'Registro actualizado correctamente.', data };
   }
 
   async updateBatch(moduleName: string, resourcePath: string, payload: unknown, authUserId?: string) {
@@ -89,7 +89,7 @@ export class CrudService {
     const data = await this.repository.updateMany(resource, items, authUserId);
     return {
       success: true,
-      message: `${data.length} registro(s) de ${resource.entity} actualizados correctamente.`,
+      message: `${data.length} registro(s) actualizados correctamente.`,
       data,
       count: data.length,
     };
@@ -99,7 +99,7 @@ export class CrudService {
     const resource = this.findResource(moduleName, resourcePath);
     const idValues = this.mapIds(resource, ids);
     const data = await this.repository.get(resource, idValues);
-    return { success: true, message: `${resource.entity} obtenido correctamente.`, data };
+    return { success: true, message: 'Registro obtenido correctamente.', data };
   }
 
   async list(moduleName: string, resourcePath: string, query: Record<string, unknown>) {
@@ -141,7 +141,7 @@ export class CrudService {
 
     return {
       success: true,
-      message: `${resource.entity} listado correctamente.`,
+      message: 'Lista obtenida correctamente.',
       data: shouldReturnLegacyData ? legacyData : rows,
       rows,
       items: rows,
