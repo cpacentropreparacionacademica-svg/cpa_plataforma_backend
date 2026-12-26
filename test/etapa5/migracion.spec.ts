@@ -52,6 +52,7 @@ async function baseAnterior(cliente: Client): Promise<void> {
       END LOOP;
     END $$;
     UPDATE contabilidad.periodo_contable SET estado = 'CERRADO', fecha_cierre = now(), id_usuario_cierre = 1 WHERE codigo = '2026-08';`);
+  await cliente.query(`SET timezone = 'UTC'`);
   antes = (await cliente.query(FOTO)).rows;
 }
 
@@ -67,7 +68,11 @@ afterAll(async () => {
 
 it('no cambia ningún dato y numera los asientos por año, en el orden en que se registraron', async () => {
   expect(antes.length).toBeGreaterThan(30);
-  const despues = await e.sql(FOTO);
+  // La misma hora se escribe distinto según la zona de cada conexión.
+  const despues = await e.db.transaction(async (manager) => {
+    await manager.query(`SET LOCAL timezone = 'UTC'`);
+    return manager.query(FOTO);
+  });
   expect(JSON.parse(JSON.stringify(despues))).toEqual(JSON.parse(JSON.stringify(antes)));
   const numeros = await e.sql(`SELECT t.fecha_transaccion::text AS fecha, n.numero
     FROM contabilidad.asiento_numero n JOIN contabilidad.transaccion t USING (id_transaccion) ORDER BY t.id_transaccion`);
