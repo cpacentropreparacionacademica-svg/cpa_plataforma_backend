@@ -88,7 +88,6 @@ BEGIN
   ON CONFLICT (serie, gestion) DO UPDATE SET ultimo = c.ultimo + 1 RETURNING ultimo INTO v_numero;
   RETURN format('%s-%s-%s', p_serie, v_gestion, lpad(v_numero::text, GREATEST(4, length(v_numero::text)), '0'));
 END $fn$;
-SELECT seguridad.fn_auditar_tabla('infraestructura.correlativo_documento');
 
 -- ── Balance de apertura ──────────────────────────────────────────────────────────────────
 

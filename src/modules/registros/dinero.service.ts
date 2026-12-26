@@ -1,13 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { AsientoMovimiento, resolveCuentaOperativaId } from '../../common/utils/accounting.util';
 import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { AsientoService } from '../contabilidad/asiento/asiento.service';
 import { Cuerpo } from './dominio/cuerpo';
 import { Fila, Tarea } from './registro.service';
 
-const { CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
+const { UNPROCESSABLE_ENTITY } = HttpStatus;
 
 /** Cuentas que el contador cambia en «Cuentas operativas», con la del plan actual por si faltaran. */
 const CUENTAS = {
