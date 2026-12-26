@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AsientoMovimiento, resolveCuentaOperativaId } from '../../common/utils/accounting.util';
 import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { AsientoService } from '../contabilidad/asiento/asiento.service';
-import { Cuerpo } from './dominio/cuerpo';
+import { Cuerpo, PANTALLA_ANTERIOR } from './dominio/cuerpo';
 import { Fila, Tarea } from './registro.service';
 
 const { UNPROCESSABLE_ENTITY } = HttpStatus;
@@ -131,7 +131,7 @@ export class DineroService {
 
   /** Con qué se pagó todo un documento, y de qué caja si fue en efectivo. */
   async medio(tarea: Tarea, cuerpo: Cuerpo, total: number, fecha: string): Promise<{ medio: Medio; salida: Salida }> {
-    const medio = cuerpo.opcionObligatoria('medio', MEDIOS, 'Elige cómo se pagó.');
+    const medio = cuerpo.opcionObligatoria('medio', MEDIOS, PANTALLA_ANTERIOR);
     const [efectivo, banco] = medio === 'EFECTIVO' ? [total, 0] : [0, total];
     return { medio, salida: { efectivo, banco, caja: await this.caja(tarea, cuerpo, efectivo, fecha) } };
   }

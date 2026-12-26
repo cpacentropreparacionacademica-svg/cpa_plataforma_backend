@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS contabilidad.compra (
   efectivo        numeric(14,2) NOT NULL DEFAULT 0 CHECK (efectivo >= 0),
   banco           numeric(14,2) NOT NULL DEFAULT 0 CHECK (banco >= 0),
   por_pagar       numeric(14,2) NOT NULL DEFAULT 0 CHECK (por_pagar >= 0),
+  -- La que recibió lo que quedó por pagar: el pago baja esa, aunque después se configure otra.
+  id_cuenta_por_pagar bigint REFERENCES contabilidad.cuenta (id_cuenta),
   fecha_limite    date,
   id_transaccion  bigint UNIQUE REFERENCES contabilidad.transaccion (id_transaccion),
   estado          varchar(10) NOT NULL DEFAULT 'VIGENTE' CHECK (estado IN ('VIGENTE', 'ANULADO')),
@@ -78,9 +80,10 @@ CREATE TABLE IF NOT EXISTS contabilidad.compra (
   anulado_en      timestamptz,
   anulado_por     bigint REFERENCES persona.persona (id_persona),
   id_usuario_creador bigint REFERENCES persona.persona (id_persona),
-  fecha_registro  timestamptz NOT NULL DEFAULT now(),
+  -- La hora real, no la de inicio de la transacción: se compara con las salidas del producto.
+  fecha_registro  timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT ck_compra_pago CHECK (efectivo + banco + por_pagar = total),
-  CONSTRAINT ck_compra_proveedor CHECK (por_pagar = 0 OR id_proveedor IS NOT NULL),
+  CONSTRAINT ck_compra_proveedor CHECK (por_pagar = 0 OR (id_proveedor IS NOT NULL AND id_cuenta_por_pagar IS NOT NULL)),
   CONSTRAINT ck_compra_con_asiento CHECK ((id_transaccion IS NULL) = (total = 0)),
   CONSTRAINT ck_compra_existencias CHECK (CASE destino
     WHEN 'VENTA' THEN id_bien IS NOT NULL AND cantidad IS NOT NULL AND (id_lote IS NULL) <> (id_movimiento IS NULL)
@@ -191,6 +194,18 @@ ALTER TABLE inventario.movimiento_detalle ADD COLUMN IF NOT EXISTS id_ajuste big
 CREATE INDEX IF NOT EXISTS ix_movimiento_detalle_ajuste ON inventario.movimiento_detalle (id_ajuste) WHERE id_ajuste IS NOT NULL;
 
 -- ── ¿Ya se usó lo que entró? ─────────────────────────────────────────────────────────────
+
+-- La 040 anota la hora en que empezó la transacción, antes de esperar por el producto. Quien esperó
+-- usó un costo que no existía a esa hora: aquí se anota la de cuando ya le tocó el turno.
+CREATE OR REPLACE FUNCTION inventario.fn_movimiento_momento()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+BEGIN
+  NEW.fecha_registro := clock_timestamp();
+  RETURN NEW;
+END $fn$;
+-- Corre después de trg_movimiento_antes (orden alfabético), que es quien bloquea el producto.
+CREATE OR REPLACE TRIGGER trg_movimiento_momento BEFORE INSERT ON inventario.movimiento_detalle
+  FOR EACH ROW EXECUTE FUNCTION inventario.fn_movimiento_momento();
 
 -- Con costo promedio basta una salida posterior: se llevó parte de este costo. Con PEPS o UEPS,
 -- una del mismo lote. No cuentan las que se devolvieron ni las que solo deshacen otra entrada.

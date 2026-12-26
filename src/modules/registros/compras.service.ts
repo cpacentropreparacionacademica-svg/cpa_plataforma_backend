@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { DineroService, Linea, Salida } from './dinero.service';
-import { Cuerpo } from './dominio/cuerpo';
+import { Cuerpo, PANTALLA_ANTERIOR } from './dominio/cuerpo';
 import { aTexto, importeObligatorio, PagoDeCompra, repartirPago } from './dominio/importe';
 import { ExistenciasService } from './existencias.service';
 import { ProveedoresService } from './proveedores.service';
@@ -37,7 +37,7 @@ export class ComprasService {
 
   async registrar(datos: unknown, solicitud: SolicitudIdempotente) {
     const data = await this.registro.ejecutar('compra', datos, solicitud, async (tarea, cuerpo) => {
-      const destino = cuerpo.opcionObligatoria('destino', DESTINOS, 'Elige para qué es la compra.');
+      const destino = cuerpo.opcionObligatoria('destino', DESTINOS, PANTALLA_ANTERIOR);
       const total = importeObligatorio(cuerpo, 'costo_total', 'Escribe cuánto costó todo.', destino !== 'VENTA');
       const fecha = await this.dinero.fecha(tarea, cuerpo, 'fecha_compra');
       const fechas = {
@@ -52,19 +52,21 @@ export class ComprasService {
       const comprado = await this.comprado(tarea, cuerpo, destino, total);
       if (!cuerpo.si('es_otra')) await this.exigirSinRepetir(tarea, cuerpo, comprado, { fecha, proveedor });
       const numero = await this.dinero.numero(tarea.manager, 'CO', fecha);
+      const porPagar = pago.porPagar ? await this.dinero.cuenta(tarea.manager, 'PASIVO_PROVEEDORES') : null;
       const asiento = await this.asentar(tarea, {
         numero,
         fecha,
         proveedor,
         comprado,
         pago,
+        cuentaPorPagar: porPagar,
         salida: { ...pago, caja },
       });
       const entrada = await this.entrar(tarea, comprado, { fecha, vence: fechas.vence, proveedor, asiento });
       const [{ id_compra }] = (await tarea.manager.query(
         `INSERT INTO contabilidad.compra (numero, fecha, destino, id_proveedor, detalle, cantidad, id_bien, id_lote, id_movimiento,
-           clasificacion, id_cuenta, total, efectivo, banco, por_pagar, fecha_limite, id_transaccion, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id_compra`,
+           clasificacion, id_cuenta, total, efectivo, banco, por_pagar, id_cuenta_por_pagar, fecha_limite, id_transaccion, id_usuario_creador)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id_compra`,
         [
           numero,
           fecha,
@@ -78,6 +80,7 @@ export class ComprasService {
           comprado.clasificacion,
           comprado.cuenta,
           ...[total, pago.efectivo, pago.banco, pago.porPagar].map(aTexto),
+          porPagar,
           pago.porPagar ? fechas.limite : null,
           asiento,
           tarea.actor ?? null,
@@ -175,6 +178,7 @@ export class ComprasService {
       proveedor: string | null;
       comprado: Comprado;
       pago: PagoDeCompra;
+      cuentaPorPagar: number | null;
       salida: Salida;
     },
   ): Promise<string | null> {
@@ -186,7 +190,7 @@ export class ComprasService {
     const lineas: Linea[] = [
       { cuenta: comprado.cuenta, debe: comprado.total },
       ...(await this.dinero.lineasDeSalida(tarea.manager, compra.salida)),
-      { cuenta: await this.dinero.cuenta(tarea.manager, 'PASIVO_PROVEEDORES'), haber: pago.porPagar },
+      ...(compra.cuentaPorPagar ? [{ cuenta: compra.cuentaPorPagar, haber: pago.porPagar }] : []),
     ];
     const cuantos = comprado.cantidad ? `${comprado.cantidad} × ` : '';
     return this.dinero.contabilizar(tarea, {

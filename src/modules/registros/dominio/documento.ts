@@ -1,11 +1,21 @@
 /** Los documentos de compras y deudas, y dónde se guarda cada uno. */
 export const DOCUMENTOS = {
-  COMPRA: { tabla: 'contabilidad.compra', llave: 'id_compra', nombre: 'La compra' },
-  PAGO_PROVEEDOR: { tabla: 'contabilidad.pago_proveedor', llave: 'id_pago_proveedor', nombre: 'El pago al proveedor' },
-  AJUSTE: { tabla: 'contabilidad.ajuste_existencias', llave: 'id_ajuste', nombre: 'La corrección de existencias' },
-  DEUDA: { tabla: 'deuda.deuda', llave: 'id_deuda', nombre: 'La deuda' },
-  CUOTA: { tabla: 'deuda.pago', llave: 'id_pago', nombre: 'La cuota' },
-  REVISION: { tabla: 'contabilidad.regularizacion', llave: 'id_regularizacion', nombre: 'La decisión' },
+  COMPRA: { tabla: 'contabilidad.compra', llave: 'id_compra', fecha: 'fecha', nombre: 'La compra' },
+  PAGO_PROVEEDOR: {
+    tabla: 'contabilidad.pago_proveedor',
+    llave: 'id_pago_proveedor',
+    fecha: 'fecha',
+    nombre: 'El pago al proveedor',
+  },
+  AJUSTE: {
+    tabla: 'contabilidad.ajuste_existencias',
+    llave: 'id_ajuste',
+    fecha: 'fecha',
+    nombre: 'La corrección de existencias',
+  },
+  DEUDA: { tabla: 'deuda.deuda', llave: 'id_deuda', fecha: 'fecha_inicio', nombre: 'La deuda' },
+  CUOTA: { tabla: 'deuda.pago', llave: 'id_pago', fecha: 'fecha_pago', nombre: 'La cuota' },
+  REVISION: { tabla: 'contabilidad.regularizacion', llave: 'id_regularizacion', fecha: 'fecha', nombre: 'La decisión' },
 } as const;
 
 export type TipoDocumento = keyof typeof DOCUMENTOS;

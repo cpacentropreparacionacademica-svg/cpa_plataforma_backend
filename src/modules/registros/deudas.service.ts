@@ -5,7 +5,7 @@ import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { CuentasDeudaService, tipoDeDeuda } from './cuentas-deuda.service';
 import { exigirDeudaNueva, exigirQueNoSeaCompra } from './deudas-repetidas';
 import { DineroService, MEDIOS } from './dinero.service';
-import { Cuerpo } from './dominio/cuerpo';
+import { Cuerpo, PANTALLA_ANTERIOR } from './dominio/cuerpo';
 import { DeudaPactada, FRECUENCIAS, proximaCuota } from './dominio/cuota';
 import { aTexto, bs, centavos, importe, importeObligatorio } from './dominio/importe';
 import { activo, Fila, RegistroService, Tarea } from './registro.service';
@@ -50,7 +50,7 @@ export class DeudasService {
   async registrar(datos: unknown, solicitud: SolicitudIdempotente) {
     const data = await this.registro.ejecutar('deuda', datos, solicitud, async (tarea, cuerpo) => {
       const { manager } = tarea;
-      const motivo = cuerpo.opcionObligatoria('motivo', MOTIVOS, 'Elige de dónde sale la deuda.');
+      const motivo = cuerpo.opcionObligatoria('motivo', MOTIVOS, PANTALLA_ANTERIOR);
       const id = cuerpo.idObligatorio('id_proveedor', 'Elige a quién se le debe.');
       const [acreedor] = (await manager.query(
         `SELECT nombre_proveedor AS nombre FROM persona.proveedor p WHERE id_proveedor = $1 AND ${activo('p')} FOR NO KEY UPDATE`,
@@ -231,7 +231,13 @@ export class DeudasService {
     const [{ apertura, detallado }] = (await manager.query(
       `SELECT (SELECT COALESCE(sum(haber - debe), 0) FROM contabilidad.v_apertura_vigente WHERE id_cuenta IN ($1, $2)) AS apertura,
               (SELECT COALESCE(sum(monto_inicial), 0) FROM deuda.deuda
-                WHERE motivo = 'SALDO_APERTURA' AND estado = 'VIGENTE' AND id_cuenta_pasivo = $1) AS detallado`,
+                WHERE motivo = 'SALDO_APERTURA' AND estado = 'VIGENTE' AND id_cuenta_pasivo = $1)
+              + (SELECT COALESCE(sum(d.monto_inicial - COALESCE((SELECT sum(p.capital_amortizado) FROM deuda.pago p
+                          WHERE p.id_deuda = d.id_deuda AND p.estado = 'VIGENTE' AND p.fecha_pago <= a.fecha), 0)), 0)
+                   FROM deuda.deuda d CROSS JOIN (SELECT max(fecha) AS fecha FROM contabilidad.v_apertura_vigente) a
+                   JOIN contabilidad.regularizacion r ON r.origen = 'DEUDA' AND r.id_origen = d.id_deuda
+                    AND r.estado = 'VIGENTE' AND r.decision = 'YA_REGISTRADO'
+                  WHERE d.estado = 'VIGENTE' AND d.id_cuenta_pasivo = $1 AND d.fecha_inicio <= a.fecha) AS detallado`,
       [pasivo, amortizacion],
     )) as Fila[];
     const queda = centavos(apertura) - centavos(detallado);

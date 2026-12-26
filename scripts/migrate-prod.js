@@ -74,10 +74,12 @@ function loadLegacyChecksums(rootDirectory) {
 
   const parsed = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
   const entries = Object.entries(parsed).filter(([filename]) => !filename.startsWith('_'));
-  return new Map(entries.map(([filename, records]) => [
-    filename,
-    new Set((Array.isArray(records) ? records : []).map((record) => record.checksum)),
-  ]));
+  return new Map(
+    entries.map(([filename, records]) => [
+      filename,
+      new Set((Array.isArray(records) ? records : []).map((record) => record.checksum)),
+    ]),
+  );
 }
 
 async function findAppliedMigration(client, filename) {
@@ -112,6 +114,17 @@ async function runFreshReset(client, rootDirectory) {
   }
 }
 
+/**
+ * La 071 y la 093 definen la misma vista de la caja y pueden llegar en cualquier orden. Va en la
+ * misma transacción de cada migración: nunca se ve una caja sin lo que salió de ella.
+ */
+async function completarCaja(client) {
+  const existe = await client.query(
+    `SELECT to_regprocedure('contabilidad.fn_completar_movimiento_caja()') IS NOT NULL AS si`,
+  );
+  if (existe.rows[0].si) await client.query('SELECT contabilidad.fn_completar_movimiento_caja()');
+}
+
 async function runMigration(client, migrationsDirectory, filename, legacyChecksums) {
   const sql = fs.readFileSync(path.join(migrationsDirectory, filename), 'utf8');
   const fileChecksum = checksum(sql);
@@ -122,10 +135,10 @@ async function runMigration(client, migrationsDirectory, filename, legacyChecksu
         throw new Error(`La migración ${filename} cambió después de aplicarse.`);
       }
       console.log(`SKIP ${filename} (checksum histórico aceptado; corrección idempotente declarada)`);
-      await client.query(
-        'UPDATE infraestructura.schema_migrations SET checksum = $1 WHERE filename = $2',
-        [fileChecksum, filename],
-      );
+      await client.query('UPDATE infraestructura.schema_migrations SET checksum = $1 WHERE filename = $2', [
+        fileChecksum,
+        filename,
+      ]);
       return;
     }
     console.log(`SKIP ${filename}`);
@@ -136,10 +149,11 @@ async function runMigration(client, migrationsDirectory, filename, legacyChecksu
   await client.query('BEGIN');
   try {
     await client.query(sql);
-    await client.query(
-      'INSERT INTO infraestructura.schema_migrations (filename, checksum) VALUES ($1, $2)',
-      [filename, fileChecksum],
-    );
+    await completarCaja(client);
+    await client.query('INSERT INTO infraestructura.schema_migrations (filename, checksum) VALUES ($1, $2)', [
+      filename,
+      fileChecksum,
+    ]);
     await client.query('COMMIT');
     console.log(`OK   ${filename}`);
   } catch (error) {
@@ -152,7 +166,10 @@ async function main() {
   const rootDirectory = path.resolve(__dirname, '..');
   loadProjectEnv(rootDirectory);
   const migrationsDirectory = path.join(rootDirectory, 'docs', 'db', 'migrations');
-  const filenames = fs.readdirSync(migrationsDirectory).filter((file) => file.endsWith('.sql')).sort();
+  const filenames = fs
+    .readdirSync(migrationsDirectory)
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
   if (!filenames.length) return console.log('No hay migraciones SQL para ejecutar.');
 
   const client = createPgClient();

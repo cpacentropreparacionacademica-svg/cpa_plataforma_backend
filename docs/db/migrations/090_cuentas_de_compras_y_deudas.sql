@@ -40,6 +40,18 @@ CREATE OR REPLACE TRIGGER trg_cuenta_de_compras_tipo BEFORE INSERT OR UPDATE OF 
   FOR EACH ROW WHEN (NEW.codigo LIKE 'PASIVO\_%' OR NEW.codigo LIKE 'ACTIVO\_%')
   EXECUTE FUNCTION contabilidad.fn_exigir_tipo_cuenta_de_compras();
 
+-- Quien cambia la cuenta ya la revisó.
+CREATE OR REPLACE FUNCTION contabilidad.fn_cuenta_operativa_revisada()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+BEGIN
+  NEW.por_confirmar := false;
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_cuenta_operativa_revisada BEFORE UPDATE OF id_cuenta
+  ON contabilidad.configuracion_cuenta_operativa
+  FOR EACH ROW WHEN (OLD.por_confirmar AND NEW.id_cuenta IS DISTINCT FROM OLD.id_cuenta)
+  EXECUTE FUNCTION contabilidad.fn_cuenta_operativa_revisada();
+
 INSERT INTO contabilidad.configuracion_cuenta_operativa (codigo, nombre, descripcion, id_cuenta, es_obligatoria, por_confirmar)
 SELECT v.codigo, v.nombre, v.descripcion, c.id_cuenta, v.obligatoria, true
   FROM (VALUES

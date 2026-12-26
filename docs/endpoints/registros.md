@@ -44,7 +44,7 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 - **Efectivo de una caja.** Con `caja` (`id_cajero`, `id_tienda`) el pago se descuenta del cierre de esa caja. Si ya estaba cerrada, queda como
   movimiento posterior y la respuesta trae `caja_cerrada: true`.
 - **Proveedores.** `GET por-pagar` dice cuánto se debe a cada uno. `POST proveedor/:id/pago` cubre la compra elegida o las más antiguas, sin pasar
-  del saldo (`409 MAYOR_AL_SALDO`).
+  del saldo (`409 MAYOR_AL_SALDO`). Baja la cuenta en la que quedó cada compra, aunque después se haya configurado otra.
 - **Repetidos.** Una compra o una deuda igual a otra responde `409 YA_EXISTE` en `es_otra`; se confirma con
   `es_otra: true`.
 - **Dos personas a la vez.** `deuda/:id/cuota` acepta `cuotas_vistas` y `empleado-registro-pago/registrar`, `pagos_vistos`:
@@ -57,4 +57,4 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 - **Anular.** `POST documentos/:tipo/:id/anular` revierte asiento, existencias, deuda y caja juntos; da igual pedirlo desde el asiento. Si la mercadería
   ya se vendió, `409 EXISTENCIAS_USADAS` dice qué hacer.
 - **Registros sin asiento.** Lo anterior no se contabiliza solo: `GET sin-asiento` lo lista y contabilidad decide. `GET inventario-y-mayor` explica la
-  diferencia entre el valor del inventario y su cuenta.
+  diferencia entre el valor del inventario y su cuenta. `en_otra_cuenta`: a un producto se le cambió la cuenta después de comprarlo.

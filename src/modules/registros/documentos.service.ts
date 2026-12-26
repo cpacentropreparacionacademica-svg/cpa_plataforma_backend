@@ -73,12 +73,20 @@ export class DocumentosService implements OnModuleInit, GanchoAnulacion {
             'DATO_INVALIDO',
             HttpStatus.BAD_REQUEST,
           );
-        const { tabla, llave } = DOCUMENTOS[documento.tipo];
-        const [fila] = (await manager.query(`SELECT numero, id_transaccion FROM ${tabla} WHERE ${llave} = $1`, [
-          documento.id,
-        ])) as Fila[];
+        const { tabla, llave, fecha: cuando } = DOCUMENTOS[documento.tipo];
+        const [fila] = (await manager.query(
+          `SELECT numero, id_transaccion, ${cuando}::text AS fecha FROM ${tabla} WHERE ${llave} = $1`,
+          [documento.id],
+        )) as Fila[];
         if (!fila?.numero) throw noEncontrado();
-        const fecha = cuerpo.fecha('fecha') ?? hoyLaPaz();
+        const fecha = cuerpo.fechaDeDocumento('fecha', hoyLaPaz()) ?? hoyLaPaz();
+        if (fecha < String(fila.fecha))
+          throw cuerpo.error(
+            'fecha',
+            'No se puede anular antes del día del documento.',
+            'FECHA_INVALIDA',
+            HttpStatus.UNPROCESSABLE_ENTITY,
+          );
         if (fila.id_transaccion) {
           await this.anulaciones.revertirEn(
             manager,
@@ -99,7 +107,10 @@ export class DocumentosService implements OnModuleInit, GanchoAnulacion {
 
   async antes(manager: EntityManager, idTransaccion: string): Promise<void> {
     const documento = await this.deAsiento(manager, idTransaccion);
-    if (documento) await this.preparar(manager, documento);
+    if (!documento) return;
+    // El turno de la agenda va antes que la mercadería, como al vender y al anular una venta.
+    await manager.query('SELECT servicios_educativos.fn_agenda_turno()');
+    await this.preparar(manager, documento);
   }
 
   async despues(manager: EntityManager, idTransaccion: string, anulado: Anulado): Promise<void> {

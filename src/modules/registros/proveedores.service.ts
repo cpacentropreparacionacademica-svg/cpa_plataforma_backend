@@ -26,7 +26,10 @@ export class ProveedoresService {
 
   /** Lo que se debe a cada proveedor, y si suma lo mismo que su cuenta en contabilidad. */
   async porPagar() {
-    const cuenta = await this.dinero.cuenta(this.dataSource.manager, 'PASIVO_PROVEEDORES');
+    // Si el contador cambió la cuenta, lo anterior sigue debiéndose en la suya: cuentan todas.
+    const cuentas = `(SELECT ${await this.dinero.cuenta(this.dataSource.manager, 'PASIVO_PROVEEDORES')}
+      UNION SELECT id_cuenta_por_pagar FROM contabilidad.compra WHERE id_cuenta_por_pagar IS NOT NULL
+      UNION SELECT id_cuenta_pasivo FROM deuda.deuda WHERE motivo = 'COMPRA_CREDITO')`;
     const [compras, deudas, [{ mayor }]] = (await Promise.all([
       this.dataSource.query(
         `SELECT p.id_proveedor::text AS id_proveedor, p.nombre_proveedor AS nombre, c.id_compra::text AS id_compra, c.numero, c.fecha,
@@ -38,12 +41,10 @@ export class ProveedoresService {
       this.dataSource.query(
         `SELECT p.id_proveedor::text AS id_proveedor, p.nombre_proveedor AS nombre, sum(s.saldo) AS saldo
            FROM deuda.v_deuda_saldo s JOIN deuda.deuda d USING (id_deuda) JOIN persona.proveedor p ON p.id_proveedor = s.id_proveedor
-          WHERE s.saldo > 0 AND d.id_cuenta_pasivo = $1 GROUP BY 1, 2`,
-        [cuenta],
+          WHERE s.saldo > 0 AND d.id_cuenta_pasivo IN ${cuentas} GROUP BY 1, 2`,
       ),
       this.dataSource.query(
-        'SELECT COALESCE(sum(haber - debe), 0) AS mayor FROM contabilidad.v_movimiento_contable WHERE id_cuenta = $1',
-        [cuenta],
+        `SELECT COALESCE(sum(haber - debe), 0) AS mayor FROM contabilidad.v_movimiento_contable WHERE id_cuenta IN ${cuentas}`,
       ),
     ])) as [Fila[], Fila[], Fila[]];
     const lista = new Map<string, { nombre: string; compras: Fila[]; por_compras: number; por_deudas: number }>();
@@ -108,10 +109,11 @@ export class ProveedoresService {
         throw cuerpo.error('id_proveedor', 'Ese proveedor no existe.', 'NO_ENCONTRADO', HttpStatus.NOT_FOUND);
       // Con el proveedor ya bloqueado: otro pago simultáneo espera y encuentra este saldo.
       const pendientes = (await manager.query(
-        `SELECT c.id_compra::text AS id, c.numero, c.fecha, s.saldo FROM contabilidad.v_compra_saldo s JOIN contabilidad.compra c USING (id_compra)
+        `SELECT c.id_compra::text AS id, c.numero, c.fecha, s.saldo, c.id_cuenta_por_pagar AS cuenta
+           FROM contabilidad.v_compra_saldo s JOIN contabilidad.compra c USING (id_compra)
           WHERE s.id_proveedor = $1 AND s.saldo > 0 AND ($2::bigint IS NULL OR s.id_compra = $2) ORDER BY c.fecha, c.id_compra`,
         [id, compra],
-      )) as Array<{ id: string; numero: string; fecha: string; saldo: string }>;
+      )) as Array<{ id: string; numero: string; fecha: string; saldo: string; cuenta: string }>;
       const debido = pendientes.reduce((suma, { saldo }) => suma + centavos(saldo), 0);
       if (pagado > debido)
         throw cuerpo.error(
@@ -142,7 +144,7 @@ export class ProveedoresService {
         fecha,
         glosa: `Pago ${numero} a ${String(proveedor.nombre)}: ${cubiertas.map((fila) => fila.numero).join(', ')}`,
         lineas: [
-          { cuenta: await this.dinero.cuenta(manager, 'PASIVO_PROVEEDORES'), debe: pagado },
+          ...cubiertas.map((fila, i) => ({ cuenta: Number(fila.cuenta), debe: partes[i].importe })),
           ...(await this.dinero.lineasDeSalida(manager, salida)),
         ],
         referencias: { id_proveedor: id },

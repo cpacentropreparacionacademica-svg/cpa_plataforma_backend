@@ -10,7 +10,7 @@
 --
 -- La vista `v_movimiento_caja` conserva sus columnas, tenga o no las que agrega la 071. Su
 -- definición anterior queda en `v_movimiento_caja_cobros`. Si otra migración la vuelve a definir,
--- hay que repetir el último bloque.
+-- quien migra la completa otra vez (`fn_completar_movimiento_caja`).
 --
 -- Datos: no modifica filas. Repetible.
 
@@ -55,7 +55,10 @@ ALTER TABLE contabilidad.cierre_caja_movimiento DROP CONSTRAINT IF EXISTS cierre
 ALTER TABLE contabilidad.cierre_caja_movimiento ADD CONSTRAINT cierre_caja_movimiento_tipo_check
   CHECK (tipo IN ('COBRO', 'ANULACION', 'SALIDA', 'DEVOLUCION'));
 
-DO $do$
+-- La 071 define la misma vista. Llegue antes o después, `scripts/migrate-prod.js` llama a esta función
+-- al aplicar cada migración, dentro de su transacción: no hay ningún paso a mano.
+CREATE OR REPLACE FUNCTION contabilidad.fn_completar_movimiento_caja()
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 DECLARE
   v_columnas text;
   v_salidas text;
@@ -93,7 +96,8 @@ BEGIN
         LEFT JOIN contabilidad.cierre_caja c
           ON c.id_cajero = m.cajero AND c.id_tienda = m.id_tienda AND c.fecha = m.fecha AND c.estado <> 'REABIERTO') s
   $v$, v_columnas, v_salidas);
-END $do$;
+END $fn$;
+SELECT contabilidad.fn_completar_movimiento_caja();
 COMMENT ON VIEW contabilidad.v_movimiento_caja IS
   'Dinero que entra y sale de la caja de cada cajero. id_cierre: el vigente de ese día; posterior: no se contó en él.';
 COMMENT ON VIEW contabilidad.v_movimiento_caja_cobros IS 'La parte de v_movimiento_caja que son cobros y anulaciones. Usa la otra.';
