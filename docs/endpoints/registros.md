@@ -1,7 +1,7 @@
 # Tareas guiadas: `/api/registros`
 
-Cada `POST` guarda varias fichas relacionadas en una sola transacción: o queda todo o no queda nada. Todas aceptan
-`Idempotency-Key`; repetir el envío con la misma clave devuelve el primer resultado y no duplica.
+Cada `POST` guarda varias fichas relacionadas en una sola transacción: o queda todo o no queda nada. Todas exigen
+`Idempotency-Key` (sin ella, `400`); repetir el envío con la misma clave devuelve el primer resultado y no duplica.
 
 La ruta pide el permiso principal. Si además crea otra cosa, esa parte pide el suyo y responde `403 SIN_PERMISO` sin
 guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono`).
@@ -28,13 +28,18 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 ## Reglas
 
 - **Personas.** `{ id_persona }` usa a quien ya está; `{ nombres, apellidos, telefono, … }` crea. Si el nombre (sin
-  tildes ni mayúsculas) o el correo coinciden con alguien, responde `409 PERSONA_PARECIDA`; se confirma con
+  tildes, mayúsculas, signos ni orden) o el correo coinciden con alguien, responde `409 PERSONA_PARECIDA`; se confirma con
   `es_otra_persona: true`.
 - **Clave temporal.** Se devuelve solo en el envío que creó el acceso. No se guarda: en una repetición no viene y se
   restablece desde Accesos.
-- **Curso.** Crea el grupo —guardado con su curso delante: «Nivelación · Marzo 2027»—, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase de curso a
-  esa hora, `409 HORARIO_OCUPADO`.
+- **Curso.** Crea el grupo —guardado con su curso delante: «Nivelación · Marzo 2027»—, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase, de
+  curso o por hora, a esa hora, `409 HORARIO_OCUPADO`. Un grupo con el mismo curso, fechas y horas responde
+  `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
+- **Repetidos.** Una compra o una deuda igual a otra responde `409 YA_EXISTE` en `es_otra`; se confirma con
+  `es_otra: true`.
+- **Dos personas a la vez.** `deuda/:id/cuota` acepta `cuotas_vistas` y `empleado-registro-pago/registrar`, `pagos_vistos`:
+  lo que veía quien paga. Si ya no coincide, `409 DEUDA_CAMBIO` o `409 PAGOS_CAMBIARON`. Sin el dato no se compara.
 - **Compra.** Suma existencias y su costo. No registra el gasto en caja ni en contabilidad.
 - **Conteo.** Se envía lo contado (`contadas`) y lo que mostraba el sistema (`segun_sistema`). Si las existencias
   cambiaron entre tanto, `409 EXISTENCIAS_CAMBIARON`.

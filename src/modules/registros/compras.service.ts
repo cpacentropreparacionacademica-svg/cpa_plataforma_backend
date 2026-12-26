@@ -39,15 +39,8 @@ export class ComprasService {
       const cantidad =
         cuerpo.entero('cantidad', 1, 1_000_000) ?? cuerpo.falta('cantidad', 'Escribe cuántas unidades llegaron.');
       const total = cuerpo.decimalObligatorio('costo_total', 'Escribe cuánto costó todo.');
-      const fecha = cuerpo.fecha('fecha_compra') ?? hoyLaPaz();
+      const fecha = cuerpo.fechaDeDocumento('fecha_compra', hoyLaPaz()) ?? hoyLaPaz();
       const vence = cuerpo.fecha('fecha_vencimiento');
-      if (fecha > hoyLaPaz())
-        throw cuerpo.error(
-          'fecha_compra',
-          'La compra no puede ser de un día que no llegó.',
-          'FECHA_INVALIDA',
-          UNPROCESSABLE_ENTITY,
-        );
       if (vence && vence < fecha)
         throw cuerpo.error(
           'fecha_vencimiento',
@@ -61,12 +54,15 @@ export class ComprasService {
       const proveedor = nuevo ? (await this.nuevoProveedor(tarea, nuevo)).id_proveedor : cuerpo.id('id_proveedor');
       if (proveedor && !nuevo) await this.exigirProveedor(tarea, cuerpo, proveedor);
       const producto = await this.producto(tarea, cuerpo, { total, cantidad });
+      if (!cuerpo.si('es_otra'))
+        await this.exigirSinRepetir(tarea, cuerpo, [producto.id_bien, fecha, proveedor, cantidad, total]);
       if (producto.controla_inventario_loteable) {
         await manager.query(
           `INSERT INTO inventario.bien_lote
              (id_bien, lote_codigo, fecha_compra, id_proveedor_compra, cantidad_compra, costo_compra_unitario, fecha_vencimiento, id_usuario_creador)
-           SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (count(*) + 1), $2, $3, $4, round($5::numeric / $4::int, 4), $6, $7
-             FROM inventario.bien_lote WHERE id_bien = $1`,
+           SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (COALESCE(max(substring(lote_codigo from '^\\d{8}-(\\d{1,6})$')::int), 0) + 1),
+                  $2, $3, $4, round($5::numeric / $4::int, 4), $6, $7
+             FROM inventario.bien_lote WHERE id_bien = $1 AND lote_codigo LIKE to_char($2::date, 'YYYYMMDD') || '-%'`,
           [producto.id_bien, fecha, proveedor, cantidad, total, vence, actor ?? null],
         );
       } else {
@@ -86,6 +82,29 @@ export class ComprasService {
       };
     });
     return { success: true, message: `Entraron ${data.cantidad} de ${data.producto}.`, data };
+  }
+
+  /** Dos personas anotando la misma boleta: la segunda lo ve y decide. El producto ya está bloqueado. */
+  private async exigirSinRepetir({ manager }: Tarea, cuerpo: Cuerpo, compra: unknown[]): Promise<void> {
+    const iguales = (await manager.query(
+      `SELECT 1 FROM inventario.bien_lote l
+        WHERE l.id_bien = $1 AND l.fecha_compra = $2 AND l.id_proveedor_compra IS NOT DISTINCT FROM $3::int
+          AND l.cantidad_compra = $4 AND l.costo_compra_unitario = round($5::numeric / $4::int, 4) AND ${activo('l')}
+        UNION ALL
+       SELECT 1 FROM inventario.movimiento_detalle m
+        WHERE m.id_bien = $1 AND m.id_lote IS NULL AND m.tipo_movimiento = 'ENTRADA' AND m.cantidad = $4
+          AND (m.fecha_movimiento AT TIME ZONE 'America/La_Paz')::date = $2
+          AND m.costo_unitario = round($5::numeric / $4::int, 4)
+        LIMIT 1`,
+      compra,
+    )) as unknown[];
+    if (!iguales.length) return;
+    throw cuerpo.error(
+      'es_otra',
+      'Ya está registrada una compra igual: el mismo producto, día, cantidad y costo. Confirma solo si llegó otra vez.',
+      'YA_EXISTE',
+      CONFLICT,
+    );
   }
 
   /** Se envía lo contado; la diferencia la calcula el servidor sobre lo que hay en ese instante. */

@@ -55,6 +55,7 @@ export class EquipoService {
       const idPersona = String(alta.persona.id_persona);
       if (usuario) {
         await this.registro.exigir(tarea, 'PERSONAS.USUARIO.REGISTRAR', 'dar acceso a otras personas');
+        await this.exigirSinAcceso(tarea, acceso!, idPersona);
         const cuenta = await this.accesos.crearUsuario(
           tarea.manager,
           { idPersona, nombreUsuario: usuario, roles: [ROL_TUTOR] },
@@ -148,6 +149,19 @@ export class EquipoService {
         WHERE attrelid = 'persona.persona_tutor'::regclass AND attname = 'pago_por_hora'`,
     )) as Fila[];
     return obligatorio ? PAGO_POR_HORA : undefined;
+  }
+
+  private async exigirSinAcceso({ manager }: Tarea, acceso: Cuerpo, idPersona: string): Promise<void> {
+    const cuentas = (await manager.query(`SELECT 1 FROM persona.persona_usuario WHERE id_persona = $1`, [
+      idPersona,
+    ])) as unknown[];
+    if (!cuentas.length) return;
+    throw acceso.error(
+      'nombre_usuario',
+      'Esta persona ya entra al sistema. Regístrala sin darle acceso y agrégale el rol Tutor en Personas con acceso.',
+      'YA_TIENE_ACCESO',
+      HttpStatus.CONFLICT,
+    );
   }
 
   private async exigirSinFicha({ manager }: Tarea, tabla: string, idPersona: unknown, que: string): Promise<void> {

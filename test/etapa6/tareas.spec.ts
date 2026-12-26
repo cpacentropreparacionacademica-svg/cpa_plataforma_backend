@@ -78,7 +78,8 @@ describe('Curso con horario', () => {
       `SELECT id_producto_educativo AS id FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
       [primero.id_curso_version],
     );
-    const segundo = await hecho('curso', curso({ curso: undefined, id_producto_educativo: id }));
+    const deTarde = [{ dia: 'martes', desde: '15:00', hasta: '17:00' }];
+    const segundo = await hecho('curso', curso({ curso: undefined, id_producto_educativo: id, horario: deTarde }));
     expect(segundo.grupo).toBe(`Marzo ${anio} · grupo 2`);
     // Las listas muestran solo este nombre: lleva el curso delante para no confundirse con otro del mismo mes.
     const nombres = await e.sql(
@@ -209,7 +210,7 @@ describe('Compras y existencias', () => {
     const id_bien = await crearProducto(e);
     const datos = compra({ producto: undefined, id_bien });
     await hecho('compra', datos);
-    await hecho('compra', datos);
+    await hecho('compra', { ...datos, es_otra: true });
     expect(await hecho('ajuste-existencias', { id_bien, contadas: 1, segun_sistema: 6 })).toMatchObject({
       antes: 6,
       ahora: 1,

@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
-import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
+import { CABECERA_IDEMPOTENCIA, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { sinTildes } from '../../common/utils/sql.util';
@@ -20,6 +20,10 @@ export const comparable = (sql: string) => sinTildes(`regexp_replace(trim(${sql}
 export const activo = (alias: string) =>
   `LOWER(COALESCE(${alias}.estado_registro::text, 'activo')) IN ('activo', 'true')`;
 
+/** Las palabras de un nombre: «María-José» y «maria jose» son las mismas. */
+export const palabrasDe = (sql: string) =>
+  `string_to_array(trim(regexp_replace(${sinTildes(sql)}, '[[:space:][:punct:]]+', ' ', 'g')), ' ')`;
+
 /** Una tarea guiada: todo se guarda en una transacción, una sola vez por clave de envío. */
 @Injectable()
 export class RegistroService {
@@ -34,6 +38,16 @@ export class RegistroService {
     solicitud: SolicitudIdempotente,
     trabajo: (tarea: Tarea, cuerpo: Cuerpo) => Promise<T>,
   ): Promise<T> {
+    if (!solicitud.clave) {
+      throw new ErrorNegocio(
+        HttpStatus.BAD_REQUEST,
+        `Falta la cabecera ${CABECERA_IDEMPOTENCIA}: evita registrar dos veces.`,
+        {
+          code: 'DATO_OBLIGATORIO',
+          field: CABECERA_IDEMPOTENCIA,
+        },
+      );
+    }
     return this.idempotencia.ejecutar(`registros.${nombre}`, solicitud, cuerpo, (manager) =>
       trabajo({ manager, actor: solicitud.idUsuario }, Cuerpo.de(cuerpo)),
     );

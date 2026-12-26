@@ -164,7 +164,7 @@ export class FamiliasService {
           aviso: [],
         };
       }
-    } else if (!persona.telefono) {
+    } else if (String(persona.telefono ?? '').replace(/\D/g, '').length < 7) {
       cuerpo.falta('telefono', 'Escribe un teléfono para poder avisarle.');
     }
     await this.registro.exigir(tarea, 'PERSONAS.PERSONA_PADRE.CREATE', 'registrar a un responsable');

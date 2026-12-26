@@ -93,6 +93,10 @@ async function levantar(base: string, opcionesEntorno: OpcionesEntorno): Promise
     AUTH_REQUIRED: 'true',
     RATE_LIMIT_MAX: '100000',
     PUBLIC_RATE_LIMIT_MAX: '100000',
+    // Los límites de espera cuidan la API en uso. Aquí, con la máquina cargada, harían pasar su lentitud por un choque.
+    DB_POOL_ACQUIRE_MS: '60000',
+    DB_STATEMENT_TIMEOUT_MS: '60000',
+    DB_QUERY_TIMEOUT_MS: '70000',
     SMOKE_DRY_RUN_CRUD_WRITES: String(opcionesEntorno.sinEscribir ?? false),
   });
   const migrado = spawnSync('node', ['scripts/migrate-prod.js'], { cwd: RAIZ, env: process.env, encoding: 'utf8' });

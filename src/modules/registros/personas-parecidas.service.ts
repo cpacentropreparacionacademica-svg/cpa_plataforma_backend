@@ -2,8 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { PermissionService } from '../../common/services/permission.service';
 import { PersonaVisibleService } from '../../common/services/persona-visible.service';
+import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { Cuerpo } from './dominio/cuerpo';
-import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
+import { activo, Fila, palabrasDe, RegistroService, Tarea } from './registro.service';
 
 export interface Buscada {
   nombres: string;
@@ -59,7 +60,8 @@ export class PersonasParecidasService {
     const id = cuerpo.id('id_persona');
     if (id) return { id_persona: id };
     const nueva = leerPersona(cuerpo);
-    await this.registro.deAUno(tarea, `persona ${nueva.nombres} ${nueva.apellidos ?? ''}`);
+    // Un solo turno para toda persona nueva: «Ana Paz» y «Paz Ana», a la vez, también son la misma.
+    await this.registro.deAUno(tarea, 'personas nuevas');
     if (cuerpo.si('es_otra_persona')) return { ...nueva };
     const [igual] = (await this.buscar(tarea, nueva)).filter(
       ({ coincide, fecha_nacimiento: fecha }) =>
@@ -79,10 +81,10 @@ export class PersonasParecidasService {
     const nombre = [buscada.nombres, buscada.apellidos].filter(Boolean).join(' ');
     const filas = (await manager.query(
       `WITH b AS (
-         SELECT string_to_array(${comparable('$1::text')}, ' ') AS palabras,
+         SELECT ${palabrasDe('$1::text')} AS palabras,
                 ${TELEFONO('$2::text')} AS telefono, LOWER(TRIM($3::text)) AS correo
        ), p AS (
-         SELECT p.*, string_to_array(${comparable(NOMBRE)}, ' ') AS palabras FROM persona.persona p WHERE ${activo('p')}
+         SELECT p.*, ${palabrasDe(NOMBRE)} AS palabras FROM persona.persona p WHERE ${activo('p')}
        ), c AS (
          SELECT p.*, p.palabras = b.palabras
                   OR (LEAST(cardinality(p.palabras), cardinality(b.palabras)) > 1
@@ -140,11 +142,20 @@ export function leerPersona(cuerpo: Cuerpo, completa = true): Buscada {
   if (completa && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw cuerpo.error('email', 'El correo no parece correcto. Revísalo.', 'DATO_INVALIDO', HttpStatus.BAD_REQUEST);
   }
+  const fecha = completa ? cuerpo.fecha('fecha_nacimiento') : null;
+  if (fecha && fecha > hoyLaPaz()) {
+    throw cuerpo.error(
+      'fecha_nacimiento',
+      'Esa fecha todavía no llegó. Revisa el año.',
+      'FECHA_INVALIDA',
+      HttpStatus.UNPROCESSABLE_ENTITY,
+    );
+  }
   return {
     nombres: nombres ?? '',
     apellidos: cuerpo.texto('apellidos', 100),
     telefono: cuerpo.texto('telefono', 100),
-    fecha_nacimiento: completa ? cuerpo.fecha('fecha_nacimiento') : null,
+    fecha_nacimiento: fecha,
     email,
   };
 }

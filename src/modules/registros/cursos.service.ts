@@ -4,6 +4,7 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
+import { columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
 import { Dia, DIAS, Sesion, sesionesDe, Turno } from './dominio/sesiones';
 import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
 
@@ -40,7 +41,7 @@ export class CursosService {
   async registrar(datos: unknown, solicitud: SolicitudIdempotente) {
     const data = await this.registro.ejecutar('curso', datos, solicitud, async (tarea, cuerpo) => {
       const turnos = this.leerHorario(cuerpo);
-      const inicio = cuerpo.fecha('fecha_inicio') ?? cuerpo.falta('fecha_inicio', 'Elige cuándo empieza.');
+      const inicio = cuerpo.fechaDeDocumento('fecha_inicio') ?? cuerpo.falta('fecha_inicio', 'Elige cuándo empieza.');
       const fin = cuerpo.fecha('fecha_fin') ?? cuerpo.falta('fecha_fin', 'Elige cuándo termina.');
       const sesiones = this.programar(cuerpo, turnos, inicio, fin);
       const precio = cuerpo.decimal('precio');
@@ -50,9 +51,10 @@ export class CursosService {
       await this.registro.exigir(tarea, 'SERVICIOS_EDUCATIVOS.HORARIOS.CREATE', 'crear horarios');
       await this.registro.exigir(tarea, 'SERVICIOS_EDUCATIVOS.CLASE_CURSO.CREATE', 'programar clases de un curso');
       await this.registro.deAUno(tarea, 'programacion de cursos');
-      await this.exigirLibre(tarea, cuerpo, sesiones, { tutor, aula });
+      await exigirLibre(tarea, cuerpo, sesiones, { tutor, aula });
 
       const producto = await this.producto(tarea, cuerpo, precio);
+      await exigirGrupoNuevo(tarea, cuerpo, { producto: producto.id, inicio, fin, turnos, tutor });
       const grupo = await elegirGrupo(tarea, cuerpo, producto, inicio);
       const horario = await this.guardarHorario(tarea, turnos);
       const [curso] = (await tarea.manager.query(
@@ -90,7 +92,8 @@ export class CursosService {
         `SELECT pe.nombre, cv.nombre_version, cv.fecha_fin, pe.lim_sup_estudiantes AS cupo,
                 COALESCE(cv.precio_version, pe.precio_base) AS precio
            FROM servicios_educativos.curso_version cv JOIN servicios_educativos.producto_educativo pe USING (id_producto_educativo)
-          WHERE cv.id_curso_version = $1 AND COALESCE(cv.estado_registro, true) FOR UPDATE OF cv`,
+          WHERE cv.id_curso_version = $1 AND COALESCE(cv.estado_registro, true) AND COALESCE(pe.estado_registro, true)
+            FOR UPDATE OF cv`,
         [idCurso],
       )) as Fila[];
       if (!curso)
@@ -189,35 +192,6 @@ export class CursosService {
     return sesiones;
   }
 
-  /** El tutor y el aula no pueden tener otra clase de curso a la misma hora. */
-  private async exigirLibre(
-    { manager }: Tarea,
-    cuerpo: Cuerpo,
-    sesiones: Sesion[],
-    usa: { tutor: string | null; aula: string | null },
-  ) {
-    const [choque] = (await manager.query(
-      `SELECT to_char(s.fecha, 'DD/MM/YYYY') AS fecha, to_char(cc.hora_inicio_real, 'HH24:MI') AS hora, pe.nombre,
-              cc.id_tutor = $4 AS del_tutor
-         FROM unnest($1::date[], $2::time[], $3::time[]) AS s(fecha, desde, hasta)
-         JOIN servicios_educativos.clase_curso cc ON cc.fecha = s.fecha AND cc.hora_inicio_real < s.hasta AND cc.hora_fin_real > s.desde
-         JOIN servicios_educativos.curso_version cv USING (id_curso_version)
-         JOIN servicios_educativos.producto_educativo pe USING (id_producto_educativo)
-        WHERE COALESCE(cc.estado_registro, true) AND cc.estado NOT IN ('Cancelada', 'Reprogramada')
-          AND (cc.id_tutor = $4 OR cc.id_aula = $5)
-        ORDER BY s.fecha, s.desde LIMIT 1`,
-      [...columnas(sesiones), usa.tutor, usa.aula],
-    )) as Fila[];
-    if (!choque) return;
-    const quien = choque.del_tutor ? 'El tutor' : 'El aula';
-    throw cuerpo.error(
-      choque.del_tutor ? 'id_tutor' : 'id_aula',
-      `${quien} ya tiene ${choque.nombre} el ${choque.fecha} a las ${choque.hora}. Elige otro horario u otra opción.`,
-      'HORARIO_OCUPADO',
-      CONFLICT,
-    );
-  }
-
   private async producto(tarea: Tarea, cuerpo: Cuerpo, precio: string | null): Promise<{ id: string; nombre: string }> {
     const elegido = cuerpo.id('id_producto_educativo');
     if (elegido) {
@@ -271,9 +245,3 @@ export class CursosService {
     return fila.id_horario;
   }
 }
-
-const columnas = (sesiones: Sesion[]) => [
-  sesiones.map(({ fecha }) => fecha),
-  sesiones.map(({ desde }) => desde),
-  sesiones.map(({ hasta }) => hasta),
-];
