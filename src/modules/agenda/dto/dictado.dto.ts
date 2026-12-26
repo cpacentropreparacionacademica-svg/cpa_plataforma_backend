@@ -68,6 +68,13 @@ export class IniciarAgendaDto extends IniciarTutorDto {
   motivo_en_lugar!: string;
 }
 
+export class NadieVinoAgendaDto extends IniciarAgendaDto {
+  /** Obligatorio si la clase es de otro día: queda marcada como atrasada. */
+  @IsOptional()
+  @EsMotivo('Escribe por qué se registra tarde (de 3 a 200 letras).')
+  atraso_motivo?: string | null;
+}
+
 export class BorradorCierreDto extends ConAlumnosDto {
   @EsId('Vuelve a abrir el cierre de la clase.')
   id_cierre!: string;
@@ -84,14 +91,19 @@ export class CerrarTutorDto extends ConAlumnosDto {
   @IsOptional()
   @EsMomento('La hora de fin no es válida.')
   hora_fin_dispositivo?: string | null;
+
+  /** Corrige la hora anotada al tocar terminar. El tutor explica por qué en `motivo_correccion`. */
+  @IsOptional()
+  @EsMomento('La hora real de fin no es válida.')
+  hora_fin_real?: string | null;
+
+  @IsOptional()
+  @EsMotivo('Escribe por qué corriges la hora de fin (de 3 a 200 letras).')
+  motivo_correccion?: string | null;
 }
 export class CerrarAgendaDto extends CerrarTutorDto {
   @EsMotivo(EN_LUGAR)
   motivo_en_lugar!: string;
-
-  @IsOptional()
-  @EsMomento('La hora real de fin no es válida.')
-  hora_fin_real?: string | null;
 }
 
 export class CorregirTutorDto extends ConAlumnosDto {

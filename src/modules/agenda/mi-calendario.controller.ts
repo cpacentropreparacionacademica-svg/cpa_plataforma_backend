@@ -24,6 +24,7 @@ import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
 import { OperacionesService } from './servicios/operaciones.service';
+import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
 
 type Consulta = Record<string, unknown>;
@@ -37,6 +38,7 @@ export class MiCalendarioController {
     private readonly sesiones: SesionAgendaService,
     private readonly consulta: AgendaConsultaService,
     private readonly altas: CrearCitasService,
+    private readonly revisiones: RevisarCitaService,
     private readonly cambios: CambiarCitasService,
     private readonly cancelaciones: CancelarCitasService,
     private readonly operaciones: OperacionesService,
@@ -83,7 +85,7 @@ export class MiCalendarioController {
     @Alcance() alcance: AlcanceTutor,
     @Body(cuerpo(RevisarCitaTutorDto)) datos: Readonly<RevisarCitaTutorDto>,
   ) {
-    return this.altas.revisar(await this.sesiones.deTutor(user, alcance), datos);
+    return this.revisiones.revisar(await this.sesiones.deTutor(user, alcance), datos);
   }
 
   @Post('citas')

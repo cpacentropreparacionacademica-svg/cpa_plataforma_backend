@@ -13,8 +13,12 @@ function filasDe(resultado: unknown): Fila[] {
 /** SQL de la anulación. Cada método deshace una parte del documento original. */
 @Injectable()
 export class AnulacionRepository {
-  /** Bloquea el asiento: dos anulaciones simultáneas se ordenan aquí. */
+  /**
+   * Bloquea el asiento: dos anulaciones simultáneas se ordenan aquí. Antes toma el turno de la
+   * agenda, porque puede anular clases: el mismo orden que el parte.
+   */
   async bloquearAsiento(manager: EntityManager, id: number): Promise<Fila | undefined> {
+    await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
     const filas = (await manager.query(
       `SELECT * FROM contabilidad.transaccion WHERE id_transaccion = $1 AND ${ACTIVO} FOR UPDATE`,
       [id],

@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.cita (
   iniciada_motivo            varchar(200),
   cerrada_por                bigint,
   cerrada_motivo             varchar(200),
+  fin_anotado                timestamp,
+  fin_correccion_motivo      varchar(200),
   atraso_motivo              varchar(200),
   atraso_por                 bigint,
   atraso_registrado          timestamptz,
@@ -82,9 +84,12 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.cita (
   CONSTRAINT ck_cita_numero CHECK (estado IN ('PROGRAMADA', 'CANCELADA', 'REPROGRAMADA') OR numero IS NOT NULL),
   CONSTRAINT ck_cita_cancelacion CHECK ((estado = 'CANCELADA') = (cancelacion_motivo IS NOT NULL)),
   CONSTRAINT ck_cita_atraso CHECK (num_nonnulls(atraso_motivo, atraso_registrado) IN (0, 2)),
+  CONSTRAINT ck_cita_fin_corregido CHECK (num_nonnulls(fin_anotado, fin_correccion_motivo) IN (0, 2)),
   CONSTRAINT ck_cita_deshecha CHECK (estado_registro = 'Activo' OR estado = 'PROGRAMADA')
 );
 COMMENT ON TABLE servicios_educativos.cita IS 'Clase agendada. Envuelve a clase_por_hora, que nace al iniciarla.';
+COMMENT ON COLUMN servicios_educativos.cita.fin_anotado IS
+  'Hora en que se tocó terminar, solo si al cerrar se corrigió. La corregida es clase_por_hora.hora_salida.';
 COMMENT ON COLUMN servicios_educativos.cita.estado_registro IS 'Inactivo: se deshizo su creación. No se borra.';
 COMMENT ON COLUMN servicios_educativos.cita.pago_tutor_cargo IS
   'Lo que corresponde al tutor por una falta o cancelación tardía. Es una propuesta hasta que contabilidad confirma.';
@@ -235,6 +240,10 @@ BEGIN
   END IF;
   RETURN NEW;
 END $fn$;
+CREATE OR REPLACE TRIGGER trg_agenda_turno BEFORE INSERT OR UPDATE ON servicios_educativos.cita
+  FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_turno_primero();
+CREATE OR REPLACE TRIGGER trg_agenda_turno BEFORE INSERT OR UPDATE ON servicios_educativos.cita_estudiante
+  FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_turno_primero();
 CREATE OR REPLACE TRIGGER trg_cita_antes BEFORE INSERT OR UPDATE ON servicios_educativos.cita
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_cita_antes();
 
@@ -293,7 +302,10 @@ BEGIN
                             'id_materia', NEW.id_materia_tree::text, 'motivo', NEW.motivo,
                             'alumnos', (SELECT COALESCE(jsonb_agg(e.id_estudiante::text ORDER BY e.id_estudiante), '[]')
                                           FROM servicios_educativos.cita_estudiante e
-                                         WHERE e.id_cita = NEW.id_cita AND e.estado <> 'RETIRADO'));
+                                         WHERE e.id_cita = NEW.id_cita AND e.estado <> 'RETIRADO'))
+         || CASE WHEN v_tipo = 'POR_CONFIRMAR' AND NEW.fin_anotado IS NOT NULL THEN jsonb_build_object('correccion_fin',
+              jsonb_build_object('hora_anotada', to_char(NEW.fin_anotado, 'YYYY-MM-DD"T"HH24:MI:SS'),
+                                 'motivo', NEW.fin_correccion_motivo)) ELSE '{}' END;
   RETURN NULL;
 END $fn$;
 DROP TRIGGER IF EXISTS trg_cita_evento ON servicios_educativos.cita;
@@ -318,13 +330,15 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog A
 DECLARE
   c_auditoria constant text[] := ARRAY['fecha_modificacion', 'id_usuario_modificacion', 'version_registro'];
   v_numero text;
+  v_cita bigint;
 BEGIN
   IF COALESCE(current_setting('cpa.agenda_motor', true), '') <> 'si'
      AND (TG_OP = 'DELETE' OR to_jsonb(NEW) - c_auditoria <> to_jsonb(OLD) - c_auditoria) THEN
-    SELECT numero INTO v_numero FROM servicios_educativos.cita WHERE id_clase = OLD.id_clase;
+    SELECT numero, id_cita INTO v_numero, v_cita FROM servicios_educativos.cita WHERE id_clase = OLD.id_clase;
     IF FOUND THEN
       RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_clase_con_cita',
-        MESSAGE = format('La clase %s se agendó en el calendario: cámbiala desde ahí.', v_numero);
+        MESSAGE = format('La clase %s se agendó en el calendario: cámbiala desde ahí.', v_numero),
+        DETAIL = format('id_cita=%s', v_cita);
     END IF;
   END IF;
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;

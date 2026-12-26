@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
-import { conflicto, falta, noEncontrado, regla, sinTransicion } from '../agenda.errores';
+import { noEncontrado, regla, sinTransicion } from '../agenda.errores';
 import type {
   AlumnoCierreDto,
   BorradorCierreDto,
@@ -11,21 +11,14 @@ import type {
 import { UnionCobro } from '../union-cobro';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { DictadoService, EnLugar } from './dictado.service';
+import { conSegundos, HoraFinService } from './hora-fin.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
-interface CierreFila {
-  id_cierre: string;
-  hora_fin: string;
-  borrador: AlumnoCierreDto[] | null;
-  enviado: AlumnoCierreDto[] | null;
-}
-
 const EN_BLANCO = { falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, minutos_paquete: 0, debe: '0.00' };
 const ABIERTAS: Array<'EN_CURSO' | 'OBSERVADA'> = ['EN_CURSO', 'OBSERVADA'];
 const nadieVino = (alumnos: AlumnoCierreDto[]) => alumnos.every(({ falta: falto }) => falto);
-const conSegundos = (momento: string) => (momento.length === 16 ? `${momento}:00` : momento);
 
 /** Cerrar una clase, corregir una observada y registrar una que ya se dictó. */
 @Injectable()
@@ -36,11 +29,12 @@ export class CierreService {
     private readonly dictado: DictadoService,
     private readonly union: UnionCobro,
     private readonly reglas: ReglasService,
+    private readonly horas: HoraFinService,
   ) {}
 
   /**
-   * Anota la hora en que se abrió el cierre: será la de fin aunque el envío llegue más tarde
-   * por falta de señal. No cambia el estado ni la versión de la cita.
+   * Anota la hora en que se tocó terminar: será la de fin aunque el envío llegue más tarde por
+   * falta de señal o el cierre se abra otra vez. No cambia el estado ni la versión de la cita.
    */
   abrir(sesion: SesionAgenda, id: string, solicitud: SolicitudIdempotente) {
     return this.motor.ejecutar(sesion, 'abrir-cierre', solicitud, { id }, async (turno) => {
@@ -48,7 +42,7 @@ export class CierreService {
       const cita = await this.abierta(turno, id);
       const vista = await this.motor.vista(turno, id);
       const previo = await this.ultimo(turno, id, cita.estado === 'OBSERVADA' ? 'enviado' : 'borrador');
-      const horaFin = vista.hora_fin_real ?? this.finValido(vista.hora_inicio_real, turno.ahora);
+      const horaFin = vista.hora_fin_real ?? (await this.horas.alAbrir(turno, id, vista.hora_inicio_real as string));
       const [{ id_cierre }] = (await manager.query(
         `INSERT INTO servicios_educativos.cita_cierre (id_cita, id_usuario, hora_fin, borrador)
          VALUES ($1, $2, $3, $4) RETURNING id_cierre::text`,
@@ -74,7 +68,7 @@ export class CierreService {
     return this.motor.ejecutar(sesion, 'borrador-cierre', solicitud, { id, ...cuerpo }, async (turno) => {
       const cita = await this.abierta(turno, id);
       this.dictado.exigirAlumnos({ ...cita, numero: null }, sinReferencia(cuerpo.alumnos));
-      await this.cierre(turno, id, cuerpo.id_cierre);
+      await this.horas.exigirCierre(turno, id, cuerpo.id_cierre);
       await turno.manager.query(`UPDATE servicios_educativos.cita_cierre SET borrador = $2 WHERE id_cierre = $1`, [
         cuerpo.id_cierre,
         JSON.stringify(cuerpo.alumnos),
@@ -94,7 +88,7 @@ export class CierreService {
         `SELECT to_char(hora_llegada, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio FROM servicios_educativos.clase_por_hora WHERE id_clase = $1`,
         [cita.id_clase],
       )) as Array<{ inicio: string }>;
-      const fin = await this.horaDeFin(turno, id, inicio, cuerpo);
+      const { fin, sinConfirmar, correccion } = await this.horas.alCerrar(turno, id, inicio, cuerpo);
       const deOtroDia = turno.hoy !== inicio.slice(0, 10);
       await this.dictado.exigirPeriodoAbierto(turno, inicio.slice(0, 10));
       if (nadieVino(cuerpo.alumnos)) {
@@ -112,12 +106,12 @@ export class CierreService {
       );
       await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
       await this.asistencia(turno, id, cuerpo.alumnos);
-      const sinConfirmar = !cuerpo.id_cierre && !cuerpo.hora_fin_real && Boolean(cuerpo.hora_fin_dispositivo);
       await manager.query(
         `UPDATE servicios_educativos.cita
-            SET estado = 'POR_CONFIRMAR', fin_sin_confirmar = $2, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3
+            SET estado = 'POR_CONFIRMAR', fin_sin_confirmar = $2, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3,
+                fin_anotado = $5, fin_correccion_motivo = $6
           WHERE id_cita = $1`,
-        [id, sinConfirmar, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
+        [id, sinConfirmar, sesion.idPersona, cuerpo.motivo_en_lugar ?? null, correccion?.anotada, correccion?.motivo],
       );
       if (cuerpo.motivo_en_lugar && deOtroDia) await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
       return this.declarar(turno, id, fin, cuerpo);
@@ -166,7 +160,7 @@ export class CierreService {
       if (desde.slice(0, 10) !== fecha || desde >= ahora) {
         throw regla('HORA_REAL_INVALIDA', 'hora_inicio_real', 'La hora real de inicio debe ser del día de la clase.');
       }
-      this.exigirFin(turno, desde, hasta, 'hora_fin_real');
+      this.horas.exigirFin(turno, desde, hasta, 'hora_fin_real');
       await this.dictado.exigirPeriodoAbierto(turno, fecha);
       const idClase = await this.dictado.crearClase(turno, cita, desde, hasta);
       await this.asistencia(turno, id, cuerpo.alumnos);
@@ -227,41 +221,6 @@ export class CierreService {
     );
   }
 
-  /** La hora real de fin, de la fuente más confiable a la menos: el servidor antes que el celular. */
-  private async horaDeFin(turno: Turno, id: string, inicio: string, cuerpo: EnLugar<CerrarAgendaDto>): Promise<string> {
-    const { ahora, hoy, sesion } = turno;
-    if (cuerpo.hora_fin_real) {
-      return this.exigirFin(turno, inicio, conSegundos(cuerpo.hora_fin_real), 'hora_fin_real');
-    }
-    if (cuerpo.id_cierre) {
-      const { hora_fin } = await this.cierre(turno, id, cuerpo.id_cierre);
-      if (hora_fin.slice(0, 10) === inicio.slice(0, 10)) return this.finValido(inicio, hora_fin);
-    } else if (cuerpo.hora_fin_dispositivo) {
-      return this.exigirFin(turno, inicio, conSegundos(cuerpo.hora_fin_dispositivo), 'hora_fin_dispositivo');
-    } else if (hoy === inicio.slice(0, 10)) {
-      return this.finValido(inicio, ahora);
-    }
-    if (sesion.soloLoMio) {
-      throw conflicto('FECHA_PASADA', 'Esta clase quedó abierta de otro día. Pide a coordinación que la cierre.');
-    }
-    throw falta('hora_fin_real', 'La clase quedó abierta de otro día: indica a qué hora terminó.');
-  }
-
-  private exigirFin({ ahora }: Turno, inicio: string, fin: string, field: string): string {
-    if (fin > inicio && fin <= ahora && fin.slice(0, 10) === inicio.slice(0, 10)) return fin;
-    throw regla(
-      'HORA_REAL_INVALIDA',
-      field,
-      'La hora real de fin debe ser del mismo día, después del inicio y no en el futuro.',
-    );
-  }
-
-  /** Iniciar y cerrar en el mismo segundo todavía es una clase: dura uno. */
-  private finValido(inicio: string | null, fin: string): string {
-    if (!inicio || fin > inicio) return fin;
-    return new Date(Date.parse(`${inicio}Z`) + 1000).toISOString().slice(0, 19);
-  }
-
   private async ultimo({ manager, sesion }: Turno, id: string, columna: 'borrador' | 'enviado') {
     const [fila] = (await manager.query(
       `SELECT ${columna} AS alumnos FROM servicios_educativos.cita_cierre
@@ -270,16 +229,6 @@ export class CierreService {
       [id, sesion.idPersona],
     )) as Array<{ alumnos: AlumnoCierreDto[] }>;
     return fila?.alumnos ?? null;
-  }
-
-  private async cierre({ manager, sesion }: Turno, id: string, idCierre: string): Promise<CierreFila> {
-    const [cierre] = (await manager.query(
-      `SELECT id_cierre::text, to_char(hora_fin, 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_fin, borrador, enviado
-         FROM servicios_educativos.cita_cierre WHERE id_cierre = $1 AND id_cita = $2 AND id_usuario = $3 AND enviado IS NULL`,
-      [idCierre, id, sesion.idPersona],
-    )) as CierreFila[];
-    if (cierre) return cierre;
-    throw regla('REFERENCIA_INEXISTENTE', 'id_cierre', 'Vuelve a abrir el cierre de la clase.');
   }
 }
 

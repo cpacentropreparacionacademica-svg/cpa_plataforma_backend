@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { CommonModule } from '../../common/common.module';
 import { AgendaFondoController } from './agenda-fondo.controller';
 import { AgendaController } from './agenda.controller';
+import { CitaDelChoqueInterceptor } from './cita-del-choque.interceptor';
 import { MiCalendarioController } from './mi-calendario.controller';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
 import { AvisosService } from './servicios/avisos.service';
@@ -14,12 +16,14 @@ import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
 import { EstadoCitaService } from './servicios/estado-cita.service';
+import { HoraFinService } from './servicios/hora-fin.service';
 import { MotorAgendaService } from './servicios/motor-agenda.service';
 import { OcupacionService } from './servicios/ocupacion.service';
 import { OperacionesService } from './servicios/operaciones.service';
 import { PedidoService } from './servicios/pedido.service';
 import { PreciosService } from './servicios/precios.service';
 import { ReglasService } from './servicios/reglas.service';
+import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
 import { SinDeclaracion, UnionCobro } from './union-cobro';
 
@@ -28,6 +32,7 @@ import { SinDeclaracion, UnionCobro } from './union-cobro';
   controllers: [AgendaController, AgendaFondoController, MiCalendarioController],
   providers: [
     { provide: UnionCobro, useClass: SinDeclaracion },
+    { provide: APP_INTERCEPTOR, useClass: CitaDelChoqueInterceptor },
     AgendaConsultaService,
     AvisosService,
     CambiarCitasService,
@@ -39,12 +44,14 @@ import { SinDeclaracion, UnionCobro } from './union-cobro';
     DictadoService,
     DisponibilidadService,
     EstadoCitaService,
+    HoraFinService,
     MotorAgendaService,
     OcupacionService,
     OperacionesService,
     PedidoService,
     PreciosService,
     ReglasService,
+    RevisarCitaService,
     SesionAgendaService,
   ],
   exports: [EstadoCitaService],
