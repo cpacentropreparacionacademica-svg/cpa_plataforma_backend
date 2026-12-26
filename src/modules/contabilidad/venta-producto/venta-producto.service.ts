@@ -115,6 +115,8 @@ export class VentaProductoService {
       movimientosContables.push(await insertMovimiento(manager, idTransaccion, movimiento, authUserId));
     }
 
+    const numeroCierre = await this.repository.cierreYaHecho(manager, idTransaccion);
+
     return {
       transaccion,
       transaccion_venta: cabecera,
@@ -129,6 +131,9 @@ export class VentaProductoService {
       monto_qr: cobro.qr,
       efectivo_recibido: venta.montoEfectivo,
       cambio: toMoneyNumber(venta.montoEfectivo - cobro.efectivo),
+      warnings: numeroCierre
+        ? [`Tu caja de ese día ya estaba cerrada (${numeroCierre}): esta venta queda como posterior al cierre.`]
+        : [],
     };
   }
 

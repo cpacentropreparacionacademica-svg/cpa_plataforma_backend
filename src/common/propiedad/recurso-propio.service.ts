@@ -2,7 +2,9 @@ import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { RegistroAuditoriaService } from '../auditoria/registro-auditoria.service';
 import { ErrorNegocio } from '../errors/error-negocio';
+import { textoBuscado } from '../repositories/busqueda-persona';
 import { exigirFecha } from '../utils/fecha-negocio.util';
+import { sinTildes } from '../utils/sql.util';
 import { leerPaginacion } from '../utils/payload-columnas.util';
 import { AlcancePersona, AlcanceTutor, exigirAlcance } from './alcance-tutor';
 
@@ -141,8 +143,8 @@ export class RecursoPropioService {
         valores.push(this.leerFiltro(nombre, filtro.tipo, valor.trim()));
         partes.push(`(${filtro.sql.replaceAll('$?', `$${valores.length}`)})`);
       } else {
-        valores.push(valor.trim().slice(0, 80));
-        partes.push(`strpos(LOWER(${recurso.busqueda}), LOWER($${valores.length})) > 0`);
+        valores.push(textoBuscado(valor));
+        partes.push(`strpos(${sinTildes(recurso.busqueda as string)}, ${sinTildes(`$${valores.length}`)}) > 0`);
       }
     }
     return { where: partes.join(' AND '), valores };

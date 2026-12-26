@@ -52,6 +52,7 @@ const DOCUMENTOS_CONTABLES = [
 ];
 /** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
+  'CAJA.MI_CIERRE.CERRAR',
   'CAJA.MIS_VENTAS.VER',
   'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR',
   // Con más de una tienda, la caja pregunta en cuál está.
@@ -91,13 +92,15 @@ const ADMINISTRACION = unir(
   sin(modulo('VCE', 'ADMINISTRACION'), ...crud('CE', 'ADMINISTRACION.EMPLEADO_REGISTRO_PAGO')),
   crud('VCE', 'CONTABILIDAD.ARCHIVO'),
   crud('V', 'CONTABILIDAD.CUENTA', 'DEUDA.DEUDA', 'DEUDA.PAGO', ...DOCUMENTOS_CONTABLES),
-  ['ADMINISTRACION.EMPLEADO.REGISTRAR', 'PERSONAS.TUTOR.REGISTRAR'],
+  ['ADMINISTRACION.EMPLEADO.REGISTRAR', 'CAJA.CIERRES.VER', 'PERSONAS.TUTOR.REGISTRAR'],
 );
 
 /** Registra, confirma y cierra. No administra usuarios ni autoriza reabrir lo que cerró. */
 const CONTADOR = unir(
   REPORTES_CONTABLES,
   sin(modulo('VCE', 'CONTABILIDAD', 'DEUDA'), ...crud('CE', 'CONTABILIDAD.TRANSACCION_VENTA')),
+  // Nadie revisa su propia caja: lo impide cada cierre.
+  ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
   [
     'CONTABILIDAD.PERIODO.CERRAR',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
@@ -143,7 +146,7 @@ export const ROLES: readonly RolCatalogo[] = [
   operativo(
     'DIRECCION',
     'Dirección',
-    'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo. No registra asientos.',
+    'Ve todo, administra personas y accesos, consulta la auditoría y es quien autoriza reabrir un periodo o un cierre de caja. No registra asientos.',
     [...LECTURA, ...ADMINISTRACION, ...SOLO_DIRECCION, 'AUDITORIA.VER'],
   ),
   operativo(
@@ -162,10 +165,10 @@ export const ROLES: readonly RolCatalogo[] = [
   operativo(
     'CONTADOR',
     'Contador',
-    'Registra y anula documentos contables y cierra periodos. No administra usuarios ni reabre.',
+    'Registra y anula documentos contables, revisa los cierres de caja y cierra periodos. No administra usuarios ni reabre.',
     CONTADOR,
   ),
-  operativo('CAJERO', 'Cajero', 'Vende en tienda y ve solo sus propias ventas y cobros.', [
+  operativo('CAJERO', 'Cajero', 'Vende en tienda, cierra su caja y ve solo sus propias ventas y cobros.', [
     ...CAJA,
     'PERSONAS.SELECTOR.READ',
   ]),
@@ -186,6 +189,7 @@ export const ROLES: readonly RolCatalogo[] = [
     ...sin(modulo('V', 'CONTABILIDAD'), 'CONTABILIDAD.CONFIGURACION_CUENTA_OPERATIVA.READ'),
     ...crud('C', 'CONTABILIDAD.ARCHIVO', 'CONTABILIDAD.ARCHIVO_TRANSACCION', 'CONTABILIDAD.ARCHIVOS_TRANSACCION'),
     ...crud('V', 'INVENTARIO.BIEN', 'PERSONAS.PROVEEDOR'),
+    'CAJA.CIERRES.VER',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
     'PERSONAS.SELECTOR.READ',
   ]),

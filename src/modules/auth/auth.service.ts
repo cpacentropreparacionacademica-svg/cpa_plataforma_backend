@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
+import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
 import { assertPasswordPolicy, generateTemporaryPassword, isRetiredPassword } from '../../common/security/password-policy';
 import { RegistroAuditoriaService } from '../../common/auditoria/registro-auditoria.service';
@@ -137,11 +138,19 @@ export class AuthService {
     const attempt = await this.throttle.reserveCurrentPassword(actor.idPersona);
     const { valid } = await this.passwords.verify(dto.current_password, user.contrasena_hash);
     // 400 y no 401: un 401 le dice al frontend que la sesión terminó.
-    if (!valid) throw new BadRequestException('La clave actual no es correcta.');
+    if (!valid) {
+      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'La clave actual no es correcta.', {
+        code: 'CLAVE_ACTUAL_INCORRECTA',
+        field: 'current_password',
+      });
+    }
     await this.throttle.loginSucceeded(attempt);
 
     if (dto.new_password === dto.current_password) {
-      throw new BadRequestException('La clave nueva debe ser distinta de la actual.');
+      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'La clave nueva debe ser distinta de la actual.', {
+        code: 'DATO_INVALIDO',
+        field: 'new_password',
+      });
     }
     assertPasswordPolicy(dto.new_password, user.nombre_usuario);
 

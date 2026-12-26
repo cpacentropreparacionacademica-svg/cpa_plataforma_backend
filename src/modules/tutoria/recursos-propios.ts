@@ -109,7 +109,7 @@ export const MIS_HORARIOS: RecursoPropio = {
 const ES_MI_ESTUDIANTE = `
   EXISTS (SELECT 1 FROM servicios_educativos.tutor_estudiante te
            WHERE te.id_estudiante = pe.id_persona AND te.id_tutor = $1 AND ${activo('te')}
-             AND te.vigente_desde <= CURRENT_DATE AND COALESCE(te.vigente_hasta, CURRENT_DATE) >= CURRENT_DATE)
+             AND te.vigente_desde <= CURRENT_DATE AND (te.vigente_hasta IS NULL OR te.vigente_hasta > CURRENT_DATE))
   OR EXISTS (SELECT 1 FROM servicios_educativos.clase_por_hora c
               WHERE c.id_estudiante = pe.id_persona AND c.id_tutor = $1 AND c.estado_operativo <> 'ANULADA'
                 AND ${activo('c')})

@@ -8,9 +8,11 @@ import { PasswordHasherService } from '../../common/security/password-hasher.ser
 import { assertPasswordPolicy, generateTemporaryPassword } from '../../common/security/password-policy';
 import { GrantPolicyService, puedeNombrar } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
+import { textoBuscado } from '../../common/repositories/busqueda-persona';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
-import { CrearAccesoDto } from './dto/acceso.dto';
+import { sinTildes } from '../../common/utils/sql.util';
+import { CrearAccesoDto, NOMBRE_USUARIO } from './dto/acceso.dto';
 import { exigirPersona } from './persona-base.util';
 
 type Fila = Record<string, unknown>;
@@ -67,6 +69,12 @@ export class AccesoService {
 
   /** Alta de la cuenta dentro de la transacción de quien llama. La clave siempre es temporal. */
   async crearUsuario(manager: EntityManager, nuevo: NuevoUsuario, actorId?: string) {
+    if (!NOMBRE_USUARIO.formato.test(nuevo.nombreUsuario)) {
+      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, NOMBRE_USUARIO.mensaje, {
+        code: 'DATO_INVALIDO',
+        field: 'nombre_usuario',
+      });
+    }
     const [existente] = (await manager.query(
       `SELECT nombre_usuario FROM persona.persona_usuario WHERE id_persona = $1`,
       [nuevo.idPersona],
@@ -147,14 +155,14 @@ export class AccesoService {
   /** Tutores y empleados activos que todavía no tienen usuario. */
   async candidatos(query: Record<string, unknown>) {
     const { limit, offset } = leerPaginacion(query);
-    const busqueda = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : '';
+    const busqueda = textoBuscado(query.search);
     const desde = `
       FROM persona.persona p
       LEFT JOIN persona.persona_tutor t ON t.id_persona = p.id_persona AND t.estado_registro IS NOT FALSE
       LEFT JOIN administracion.empleado e ON e.id_persona = p.id_persona AND ${ACTIVO('e')}
      WHERE ${ACTIVO('p')} AND (t.id_tutor IS NOT NULL OR e.id_empleado IS NOT NULL)
        AND NOT EXISTS (SELECT 1 FROM persona.persona_usuario u WHERE u.id_persona = p.id_persona)
-       AND ($1 = '' OR strpos(LOWER(CONCAT_WS(' ', p.nombres, p.apellidos)), LOWER($1)) > 0)`;
+       AND ($1 = '' OR strpos(${sinTildes(`CONCAT_WS(' ', p.nombres, p.apellidos)`)}, ${sinTildes('$1')}) > 0)`;
     const [[{ total }], filas] = (await Promise.all([
       this.dataSource.query(`SELECT COUNT(*)::int AS total ${desde}`, [busqueda]),
       this.dataSource.query(

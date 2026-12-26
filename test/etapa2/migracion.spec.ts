@@ -156,6 +156,9 @@ it('repetir las migraciones no cambia nada', async () => {
     '052_tutor_y_sus_estudiantes.sql',
     '053_identidad_de_acceso_unica.sql',
     '054_mi_caja.sql',
+    '055_cierre_de_caja.sql',
+    '056_permisos_del_cierre_de_caja.sql',
+    '057_vigencia_de_la_asignacion.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

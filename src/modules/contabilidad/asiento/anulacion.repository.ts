@@ -45,17 +45,21 @@ export class AnulacionRepository {
     return filas[0];
   }
 
-  /**
-   * Devuelve la mercadería al mismo lote y al mismo costo con el que salió, ligada al
-   * asiento inverso y al movimiento original.
-   */
-  async devolverInventario(manager: EntityManager, id: number, idReversion: number, fecha: string, user?: string) {
+  /** La mercadería de la venta, en el mismo orden en que la bloquea quien vende. */
+  async bloquearInventario(manager: EntityManager, id: number): Promise<void> {
     await manager.query(
       `SELECT 1 FROM inventario.bien
         WHERE id_bien IN (SELECT id_bien FROM inventario.movimiento_detalle WHERE id_transaccion = $1)
         ORDER BY id_bien FOR NO KEY UPDATE`,
       [id],
     );
+  }
+
+  /**
+   * Devuelve la mercadería al mismo lote y al mismo costo con el que salió, ligada al
+   * asiento inverso y al movimiento original.
+   */
+  async devolverInventario(manager: EntityManager, id: number, idReversion: number, fecha: string, user?: string) {
     // Lo devuelto debe poder verse y venderse: si el lote se dio de baja al agotarse, vuelve.
     await manager.query(
       `UPDATE inventario.bien_lote SET estado_registro = 'Activo', id_usuario_modificacion = $2

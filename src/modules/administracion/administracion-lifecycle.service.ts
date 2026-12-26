@@ -4,6 +4,7 @@ import { PermissionService } from '../../common/services/permission.service';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { exigirFecha } from '../../common/utils/fecha-negocio.util';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
+import { avisosDeCorreo } from '../personas/persona-base.util';
 
 @Injectable()
 export class AdministracionLifecycleService {
@@ -18,7 +19,7 @@ export class AdministracionLifecycleService {
       const data = await this.dataSource.transaction(async (manager) => {
         const persona = await this.resolverPersona(manager, payload, authUserId);
         const empleado = await this.insertEmpleado(manager, Number(persona.id_persona), this.extractEmpleadoPayload(payload), authUserId);
-        return { persona, empleado };
+        return { persona, empleado, warnings: await avisosDeCorreo(manager, persona) };
       });
       return { success: true, message: 'Empleado registrado correctamente con persona base y ficha laboral.', data };
     } catch (error) {
