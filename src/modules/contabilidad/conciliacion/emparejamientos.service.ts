@@ -79,28 +79,37 @@ export class EmparejamientosService {
     });
   }
 
-  async deshacer(idGrupo: string, body: Fila, solicitud: SolicitudIdempotente) {
+  /** Uno solo o, con `todoElLote`, todo lo que se confirmó en el mismo paso y sigue vigente. */
+  async deshacer(idGrupo: string, body: Fila, solicitud: SolicitudIdempotente, todoElLote = false) {
     const usuario = exigirSolicitud(solicitud);
     const id = leerId(idGrupo, 'id_grupo');
     const motivo = leerMotivo(body?.motivo);
-    return this.idempotencia.ejecutar('conciliacion.deshacer', solicitud, { id, motivo }, async (manager) => {
+    const operacion = todoElLote ? 'conciliacion.deshacer.lote' : 'conciliacion.deshacer';
+    return this.idempotencia.ejecutar(operacion, solicitud, { id, motivo }, async (manager) => {
       const [grupo] = (await manager.query(
         `SELECT id_cuenta_bancaria::text AS cuenta FROM contabilidad.conciliacion_grupo WHERE id_grupo = $1`,
         [id],
       )) as Array<{ cuenta: string }>;
       if (!grupo) throw new NotFoundException('No existe ese emparejamiento.');
       await leerCuenta(manager, grupo.cuenta, true);
-      const [, cambiados] = (await manager.query(
-        `UPDATE contabilidad.conciliacion_grupo SET vigente = false, deshecho_por = $2, deshecho_en = now(), motivo = $3
-          WHERE id_grupo = $1 AND vigente`,
-        [id, usuario, motivo],
-      )) as [unknown, number];
-      if (!cambiados) throw conflicto('YA_DESHECHO', 'Ese emparejamiento ya estaba deshecho.');
-      await olvidarPagadores(manager, id);
+      const [deshechos] = (await manager.query(
+        `UPDATE contabilidad.conciliacion_grupo g SET vigente = false, deshecho_por = $2, deshecho_en = now(), motivo = $3
+           FROM contabilidad.conciliacion_grupo e
+          WHERE e.id_grupo = $1 AND g.vigente AND g.id_cuenta_bancaria = e.id_cuenta_bancaria
+            AND (g.id_grupo = $1 OR ($4::boolean AND g.confirmado_en = e.confirmado_en AND g.confirmado_por = e.confirmado_por))
+          RETURNING g.id_grupo::text AS id`,
+        [id, usuario, motivo, todoElLote],
+      )) as [Array<{ id: string }>, number];
+      if (!deshechos.length) throw conflicto('YA_DESHECHO', 'Ese emparejamiento ya estaba deshecho.');
+      await olvidarPagadores(
+        manager,
+        deshechos.map((deshecho) => deshecho.id),
+      );
+      const varios = `Se deshicieron ${deshechos.length} emparejamientos.`;
       return {
         success: true,
-        message: 'Emparejamiento deshecho. Los movimientos vuelven a estar pendientes.',
-        data: { id_grupo: id },
+        message: `${deshechos.length === 1 ? 'Emparejamiento deshecho.' : varios} Los movimientos vuelven a estar pendientes.`,
+        data: { id_grupo: id, ...(todoElLote ? { deshechos: deshechos.length } : {}) },
       };
     });
   }
@@ -117,6 +126,8 @@ export class EmparejamientosService {
     const filas = (await manager.query(
       `SELECT g.id_grupo::text, g.hasta::text, g.origen, g.puntaje, g.razones, g.confirmado_en, ${nombreDe('p')} AS confirmado_por,
               g.deshecho_en, ${nombreDe('d')} AS deshecho_por, g.motivo, g.vigente AND g.hasta > COALESCE($5::date, '-infinity') AS se_puede_deshacer,
+              (SELECT COUNT(*)::int FROM contabilidad.conciliacion_grupo o WHERE g.vigente AND o.vigente
+                  AND o.id_cuenta_bancaria = g.id_cuenta_bancaria AND o.confirmado_en = g.confirmado_en AND o.confirmado_por = g.confirmado_por) AS del_lote,
               (SELECT COALESCE(json_agg(json_build_object('id', m.id_movimiento_banco::text, 'fecha', m.fecha, 'importe', m.importe::text,
                         'referencia', m.referencia, 'detalle', m.detalle) ORDER BY m.fecha, m.id_movimiento_banco), '[]')
                  FROM contabilidad.conciliacion_item i JOIN contabilidad.movimiento_banco m USING (id_movimiento_banco) WHERE i.id_grupo = g.id_grupo) AS banco,

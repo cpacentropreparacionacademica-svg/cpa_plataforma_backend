@@ -57,11 +57,11 @@ export async function aprenderPagadores(manager: EntityManager, grupos: string[]
 }
 
 /** Al deshacer se desaprende. Lo que una persona editó a mano no se toca. */
-export async function olvidarPagadores(manager: EntityManager, grupo: string): Promise<void> {
-  const deshechas = JSON.stringify(await lecciones(manager, [grupo]));
+export async function olvidarPagadores(manager: EntityManager, grupos: string[]): Promise<void> {
+  const deshechas = JSON.stringify(await lecciones(manager, grupos));
   await manager.query(
-    `UPDATE contabilidad.conciliacion_regla r SET veces = GREATEST(r.veces - 1, 0)
-       FROM json_to_recordset($1::json) x(patron text, id_persona bigint)
+    `UPDATE contabilidad.conciliacion_regla r SET veces = GREATEST(r.veces - x.veces, 0)
+       FROM (SELECT patron, id_persona, COUNT(*)::int AS veces FROM json_to_recordset($1::json) d(patron text, id_persona bigint) GROUP BY 1, 2) x
       WHERE r.tipo = 'PAGADOR' AND r.activa AND r.origen = 'APRENDIDA' AND r.patron = x.patron AND r.id_persona = x.id_persona`,
     [deshechas],
   );

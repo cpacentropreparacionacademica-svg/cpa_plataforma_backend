@@ -12,6 +12,10 @@ export interface ResourceConfig {
   permissions?: Partial<Record<'create' | 'read' | 'update', string>>;
   /** Filtros forzados para aliases lógicos; se aplican siempre en GET list. */
   defaultFilters?: Record<string, unknown>;
+  /** El filtro fijo de estado se levanta cuando se piden también los inactivos (`includeInactive=true` o `estado_registro`). */
+  muestraInactivos?: boolean;
+  /** Columnas donde busca `search`, sin fijarse en tildes ni mayúsculas. */
+  buscarEn?: string[];
   /** Valores forzados al crear por un alias lógico; sobreescriben el payload si existe conflicto. */
   defaultCreateValues?: Record<string, unknown>;
   /**
@@ -284,6 +288,8 @@ export const RESOURCES: ResourceConfig[] = [
     "primaryKeys": [
       "id_cuenta"
     ],
+    "muestraInactivos": true,
+    "buscarEn": ["codigo", "nombre_cuenta"],
     "defaultFilters": {
       "estado_registro": "Activo"
     },

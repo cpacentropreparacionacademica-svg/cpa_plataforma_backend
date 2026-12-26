@@ -82,7 +82,9 @@ const DECLARACIONES: Pista = {
   requiere: 'contabilidad.declaracion_alumno',
   sql: `SELECT 'D' || d.id_declaracion AS id, d.numero, d.fecha::text AS fecha, ${CENTIMOS('SUM(a.qr)')} AS importe,
                array_agg(a.id_estudiante::text) AS personas,
-               json_agg(json_build_object('referencia', a.referencia_qr, 'importe', ${CENTIMOS('a.qr')})) AS respaldos
+               json_agg(json_build_object('referencia', a.referencia_qr, 'importe', ${CENTIMOS('a.qr')})) AS respaldos,
+               d.estado = 'OBSERVADA' OR 'DEVUELTA' = (SELECT v.tipo FROM contabilidad.declaracion_evento v
+                 WHERE v.id_declaracion = d.id_declaracion ORDER BY v.id_evento DESC LIMIT 1) AS devuelta
           FROM contabilidad.declaracion_cobro d JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
          WHERE d.estado IN ('POR_CONFIRMAR', 'OBSERVADA') AND a.qr > 0 GROUP BY d.id_declaracion`,
 };
@@ -188,10 +190,19 @@ export async function cargarEntrada(manager: EntityManager, cuenta: CuentaBancar
     importe: number;
     personas: string[];
     respaldos: Respaldo[];
+    devuelta: boolean | null;
   }>(manager, libro.some(({ qr }) => qr) || (await cobraPorQr(manager, cuenta)) ? [DECLARACIONES] : []);
   for (const d of declaradas) {
     if (cuenta.desde && d.fecha < cuenta.desde) continue;
-    libro.push({ ...d, clase: 'DECLARACION', id_documento: d.id, glosa: null, qr: true, revierte: null });
+    libro.push({
+      ...d,
+      devuelta: Boolean(d.devuelta),
+      clase: 'DECLARACION',
+      id_documento: d.id,
+      glosa: null,
+      qr: true,
+      revierte: null,
+    });
   }
 
   const quienes = [...new Set(libro.flatMap((item) => item.personas))];

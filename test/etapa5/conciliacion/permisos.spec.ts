@@ -49,6 +49,7 @@ it.each([
   ['post', 'cuentas/:id/confirmar-seguros', CONCILIA],
   ['post', 'cuentas/:id/emparejamientos', CONCILIA],
   ['post', 'emparejamientos/1/deshacer', CONCILIA],
+  ['post', 'emparejamientos/1/deshacer-lote', CONCILIA],
   ['post', 'cuentas/:id/asientos', CONCILIA],
   ['post', 'cuentas/:id/avisos/visto', CONCILIA],
   ['put', 'reglas/1', CONCILIA],

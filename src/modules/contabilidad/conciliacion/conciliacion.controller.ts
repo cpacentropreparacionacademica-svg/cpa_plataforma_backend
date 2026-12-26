@@ -56,6 +56,13 @@ export class ConciliacionController {
     return this.emparejamientos.deshacer(id, body, solicitud);
   }
 
+  /** Todo lo que se confirmó junto con ese. */
+  @Post('emparejamientos/:id/deshacer-lote')
+  @RequirePermission(GESTIONAR)
+  deshacerLote(@Param('id') id: string, @Body() body: Fila, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.emparejamientos.deshacer(id, body, solicitud, true);
+  }
+
   @Post('cuentas/:id/asientos')
   @RequirePermission(GESTIONAR)
   asentar(@Param('id') id: string, @Body() body: Fila, @Idempotente() solicitud: SolicitudIdempotente) {

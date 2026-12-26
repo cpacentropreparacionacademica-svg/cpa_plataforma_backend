@@ -26,6 +26,8 @@ export interface ItemLibro {
   id: string;
   /** DECLARACION: cobro por QR que el tutor declaró y contabilidad todavía no confirma. No se empareja: se avisa. */
   clase: 'ASIENTO' | 'DECLARACION';
+  /** Declaración que contabilidad ya devolvió u observó: se está revisando y no hace falta avisar. */
+  devuelta?: boolean;
   id_documento: string;
   numero: string | null;
   fecha: string;

@@ -79,6 +79,8 @@ const DUDAS: Record<Reconocido['dudas'][number], string> = {
   IMPORTES: 'Revisa las columnas de abono y cargo: el saldo no las confirma.',
   DECIMAL: 'No está claro si los decimales van con punto o con coma: revisa los importes.',
   ORDEN_FECHA: 'Ninguna fecha pasa del día 12: confirma que empieza por el día.',
+  REFERENCIA:
+    'Revisa qué columna trae el número de documento o de operación: hay más de una posible, o solo un número de fila.',
   SIN_SALDO: 'El extracto no trae saldo: no se puede comprobar si falta algún movimiento.',
 };
 export const explicarDudas = (dudas: Reconocido['dudas']) =>

@@ -94,7 +94,7 @@ export class ExtractosService {
     const datos = this.datos(body);
     const id = leerId(idCuenta, 'id_cuenta_bancaria');
     const huellaArchivo = createHash('sha256').update(contenido).digest('hex');
-    return this.idempotencia.ejecutar(
+    const respuesta = await this.idempotencia.ejecutar(
       'conciliacion.extracto',
       solicitud,
       { id, huellaArchivo, datos },
@@ -135,6 +135,9 @@ export class ExtractosService {
         };
       },
     );
+    // Aparte y sin exigirlo: el extracto ya está guardado, y esto solo hace más rápido lo que sigue.
+    await this.dataSource.query(`SELECT contabilidad.fn_conciliacion_estadisticas()`).catch(() => undefined);
+    return respuesta;
   }
 
   async anular(idExtracto: string, body: Fila, solicitud: SolicitudIdempotente) {

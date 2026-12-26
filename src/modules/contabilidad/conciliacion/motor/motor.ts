@@ -1,6 +1,7 @@
 import { avisoDeGrupo, buscarAvisos } from './avisos';
 import { sugerirAsiento } from './conceptos';
 import { contradichos } from './contradicciones';
+import { proponerDevueltos } from './devueltos';
 import { Calendario } from './fechas';
 import { Nombres } from './nombres';
 import { bolivianos, explicarNombre, Par, Pares } from './pares';
@@ -58,6 +59,7 @@ class Motor {
     for (const par of todos.filter(conPrueba)) this.proponerPar(par, pares, 'PROBABLE');
     new Sumas(this.entrada, this.tablero, this.calendario, this.nombres).buscar(pares);
     this.soloPorMonto(todos, pares);
+    proponerDevueltos(libro, this.tablero);
 
     const lineas = banco.filter((linea) => this.tablero.libre('b', linea));
     const asientos = lineas.flatMap((linea) => sugerirAsiento(linea, conceptos) ?? []);

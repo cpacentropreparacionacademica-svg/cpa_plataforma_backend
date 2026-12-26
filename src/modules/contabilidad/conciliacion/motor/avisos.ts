@@ -64,7 +64,7 @@ export function buscarAvisos(
       avisos.push(
         aviso('REFERENCIA_REPETIDA', `La referencia ${usadas[0]} ya se usó en otro cobro conciliado.`, [], [item]),
       );
-    } else if (item.importe > 0 && (item.qr || item.clase === 'DECLARACION') && entrada.hasta) {
+    } else if (item.importe > 0 && !item.devuelta && (item.qr || item.clase === 'DECLARACION') && entrada.hasta) {
       const espera = calendario.numero(entrada.hasta) - calendario.numero(item.fecha);
       if (espera < entrada.dias_aviso) continue;
       avisos.push(

@@ -48,7 +48,7 @@ it('diez mil movimientos del mismo monto contra diez mil cobros', async () => {
       [FILAS],
     );
   });
-  await e.sql('ANALYZE');
+  // Sin ANALYZE: lo hace la API al guardar el extracto. Antes, comparar tardaba decenas de segundos.
   const cuenta = await crearCuentaBancaria(e, contador, [QR]);
   const dia = (n: number) => new Date(Date.UTC(2026, 5, 1 + Math.floor((n * 60) / FILAS))).toISOString().slice(0, 10);
   const filas = Array.from({ length: FILAS }, (_, n): FilaBanco => [dia(n), String(500000 + n), `QR PAGO ${n}`, 40]);

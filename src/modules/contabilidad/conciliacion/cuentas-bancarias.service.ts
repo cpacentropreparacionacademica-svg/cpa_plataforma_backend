@@ -39,11 +39,9 @@ export class CuentasBancariasService {
       `SELECT c.id_cuenta::text, c.codigo, c.nombre_cuenta AS nombre, EXISTS (
               SELECT 1 FROM contabilidad.configuracion_cuenta_operativa o WHERE o.id_cuenta = c.id_cuenta
                 AND o.codigo IN ('CANAL_COBRO_QR', 'CANAL_PAGO_TRANSFERENCIA')) AS sugerida
-         FROM contabilidad.cuenta c JOIN contabilidad.grupo_cuenta g USING (id_grupo_cuenta)
-        WHERE g.sub_tipo = 'ACTIVO' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+         FROM contabilidad.cuenta c
+        WHERE contabilidad.fn_es_cuenta_de_banco(c.id_cuenta) AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
           AND NOT EXISTS (SELECT 1 FROM contabilidad.cuenta_bancaria_libro l WHERE l.id_cuenta = c.id_cuenta)
-          AND NOT EXISTS (SELECT 1 FROM contabilidad.configuracion_cuenta_operativa o
-                           WHERE o.id_cuenta = c.id_cuenta AND o.codigo = 'CANAL_COBRO_EFECTIVO')
         ORDER BY 4 DESC, c.codigo`,
     );
     return { success: true, data };

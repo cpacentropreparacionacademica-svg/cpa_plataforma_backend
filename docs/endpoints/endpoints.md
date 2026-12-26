@@ -826,7 +826,7 @@ Rutas bajo `/api/contabilidad/conciliacion`. Las marcadas con 🔑 exigen `Idemp
 | `POST /cuentas/:id/extractos/previa`, 🔑 `POST /cuentas/:id/extractos` | `GESTIONAR` | Reconocer el archivo sin guardar, y guardarlo (`archivo` y `datos`) |
 | `GET /cuentas/:id/extractos`, 🔑 `POST /extractos/:id/anular` | `READ` / `GESTIONAR` | Extractos subidos |
 | `GET /cuentas/:id/propuestas?vista=SEGURO` | `READ` | Seguros, probables y sin pareja, con el porqué |
-| 🔑 `POST /cuentas/:id/confirmar-seguros`, `/cuentas/:id/emparejamientos`, `/emparejamientos/:id/deshacer` | `GESTIONAR` | Confirmar y deshacer |
+| 🔑 `POST /cuentas/:id/confirmar-seguros`, `/cuentas/:id/emparejamientos`, `/emparejamientos/:id/deshacer`, `/emparejamientos/:id/deshacer-lote` | `GESTIONAR` | Confirmar y deshacer, de a uno o todo lo que se confirmó junto |
 | 🔑 `POST /cuentas/:id/asientos` | `GESTIONAR` | Registrar lo que solo está en el banco |
 | `GET /reglas`, `PUT /reglas/:id`, `POST /reglas/:id/eliminar` | `READ` / `GESTIONAR` | Lo aprendido |
 | `GET /cuentas/:id/avisos`, `POST /cuentas/:id/avisos/visto` | `READ` / `GESTIONAR` | QR que no llegó, monto distinto, referencia repetida, posible duplicado |

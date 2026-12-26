@@ -1,5 +1,6 @@
 import { normalizar } from '../texto';
 import { Celda, Matriz } from './celdas';
+import { elegirReferencia } from './referencia';
 import { Decimal, detectarDecimal, detectarOrden, leerFecha, leerImporte, OrdenFecha } from './valores';
 
 export type Papel = 'fecha' | 'referencia' | 'abono' | 'cargo' | 'importe' | 'tipo' | 'saldo';
@@ -19,7 +20,7 @@ export interface Reconocido {
   formato: Formato;
   /** Parte de las filas cuyo saldo corrido confirma las columnas elegidas. `null`: no hay saldo. */
   verificado: number | null;
-  dudas: Array<'FECHA' | 'IMPORTES' | 'DECIMAL' | 'ORDEN_FECHA' | 'SIN_SALDO'>;
+  dudas: Array<'FECHA' | 'IMPORTES' | 'DECIMAL' | 'ORDEN_FECHA' | 'SIN_SALDO' | 'REFERENCIA'>;
 }
 
 const MUESTRA = 400;
@@ -119,9 +120,11 @@ export function reconocer(filas: Matriz): Reconocido {
   if (nombradas.importe === undefined) delete nombradas.tipo;
 
   const { columnas, verificado } = confirmarImportes(datos, nombradas, numericas, decimal);
-  completarTextos(datos, columnas, con('referencia'), con('detalle'));
+  const referencia = elegirReferencia(datos, titulos, con('referencia'));
+  completarTextos(datos, columnas, referencia.posibles, con('detalle'));
 
   const dudas: Reconocido['dudas'] = [];
+  if (referencia.duda) dudas.push('REFERENCIA');
   if (datos.length === 0) dudas.push('FECHA');
   if (!tieneImportes(columnas) || (verificado !== null && verificado < CONFIRMA)) dudas.push('IMPORTES');
   if (verificado === null) dudas.push('SIN_SALDO');
@@ -207,9 +210,9 @@ function completarTextos(datos: Matriz, columnas: Columnas, referencias: number[
   const cumplen = (c: number, patron: RegExp) =>
     datos.filter((f) => patron.test(f[c].texto)).length >= Math.max(1, datos.length * 0.5);
 
-  let posibles = referencias.filter((c) => libres.includes(c) && distintos(c) > 0);
+  let posibles = referencias.filter((c) => libres.includes(c));
   if (!posibles.length && !detalles.length) posibles = libres.filter((c) => cumplen(c, /^[A-Z]{0,6}[-\s]?\d{4,}$/i));
-  if (posibles.length) columnas.referencia = posibles.reduce((a, b) => (distintos(b) > distintos(a) ? b : a));
+  if (posibles.length) columnas.referencia = posibles[0];
 
   const textos = detalles.filter((c) => libres.includes(c) && c !== columnas.referencia && distintos(c) > 0);
   if (textos.length) columnas.detalle = textos.slice(0, 4);

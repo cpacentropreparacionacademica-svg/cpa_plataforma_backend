@@ -217,6 +217,7 @@ it('repetir las migraciones con extractos, parejas, reglas y un mes cerrado no c
     '084_conciliacion_bancaria',
     '085_reglas_de_la_conciliacion',
     '086_permisos_de_la_conciliacion',
+    '087_banco_y_lotes_de_la_conciliacion',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../../docs/db/migrations', `${nombre}.sql`), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

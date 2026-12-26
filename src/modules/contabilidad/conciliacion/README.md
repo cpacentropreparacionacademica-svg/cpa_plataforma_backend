@@ -7,6 +7,8 @@ Compara el extracto del banco con las cuentas de banco y QR del libro. El efecti
 - `extracto/`: lee el archivo (xlsx, xls, csv o tabla HTML), reconoce sus columnas y las comprueba con el saldo corrido. El archivo no se guarda; sí su huella y sus movimientos.
 - `motor/`: funciones puras, sin base de datos. Reciben los movimientos y devuelven propuestas y avisos.
 - `clases-de-asiento.ts`: contra qué cuentas se registra cada cosa que solo está en el banco.
+- `motor/devueltos.ts`: un cobro y su devolución con otro asiento, para proponerlos juntos.
+- `extracto/referencia.ts`: qué columna identifica el pago y cuál solo numera las filas.
 - `aparte.ts`: los Excel y los cálculos grandes corren en otro hilo, con tope de memoria y tiempo, para no detener la API.
 - `fuentes.ts`: de dónde salen las personas y referencias de cada asiento. Las consultas de cobros con QR, paquetes y feriados se usan solas cuando existen sus tablas.
 - `aprendizaje.ts`, `reglas.service.ts`: quién paga por quién y qué detalles son comisión, ITF o traspaso.
