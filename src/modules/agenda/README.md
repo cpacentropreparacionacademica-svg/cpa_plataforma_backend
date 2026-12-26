@@ -22,30 +22,13 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 
 `UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar.
 
-## Conectar la declaración de cobro (etapa 4)
+## La unión con los cobros
 
-1. Extender `UnionCobro` y reemplazar a `SinDeclaracion` en `AgendaModule`:
+`AgendaModule` usa `DeclaracionesService` (`modules/cobros`) como `UnionCobro`: el cierre y lo que se cobró se guardan en la misma transacción. Si la declaración no cuadra, la clase sigue en curso.
 
-   ```ts
-   @Injectable()
-   export class DeclaracionCobro extends UnionCobro {
-     async registrar(manager: EntityManager, hecho: HechoAgenda) {
-       // Mismo manager que cierra la clase: si esto lanza, la clase sigue en curso.
-       await this.validarCuadre(manager, hecho);
-       await this.guardar(manager, hecho); // número: fn_siguiente_numero('DC', fecha)
-     }
-     // retirar, leer y saldos
-   }
-   ```
-
-2. `registrar` se llama con `origen`:
-   - `CLASE` al cerrar, corregir o registrar dictada: `hecho.alumnos` trae lo declarado. Al corregir ya existe una declaración de esa cita: va una versión nueva.
-   - `FALTA` y `CANCELACION_TARDIA`: lo cobrable de cada alumno está en `cita_estudiante.cargo` y lo del tutor en `cita.pago_tutor_cargo`.
-3. La bandeja del contador llama a `EstadoCitaService.confirmar`, `observar` o `devolver` con el `manager` de **su** transacción, junto con el asiento. Una cancelación tardía sigue `CANCELADA`: se confirma su declaración, no la cita.
-4. Orden de bloqueos: primero el turno de la agenda y después los periodos o cuentas. `EstadoCitaService` toma el turno, así que se llama antes de escribir el asiento.
-5. Lo cerrado antes de la etapa 4 tiene lo declarado en `cita_cierre.enviado`.
-
-El cuadre, el saldo de paquete y la referencia de QR repetida se validan en `registrar`. Aquí solo se comprueba la forma.
+- `registrar` llega con `origen`: `CLASE` al cerrar, corregir o registrar dictada; `FALTA` cuando nadie vino; `CANCELACION_TARDIA` al cancelar fuera de plazo.
+- `retirar` se llama al deshacer una cancelación.
+- Confirmar, observar y devolver mueven la cita con `EstadoCitaService`, dentro de la transacción del asiento. Una cita `CANCELADA` no cambia de estado: se confirma su declaración.
 
 ## Una clase, un registro
 

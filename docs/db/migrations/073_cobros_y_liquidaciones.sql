@@ -160,14 +160,30 @@ DROP TRIGGER IF EXISTS trg_liquidacion_cuadrada ON contabilidad.pago_tutor_detal
 CREATE CONSTRAINT TRIGGER trg_liquidacion_cuadrada AFTER INSERT OR UPDATE ON contabilidad.pago_tutor_detalle
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_exigir_liquidacion_cuadrada();
 
--- Las mismas columnas. Una clase del calendario se paga con la tarifa que se congeló al agendarla.
+-- Todo lo que se debe a un tutor y no está en una liquidación vigente. Las seis primeras columnas son
+-- las de siempre; la tarifa de una clase del calendario es la que se congeló al agendarla, y se suman
+-- los cargos por falta o cancelación tardía. `confirmada`: contabilidad ya la revisó (nula: sin calendario).
 CREATE OR REPLACE VIEW contabilidad.v_pendientes_pago_tutor AS
-SELECT cph.id_clase, cph.id_tutor, cph.hora_llegada, cph.hora_salida,
-       (EXTRACT(EPOCH FROM (cph.hora_salida - cph.hora_llegada)) / 60.0) AS minutos_real,
-       COALESCE((SELECT c.tarifa_tutor_hora FROM servicios_educativos.cita c WHERE c.id_clase = cph.id_clase), pt.pago_por_hora) AS tarifa_hora_actual
-  FROM servicios_educativos.clase_por_hora cph
-  JOIN persona.persona_tutor pt ON pt.id_tutor = cph.id_tutor
- WHERE cph.estado_operativo = 'CERRADA'
-   AND NOT EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d WHERE d.id_clase = cph.id_clase AND d.vigente);
+WITH pendiente AS (
+  SELECT k.id_clase, k.id_tutor, k.hora_llegada, k.hora_salida, COALESCE(c.tarifa_tutor_hora, pt.pago_por_hora)::numeric(12,2) AS tarifa,
+         c.id_cita, 'CLASE' AS concepto, EXTRACT(EPOCH FROM k.hora_salida - k.hora_llegada) AS segundos, NULL::numeric AS cargo
+    FROM servicios_educativos.clase_por_hora k
+    JOIN persona.persona_tutor pt USING (id_tutor)
+    LEFT JOIN servicios_educativos.cita c ON c.id_clase = k.id_clase
+   WHERE k.estado_operativo = 'CERRADA'
+  UNION ALL
+  SELECT NULL, c.id_tutor::int, c.inicio, NULL, c.tarifa_tutor_hora::numeric(12,2), c.id_cita,
+         CASE c.estado WHEN 'CANCELADA' THEN 'CANCELACION_TARDIA' ELSE 'FALTA' END, NULL, c.pago_tutor_cargo
+    FROM servicios_educativos.cita c
+   WHERE c.id_clase IS NULL AND c.pago_tutor_cargo > 0 AND c.estado_registro = 'Activo'
+)
+SELECT p.id_clase, p.id_tutor, p.hora_llegada, p.hora_salida, p.segundos / 60.0 AS minutos_real, p.tarifa AS tarifa_hora_actual,
+       p.id_cita, p.concepto, p.segundos::int AS segundos,
+       COALESCE(p.cargo, round(p.tarifa * p.segundos / 3600, 2))::numeric(12,2) AS importe,
+       CASE WHEN p.id_cita IS NOT NULL THEN EXISTS (SELECT 1 FROM contabilidad.declaracion_cobro d
+                                                     WHERE d.id_cita = p.id_cita AND d.estado = 'CONFIRMADA') END AS confirmada
+  FROM pendiente p
+ WHERE NOT EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d
+                    WHERE d.vigente AND (d.id_clase = p.id_clase OR d.id_cita = p.id_cita));
 
 SELECT seguridad.fn_auditar_tabla('contabilidad.recibo_cobro');

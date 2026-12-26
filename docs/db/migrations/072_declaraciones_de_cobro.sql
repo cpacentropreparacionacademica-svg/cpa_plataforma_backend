@@ -20,9 +20,25 @@
 -- su explicación: nadie comprobó que lo enviado cuadrara, y adivinarlo sería inventar un cobro.
 -- Idempotente.
 
-SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.cita', 'servicios_educativos.cita_estudiante',
+-- Las tablas y el turno de la agenda, juntos o nada: esperar uno con el otro tomado interbloquea
+-- con quien escribe una clase mientras se migra.
+DO $do$
+DECLARE
+  v_limite constant timestamptz := clock_timestamp() + interval '40 seconds';
+BEGIN
+  LOOP
+    BEGIN
+      PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.cita', 'servicios_educativos.cita_estudiante',
   'contabilidad.transaccion', 'contabilidad.transaccion_venta', 'contabilidad.paquete_movimiento',
   'persona.persona_estudiante', 'persona.persona_tutor'], 'SHARE ROW EXCLUSIVE');
+      IF pg_try_advisory_xact_lock(6001, 1) THEN EXIT; END IF;
+      RAISE EXCEPTION USING ERRCODE = '55P03', MESSAGE = 'La agenda está ocupada.';
+    EXCEPTION WHEN lock_not_available THEN
+      IF clock_timestamp() > v_limite THEN RAISE; END IF;
+    END;
+    PERFORM pg_sleep(0.05 + random() * 0.2);
+  END LOOP;
+END $do$;
 
 CREATE TABLE IF NOT EXISTS contabilidad.referencia_qr (
   referencia     varchar(80) PRIMARY KEY,
@@ -184,8 +200,6 @@ SELECT seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass)
   FROM unnest(ARRAY['referencia_qr', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;
 
 -- ── Lo que ya había ──────────────────────────────────────────────────────────────────────
-
-SELECT servicios_educativos.fn_agenda_turno();
 
 INSERT INTO contabilidad.declaracion_cobro (numero, id_cita, id_tutor, origen, fecha, declarada_por, declarada_motivo, id_usuario_creador)
 SELECT infraestructura.fn_siguiente_numero('DC', c.inicio::date), c.id_cita, c.id_tutor,

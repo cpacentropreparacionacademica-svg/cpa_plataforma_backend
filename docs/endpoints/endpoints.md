@@ -781,3 +781,20 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `PUT citas/:id/descuentos`, `feriados`, `GET choques-previos` | Coordinación y administración |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
+
+## Cobros
+
+Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. Detalle en `src/modules/cobros/README.md`.
+
+| Ruta | Uso |
+| --- | --- |
+| `GET declaraciones`, `GET declaraciones/:id`, `GET declaraciones/:id/historial` | Bandeja «Por confirmar», con el asiento propuesto |
+| `PUT declaraciones/:id/recibido`, `POST declaraciones/:id/confirmar`, `/observar`, `/devolver`, `POST declaraciones/confirmar` | Contar, confirmar una o hasta 50, observar y deshacer |
+| `GET` y `POST paquetes`, `GET paquetes/:id`, `POST paquetes/:id/prorrogar`, `/anular`, `POST paquetes/vencer` | Paquetes por horas y su kardex |
+| `GET deudas`, `GET deudas/:id`, `POST deudas/:id/cobros` | Deudas por antigüedad, estado de cuenta y pagos parciales |
+| `GET rendicion`, `GET rendicion/:id`, `POST rendicion/:id/cobros` | Efectivo en manos de cada tutor y faltantes |
+| `GET recibos/:id`, `POST recibos/:id/anular` | Recibos de cobro |
+| `GET` y `POST liquidaciones`, `POST liquidaciones/previa`, `POST liquidaciones/:id/aprobar`, `/pagar`, `/anular` | Pago a tutores |
+| `GET cobranza`, `GET cuadre` | Resumen y auxiliares contra el mayor |
+
+`GET /api/tutor/efectivo`: lo que el tutor tiene por rendir.

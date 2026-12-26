@@ -95,6 +95,15 @@ describe('Falta y cancelación tardía', () => {
       ['FALTA', '33.75'],
       ['FALTA', '33.75'],
     ]);
+    // La vista de siempre dice lo mismo: suma los cargos y no mira la tarifa de hoy.
+    await s.e.sql(`UPDATE persona.persona_tutor SET pago_por_hora = 99 WHERE id_tutor = $1`, [s.tutorAna]);
+    const vista = await s.e.sql(
+      `SELECT concepto, importe::text, tarifa_hora_actual::text AS tarifa, confirmada FROM contabilidad.v_pendientes_pago_tutor WHERE id_tutor = $1`,
+      [s.tutorAna],
+    );
+    expect(vista).toEqual(
+      [1, 2].map(() => ({ concepto: 'FALTA', importe: '33.75', tarifa: '45.00', confirmada: true })),
+    );
   });
 
   it('la cancelación tardía se observa y se corrige aunque la clase siga cancelada; deshecha, se retira', async () => {

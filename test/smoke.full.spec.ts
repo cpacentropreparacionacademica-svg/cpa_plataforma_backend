@@ -50,6 +50,7 @@ const EXPECTED_OFFICIAL_GROUP_CODES = [
   '4.2',
   '4.2.01',
   '4.2.02',
+  '4.4',
   '5',
   '5.1',
   '5.2',
@@ -102,6 +103,7 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '4.1.07.001',
   '4.2.01.001',
   '4.2.02.001',
+  '4.4.001',
   '5.1.001',
   '5.2.001',
   '5.2.002',
@@ -395,6 +397,7 @@ describe('CPA Plataforma - smoke FULL sistema interno', () => {
          FROM contabilidad.cuenta
         WHERE COALESCE(estado_registro, 'Activo') IN ('Activo', 'ACTIVO', 'activo')
           AND codigo NOT LIKE '1.1.02.01.E%'
+          AND codigo NOT LIKE '1.1.02.02.T%'
           AND codigo NOT LIKE '1.1.03.E%'
           AND codigo NOT LIKE '2.1.06.E%'
           AND codigo NOT LIKE '2.1.03.T%'

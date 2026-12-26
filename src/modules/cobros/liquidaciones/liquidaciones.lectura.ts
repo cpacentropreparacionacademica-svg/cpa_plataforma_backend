@@ -32,31 +32,17 @@ export interface LiquidacionFila {
   id_transaccion_pago: string | null;
 }
 
-/** Tiempo real × tarifa. Solo se redondea el importe, al centavo. */
-const IMPORTE = (segundos: string, tarifa: string) => `round(${tarifa} * ${segundos} / 3600, 2)`;
-
 /**
- * Lo que se le debe pagar y todavía no está en otra liquidación. Con calendario, solo lo que
- * contabilidad ya confirmó: hasta entonces la clase puede observarse.
+ * Lo que se le debe pagar y todavía no está en otra liquidación, con la tarifa que se congeló al
+ * agendar. Con calendario, solo lo que contabilidad ya confirmó: hasta entonces puede observarse.
  */
 const PENDIENTES = `
-  SELECT c.id_cita::text, c.id_clase::text, c.numero AS numero_clase, d.origen AS concepto, d.fecha::text,
-         t.segundos, c.tarifa_tutor_hora::text AS tarifa_hora,
-         CASE WHEN d.origen = 'CLASE' THEN ${IMPORTE('t.segundos', 'c.tarifa_tutor_hora')} ELSE COALESCE(c.pago_tutor_cargo, 0) END::numeric(12,2)::text AS importe,
-         c.fin_sin_confirmar, true AS con_calendario
-    FROM contabilidad.declaracion_cobro d
-    JOIN servicios_educativos.cita c USING (id_cita)
-    LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
-    LEFT JOIN LATERAL (SELECT EXTRACT(EPOCH FROM k.hora_salida - k.hora_llegada)::int AS segundos) t ON true
-   WHERE d.id_tutor = $1 AND d.fecha BETWEEN $2 AND $3 AND d.estado = 'CONFIRMADA'
-     AND NOT EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle x WHERE x.vigente AND (x.id_cita = c.id_cita OR x.id_clase = c.id_clase))
-     AND (d.origen = 'CLASE' OR COALESCE(c.pago_tutor_cargo, 0) > 0)
-  UNION ALL
-  SELECT NULL, v.id_clase::text, NULL, 'CLASE', v.hora_llegada::date::text, (v.minutos_real * 60)::int, v.tarifa_hora_actual::text,
-         ${IMPORTE('(v.minutos_real * 60)', 'v.tarifa_hora_actual')}::numeric(12,2)::text, false, false
-    FROM contabilidad.v_pendientes_pago_tutor v
-   WHERE v.id_tutor = $1 AND v.hora_llegada::date BETWEEN $2 AND $3 AND v.minutos_real > 0
-     AND NOT EXISTS (SELECT 1 FROM servicios_educativos.cita c WHERE c.id_clase = v.id_clase)
+  SELECT v.id_cita::text, v.id_clase::text, c.numero AS numero_clase, v.concepto, COALESCE(c.inicio, v.hora_llegada)::date::text AS fecha,
+         v.segundos, v.tarifa_hora_actual::text AS tarifa_hora, v.importe::text,
+         COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, v.id_cita IS NOT NULL AS con_calendario
+    FROM contabilidad.v_pendientes_pago_tutor v LEFT JOIN servicios_educativos.cita c USING (id_cita)
+   WHERE v.id_tutor = $1 AND COALESCE(c.inicio, v.hora_llegada)::date BETWEEN $2 AND $3
+     AND CASE WHEN v.id_cita IS NULL THEN v.segundos > 0 ELSE v.confirmada END
    ORDER BY 5, 2`;
 
 const COLUMNAS = `p.id_pago_tutor::text AS id, p.numero, p.version_registro AS version_fila,

@@ -166,7 +166,8 @@ CREATE OR REPLACE TRIGGER trg_proteger_paquete BEFORE UPDATE OR DELETE ON contab
 
 CREATE TABLE IF NOT EXISTS contabilidad.prepago_sin_horas (
   id_cuenta     bigint PRIMARY KEY REFERENCES contabilidad.cuenta (id_cuenta),
-  id_estudiante bigint NOT NULL REFERENCES persona.persona_estudiante (id_persona),
+  -- Con movimientos, la ficha ya no se borra: la retiene la cuenta. Sin ellos, esta fila no debe estorbar.
+  id_estudiante bigint NOT NULL REFERENCES persona.persona_estudiante (id_persona) ON DELETE CASCADE,
   importe       numeric(14,2) NOT NULL DEFAULT 0
 );
 COMMENT ON TABLE contabilidad.prepago_sin_horas IS
@@ -177,8 +178,8 @@ SELECT a.id_cuenta, MIN(a.id_persona_estudiante), SUM(m.haber - m.debe)
   FROM (SELECT DISTINCT id_cuenta, id_persona_estudiante FROM contabilidad.cuenta_asignacion
          WHERE entidad_tipo = 'ESTUDIANTE_PAQUETE_DIFERIDO' AND id_persona_estudiante IS NOT NULL) a
   JOIN contabilidad.v_movimiento_contable m USING (id_cuenta)
- GROUP BY a.id_cuenta
-ON CONFLICT (id_cuenta) DO NOTHING;
+ WHERE NOT EXISTS (SELECT 1 FROM contabilidad.prepago_sin_horas s WHERE s.id_cuenta = a.id_cuenta)
+ GROUP BY a.id_cuenta;
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_movimiento_de_paquete()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
