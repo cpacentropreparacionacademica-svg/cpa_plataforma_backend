@@ -159,6 +159,37 @@ it('con SQL directo tampoco se inventa un cierre que no coincide con la caja', a
   expect((await t.cerrar(ana, 10)).status).toBe(201);
 });
 
+/** Si alguien está vendiendo o anulando en la caja de hoy: un cierre tendría que esperar. */
+async function cajaOcupada(cajero: number): Promise<boolean> {
+  const [{ ocupada }] = await t.e.sql(
+    `SELECT NOT pg_try_advisory_xact_lock(hashtextextended(
+       format('cpa.caja:%s/%s/%s', $1::bigint, $2::bigint, $3::date - DATE '2000-01-01'), 0)) AS ocupada`,
+    [cajero, t.tienda, HOY],
+  );
+  return ocupada as boolean;
+}
+
+it('un cierre espera a la anulación que ya empezó', async () => {
+  const ana = await t.cajero();
+  const venta = await t.vender(ana, 10);
+  const otra = t.e.db.createQueryRunner();
+  await otra.connect();
+  await otra.startTransaction();
+  try {
+    await otra.query(
+      `INSERT INTO contabilidad.transaccion (tipo_transaccion, sub_tipo_transaccion, fecha_transaccion, glosa,
+         id_transaccion_revertida, motivo_reversion, fecha_reversion)
+       VALUES ('VENTA', 'REVERSO', $2::date, 'En curso', $1, 'Prueba', now())`,
+      [venta, HOY],
+    );
+    expect(await cajaOcupada(ana)).toBe(true);
+  } finally {
+    await otra.rollbackTransaction();
+    await otra.release();
+  }
+  expect(await cajaOcupada(ana)).toBe(false);
+});
+
 it('quien anula no toma la caja mientras espera la mercadería: con un cierre en medio la venta se detendría', async () => {
   const ana = await t.cajero();
   const venta = await t.vender(ana, 10);
@@ -176,11 +207,7 @@ it('quien anula no toma la caja mientras espera la mercadería: con un cierre en
     await pausa(300);
     const anula = t.anular(venta).then((r) => r);
     await pausa(300);
-    const [{ ocupada }] = await t.e.sql(
-      `SELECT NOT pg_try_advisory_xact_lock(hashtextextended(
-         format('cpa.caja:%s/%s/%s', $1::bigint, $2::bigint, $3::date - DATE '2000-01-01'), 0)) AS ocupada`,
-      [ana, t.tienda, HOY],
-    );
+    const ocupada = await cajaOcupada(ana);
     const cierra = t.cerrar(ana, 10, { motivo_diferencia: 'Prueba' }).then((r) => r);
     await pausa(300);
     await otra.commitTransaction();
