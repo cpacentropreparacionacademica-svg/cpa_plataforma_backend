@@ -13,7 +13,7 @@ export interface Traslado {
 
 /**
  * Otra versión de lo declarado que solo mueve un importe de una columna a otra: la suma sigue
- * siendo la misma. Lo contado, el QR y las horas reservadas no cambian.
+ * siendo la misma. Lo que pasaría a deuda se cubre antes con lo que haya pagado de más. Lo contado, el QR y las horas reservadas no cambian.
  */
 export async function otraVersion(
   manager: EntityManager,
@@ -28,16 +28,18 @@ export async function otraVersion(
   );
   await manager.query(`SELECT set_config('cpa.evento', '', true), set_config('cpa.motivo', '', true)`);
   const conTraslado = COLUMNAS.map(
-    (columna) => `${columna}${columna === de ? ' - traslado' : ''}${columna === a ? ' + traslado' : ''}`,
+    (columna) =>
+      `${columna}${columna === de ? ' - traslado' : ''}${columna === a ? ' + traslado' : ''}${columna === 'debe' ? ' - cubierto' : ''}`,
   );
   await manager.query(
     `INSERT INTO contabilidad.declaracion_alumno
        (id_declaracion, version, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-        descuento_motivo, descuento_por, ${COLUMNAS.join(', ')})
+        queda_a_favor, descuento_motivo, descuento_por, ${COLUMNAS.join(', ')})
      SELECT id_declaracion, version + 1, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-            descuento_motivo, descuento_por, ${conTraslado.join(', ')}
-       FROM (SELECT *, CASE WHEN id_estudiante = $3 THEN COALESCE($4::numeric, ${de}) ELSE 0 END AS traslado
-               FROM contabilidad.declaracion_alumno WHERE id_declaracion = $1 AND version = $2) a`,
+            queda_a_favor - cubierto, descuento_motivo, descuento_por, ${conTraslado.join(', ')}
+       FROM (SELECT x.*, ${a === 'debe' ? 'LEAST(x.queda_a_favor, x.traslado)' : '0'} AS cubierto
+               FROM (SELECT *, CASE WHEN id_estudiante = $3 THEN COALESCE($4::numeric, ${de}) ELSE 0 END AS traslado
+                       FROM contabilidad.declaracion_alumno WHERE id_declaracion = $1 AND version = $2) x) a`,
     [declaracion.id, declaracion.version, idEstudiante, importe ?? null],
   );
 }

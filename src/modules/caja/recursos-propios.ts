@@ -100,6 +100,7 @@ export const MIS_PAQUETES: RecursoPropio = {
     qr: 'p.qr',
     referencia_qr: 'p.referencia_qr',
     debe: 'p.debe',
+    queda_a_favor: 'p.queda_a_favor',
     fecha: 'p.fecha_venta::text',
     vence: 'p.vence::text',
     estado: 'p.estado',

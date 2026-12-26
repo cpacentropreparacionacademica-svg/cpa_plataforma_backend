@@ -18,10 +18,11 @@ import {
   siguienteNumero,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
+import { exigirQuedaAFavor } from '../dominio/cuadre';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import type { CobrarDto } from './deudas.dto';
 import { DeudasLectura, Partida } from './deudas.lectura';
-import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor } from './saldo-a-favor';
+import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor, juntarSaldos } from './saldo-a-favor';
 
 /** De quién es la deuda que se cobra. */
 type Deudor = { tipo: 'ALUMNO' | 'TUTOR'; id: string };
@@ -43,10 +44,14 @@ export class CobrosService {
       const esAlumno = deudor.tipo === 'ALUMNO';
       const [efectivo, qr] = [cuerpo.efectivo, cuerpo.qr].map(aCentavos);
       const aFavor = aCentavos(cuerpo.saldo_a_favor);
+      const queda = aCentavos(cuerpo.queda_a_favor);
       const total = efectivo + qr + aFavor;
       const referencia = cuerpo.referencia_qr?.trim() || null;
       if (total === 0) throw falta('efectivo', 'Indica cuánto paga en efectivo, por QR o con su saldo a favor.');
-      if (aFavor && !esAlumno) throw regla('REGLA_NO_CUMPLIDA', 'saldo_a_favor', 'El saldo a favor es de los alumnos.');
+      if (aFavor + queda && !esAlumno) {
+        const campo = aFavor ? 'saldo_a_favor' : 'queda_a_favor';
+        throw regla('REGLA_NO_CUMPLIDA', campo, 'El saldo a favor es de los alumnos.');
+      }
       if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
 
@@ -58,7 +63,7 @@ export class CobrosService {
       const pendientes = (
         await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
       ).filter(({ saldo }) => !saldo.startsWith('-'));
-      const elegidas = this.repartir(cuerpo, pendientes, total);
+      const elegidas = this.repartir(cuerpo, pendientes, { total, queda, aFavor });
       const reciente = pendientes.filter(({ id }) => elegidas[id]).at(-1);
       if (reciente && fecha < reciente.fecha) {
         throw regla('FECHA_INVALIDA', 'fecha', `El pago no puede ser anterior a la deuda (${reciente.fecha}).`);
@@ -78,13 +83,14 @@ export class CobrosService {
         movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'BANCO_QR'), debe: qr / 100, haber: 0 });
       }
       const cuenta = await this.cuentas.de(manager, esAlumno ? 'CXC_ALUMNO' : 'CXC_TUTOR', deudor.id);
-      // Gastar lo que tenía a favor y cancelar lo que debe es la misma cuenta: entra y sale.
-      if (aFavor) movimientos.push({ id_cuenta: cuenta, debe: aFavor / 100, haber: 0 });
-      movimientos.push({ id_cuenta: cuenta, debe: 0, haber: total / 100 });
-      const partidas = {
-        cobradas: elegidas,
-        aFavor: aFavor ? await elegirSaldoAFavor(manager, deudor.id, fecha, aFavor) : {},
-      };
+      const saldo = await elegirSaldoAFavor(manager, deudor.id, fecha, aFavor);
+      const pasivo = aFavor - saldo.enDeuda;
+      const cuentaAFavor = pasivo + queda ? await this.cuentas.de(manager, 'SALDO_A_FAVOR', deudor.id) : 0;
+      if (pasivo) movimientos.push({ id_cuenta: cuentaAFavor, debe: pasivo / 100, haber: 0 });
+      if (saldo.enDeuda) movimientos.push({ id_cuenta: cuenta, debe: saldo.enDeuda / 100, haber: 0 });
+      movimientos.push({ id_cuenta: cuenta, debe: 0, haber: (total - queda) / 100 });
+      if (queda) movimientos.push({ id_cuenta: cuentaAFavor, debe: 0, haber: queda / 100 });
+      const partidas = juntarSaldos([saldo, { cobradas: elegidas, aFavor: {}, enDeuda: 0 }]);
       const { transaccion } = await conPartidas(manager, partidas, () =>
         this.asientos.crear(
           manager,
@@ -101,8 +107,8 @@ export class CobrosService {
       );
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.recibo_cobro
-           (numero, id_estudiante, id_tutor, fecha, efectivo, qr, referencia_qr, observacion, id_transaccion, id_usuario_creador, saldo_a_favor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id_recibo::text AS id`,
+           (numero, id_estudiante, id_tutor, fecha, efectivo, qr, referencia_qr, observacion, id_transaccion, id_usuario_creador, saldo_a_favor, queda_a_favor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id_recibo::text AS id`,
         [
           numero,
           esAlumno ? deudor.id : null,
@@ -115,6 +121,7 @@ export class CobrosService {
           transaccion.id_transaccion,
           idPersona,
           aImporte(aFavor),
+          aImporte(queda),
         ],
       )) as Array<{ id: string }>;
       await numerarAsientos(manager);
@@ -122,14 +129,20 @@ export class CobrosService {
     });
   }
 
-  /** Cuánto va a cada partida. No se admite pagar de más: ese dinero sería un anticipo sin destino. */
-  private repartir({ aplicar }: CobrarDto, pendientes: Partida[], total: number): Record<string, string> {
+  /** Cuánto va a cada partida. Pagar de más solo se admite si se confirma que queda a favor. */
+  private repartir(
+    { aplicar }: CobrarDto,
+    pendientes: Partida[],
+    pago: { total: number; queda: number; aFavor: number },
+  ): Record<string, string> {
     const saldos = new Map(pendientes.map(({ id, saldo }) => [id, aCentavos(saldo)]));
     const deuda = [...saldos.values()].reduce((suma, saldo) => suma + saldo, 0);
     if (deuda === 0) throw conflicto('SIN_DEUDA', 'No tiene nada pendiente de pago.');
-    if (total > deuda) {
-      throw regla('PAGO_MAYOR_A_LA_DEUDA', 'efectivo', `Debe Bs ${aImporte(deuda)} y paga Bs ${aImporte(total)}.`);
-    }
+    exigirQuedaAFavor(
+      { sobra: Math.max(pago.total - deuda, 0), queda: pago.queda, corresponde: deuda, usaOtro: pago.aFavor > 0 },
+      (mensaje, campo, datos) => regla('PAGO_MAYOR_A_LA_DEUDA', campo ?? 'efectivo', mensaje, undefined, datos),
+    );
+    const total = pago.total - pago.queda;
     const reparto: Record<string, string> = {};
     if (!aplicar) {
       let queda = total;
@@ -152,7 +165,11 @@ export class CobrosService {
     });
     const suma = aplicar.reduce((acumulado, { importe }) => acumulado + aCentavos(importe), 0);
     if (suma !== total) {
-      throw regla('PAGO_NO_CUADRA', 'aplicar', `Paga Bs ${aImporte(total)} y repartiste Bs ${aImporte(suma)}.`);
+      throw regla(
+        'PAGO_NO_CUADRA',
+        'aplicar',
+        `Para la deuda hay Bs ${aImporte(total)} y repartiste Bs ${aImporte(suma)}.`,
+      );
     }
     return reparto;
   }

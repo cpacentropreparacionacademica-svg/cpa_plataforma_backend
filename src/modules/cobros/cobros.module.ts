@@ -13,6 +13,7 @@ import { SaldoDeclaradoService } from './declaraciones/saldo-declarado.service';
 import { CobrosService } from './deudas/cobros.service';
 import { DeudasController } from './deudas/deudas.controller';
 import { DeudasLectura } from './deudas/deudas.lectura';
+import { DevolucionesService } from './deudas/devoluciones.service';
 import { LiquidacionesController } from './liquidaciones/liquidaciones.controller';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
@@ -56,6 +57,7 @@ import { ReversionService } from './reversion.service';
     DeclaracionesLectura,
     DeclaracionesService,
     DeudasLectura,
+    DevolucionesService,
     EstadoCitaService,
     LiquidacionesLectura,
     LiquidacionesService,

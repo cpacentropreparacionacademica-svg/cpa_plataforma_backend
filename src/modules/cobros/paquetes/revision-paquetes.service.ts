@@ -43,7 +43,9 @@ export class RevisionPaquetesService {
         );
       }
       const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
-      const [efectivo, qr, debe, precio] = [fila.efectivo, fila.qr, fila.debe, fila.precio].map(aCentavos);
+      const [efectivo, qr, debe, precio, queda] = [
+        ...[fila.efectivo, fila.qr, fila.debe, fila.precio, fila.queda_a_favor],
+      ].map(aCentavos);
       const { id: alumno } = fila.alumno;
       const idTransaccion = await this.asiento.crear(manager, sesion.idPersona, {
         fecha,
@@ -55,6 +57,7 @@ export class RevisionPaquetesService {
           { id_cuenta: qr && (await this.cuentas.operativa(manager, 'BANCO_QR')), debe: qr, haber: 0 },
           { id_cuenta: debe && (await this.cuentas.de(manager, 'CXC_ALUMNO', alumno)), debe, haber: 0 },
           { id_cuenta: await this.cuentas.de(manager, 'PAQUETE', alumno), debe: 0, haber: precio },
+          { id_cuenta: queda && (await this.cuentas.de(manager, 'SALDO_A_FAVOR', alumno)), debe: 0, haber: queda },
         ],
       });
       await this.anotar(manager, id, 'CONFIRMACION', fecha, sesion.idPersona, null, idTransaccion);

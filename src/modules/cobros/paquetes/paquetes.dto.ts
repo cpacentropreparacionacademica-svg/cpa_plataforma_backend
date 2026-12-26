@@ -26,6 +26,11 @@ export class PagoPaqueteDto {
   @IsOptional()
   @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
   debe?: string;
+
+  /** Lo que pagó por encima y se confirma dejar a su favor: tiene que ser exactamente la diferencia. */
+  @IsOptional()
+  @EsImporte('Lo que queda a favor debe ser un importe con hasta dos decimales.')
+  queda_a_favor?: string;
 }
 
 export class CorregirPaqueteDto extends PagoPaqueteDto {

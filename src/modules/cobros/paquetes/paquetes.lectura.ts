@@ -17,6 +17,8 @@ export interface PaqueteFila {
   efectivo: string;
   qr: string;
   debe: string;
+  /** Lo que se pagó por encima del precio y quedará a favor del alumno al confirmar. */
+  queda_a_favor: string;
   referencia_qr: string | null;
   fecha_venta: string;
   vence: string | null;
@@ -48,7 +50,7 @@ const DESDE = `contabilidad.paquete_alumno p JOIN persona.persona alumno ON alum
   LEFT JOIN infraestructura.tienda ti ON ti.id_tienda = p.id_tienda
   LEFT JOIN contabilidad.asiento_numero n ON n.id_transaccion = p.id_transaccion`;
 const COLUMNAS = `p.id_paquete_alumno::text AS id, p.numero, p.version_registro AS version_fila, json_build_object('id', p.id_estudiante::text, 'nombre', ${nombreDe('alumno')}) AS alumno,
-  p.nombre, p.minutos, p.precio::text, p.efectivo::text, p.qr::text, p.debe::text, p.referencia_qr, p.fecha_venta::text, p.vence::text,
+  p.nombre, p.minutos, p.precio::text, p.efectivo::text, p.qr::text, p.debe::text, p.queda_a_favor::text, p.referencia_qr, p.fecha_venta::text, p.vence::text,
   ${ESTADO} AS estado, p.reservados, p.usados, p.vencidos,
   p.motivo_observado,
   json_build_object('por', p.id_usuario_creador::text, 'nombre', ${nombreDe('vendedor')}, 'id_tienda', p.id_tienda::text, 'tienda', ti.nombre) AS vendido,

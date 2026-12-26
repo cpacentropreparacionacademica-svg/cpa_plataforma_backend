@@ -124,6 +124,7 @@ const PROCESOS: Proceso[] = [
     {
       ver: 'CONTABILIDAD.DEUDA_ALUMNO.READ',
       cobrar: 'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
+      devolver: 'CONTABILIDAD.TRANSACCION.REVERT',
       anular: 'CONTABILIDAD.TRANSACCION.REVERT',
     },
   ],

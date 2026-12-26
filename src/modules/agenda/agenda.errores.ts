@@ -25,5 +25,5 @@ export const falta = (field: string, mensaje: string, index?: number) =>
 export const parametro = (field: string, mensaje: string) =>
   new ErrorNegocio(HttpStatus.BAD_REQUEST, mensaje, { code: 'PARAMETRO_INVALIDO', field });
 
-export const regla = (code: string, field: string, mensaje: string, index?: number) =>
-  new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, mensaje, { code, field, index });
+export const regla = (code: string, field: string, mensaje: string, index?: number, datos?: Datos) =>
+  new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, mensaje, { code, field, index, datos });

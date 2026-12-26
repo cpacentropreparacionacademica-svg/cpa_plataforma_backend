@@ -88,7 +88,7 @@ export class BandejaService {
         `SELECT a.version, json_agg(json_build_object('id', a.id_estudiante::text, 'nombre', ${nombreDe('p')}, 'falta', a.falta,
                   'precio', a.precio::text, 'efectivo', a.efectivo::text, 'qr', a.qr::text, 'referencia_qr', a.referencia_qr,
                   'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text,
-                  'saldo_a_favor', a.saldo_a_favor::text, 'debe', a.debe::text,
+                  'saldo_a_favor', a.saldo_a_favor::text, 'debe', a.debe::text, 'queda_a_favor', a.queda_a_favor::text,
                   'descuento', a.descuento::text, 'por_autorizar', a.por_autorizar::text) ORDER BY a.id_estudiante) AS alumnos
            FROM contabilidad.declaracion_alumno a JOIN persona.persona p ON p.id_persona = a.id_estudiante
           WHERE a.id_declaracion = $1 GROUP BY a.version ORDER BY a.version`,

@@ -17,6 +17,7 @@ import {
   siguienteNumero,
   versionDeFila,
 } from '../cobros.comun';
+import { exigirQuedaAFavor } from '../dominio/cuadre';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarEnCaja, deshacerEnCaja, tiendaDeQuienVende } from './caja-paquetes';
 import type { CorregirPaqueteDto, PagoPaqueteDto, VenderPaqueteDto } from './paquetes.dto';
@@ -65,8 +66,8 @@ export class VentaPaquetesService {
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.paquete_alumno
            (numero, id_estudiante, id_paquete, nombre, minutos, precio, efectivo, qr, referencia_qr, debe, fecha_venta, vence,
-            id_tienda, observacion, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id_paquete_alumno::text AS id`,
+            id_tienda, observacion, id_usuario_creador, queda_a_favor)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id_paquete_alumno::text AS id`,
         [
           numero,
           cuerpo.id_estudiante,
@@ -83,6 +84,7 @@ export class VentaPaquetesService {
           idTienda,
           cuerpo.observacion?.trim() || null,
           idPersona,
+          aImporte(pago.queda),
         ],
       )) as Array<{ id: string }>;
       await manager.query(
@@ -118,9 +120,12 @@ export class VentaPaquetesService {
       const cambia = pago.efectivo !== aCentavos(fila.efectivo) || pago.qr !== aCentavos(fila.qr);
       if (cambia) await deshacerEnCaja(manager, id, hoy, idPersona);
       await manager.query(
-        `UPDATE contabilidad.paquete_alumno SET efectivo = $2, qr = $3, referencia_qr = $4, debe = $5, id_usuario_modificacion = $6
+        `UPDATE contabilidad.paquete_alumno SET efectivo = $2, qr = $3, referencia_qr = $4, debe = $5, id_usuario_modificacion = $6, queda_a_favor = $7
           WHERE id_paquete_alumno = $1`,
-        [id, aImporte(pago.efectivo), aImporte(pago.qr), pago.referencia, aImporte(pago.debe), idPersona],
+        [
+          ...[id, aImporte(pago.efectivo), aImporte(pago.qr), pago.referencia, aImporte(pago.debe), idPersona],
+          aImporte(pago.queda),
+        ],
       );
       if (cambia) await cobrarEnCaja(manager, id, hoy, idPersona);
       await manager.query(
@@ -134,16 +139,18 @@ export class VentaPaquetesService {
 
   private pago(cuerpo: PagoPaqueteDto, precio: number) {
     const [efectivo, qr, debe] = [cuerpo.efectivo, cuerpo.qr, cuerpo.debe].map(aCentavos);
-    if (efectivo + qr + debe !== precio) {
-      throw regla(
-        'PAGO_NO_CUADRA',
-        'efectivo',
-        `Lo pagado suma Bs ${aImporte(efectivo + qr + debe)} y el paquete vale Bs ${aImporte(precio)}.`,
-      );
+    const queda = aCentavos(cuerpo.queda_a_favor);
+    const sobra = efectivo + qr + debe - precio;
+    if (sobra < 0) {
+      const mensaje = `Lo pagado suma Bs ${aImporte(precio + sobra)} y el paquete vale Bs ${aImporte(precio)}.`;
+      throw regla('PAGO_NO_CUADRA', 'efectivo', mensaje, undefined, { faltan: aImporte(-sobra) });
     }
+    exigirQuedaAFavor({ sobra, queda, corresponde: precio, usaOtro: debe > 0 }, (mensaje, campo, datos) =>
+      regla('PAGO_NO_CUADRA', campo ?? 'efectivo', mensaje, undefined, datos),
+    );
     const referencia = cuerpo.referencia_qr?.trim() || null;
     if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
-    return { efectivo, qr, debe, referencia: qr > 0 ? referencia : null };
+    return { efectivo, qr, debe, queda, referencia: qr > 0 ? referencia : null };
   }
 
   private async producto(

@@ -5,6 +5,7 @@ export type Concepto =
   | 'BANCO_QR'
   | 'PAQUETE'
   | 'SALDO_A_FAVOR'
+  | 'SALDO_EN_DEUDA'
   | 'CXC_ALUMNO'
   | 'CXC_TUTOR'
   | 'DESCUENTO'
@@ -30,7 +31,11 @@ export interface AlumnoDelAsiento {
   costo_paquete: string;
   /** Dinero que el alumno ya tenía a favor: baja lo que el centro le debía. */
   saldo_a_favor: string;
+  /** Parte de ese saldo que un asiento manual dejó en su cuenta por cobrar. */
+  saldo_en_deuda: string;
   debe: string;
+  /** Lo que pagó de más y se confirmó dejar a su favor: no es ingreso, el centro se lo debe. */
+  queda_a_favor: string;
   descuento: string;
   /** Solo en la propuesta: con algo por autorizar no se confirma. */
   por_autorizar: string;
@@ -64,17 +69,29 @@ export function lineasDeDeclaracion(
       aCentavos(costo_paquete),
       0,
     ]),
-    // Antes que la deuda: el mayor gasta el saldo elegido con esta línea y no con la otra.
-    ...alumnos.map(({ id, saldo_a_favor }): [Concepto, string, number, number] => [
+    ...alumnos.map(({ id, saldo_a_favor, saldo_en_deuda }): [Concepto, string, number, number] => [
       'SALDO_A_FAVOR',
       id,
-      aCentavos(saldo_a_favor),
+      aCentavos(saldo_a_favor) - aCentavos(saldo_en_deuda),
+      0,
+    ]),
+    // Antes que la deuda: el mayor gasta el saldo elegido con esta línea y no con la otra.
+    ...alumnos.map(({ id, saldo_en_deuda }): [Concepto, string, number, number] => [
+      'SALDO_EN_DEUDA',
+      id,
+      aCentavos(saldo_en_deuda),
       0,
     ]),
     ...alumnos.map(({ id, debe }): [Concepto, string, number, number] => ['CXC_ALUMNO', id, aCentavos(debe), 0]),
     ['CXC_TUTOR', idTutor, Math.max(-diferencia, 0), 0],
     ['DESCUENTO', null, suma('descuento') + suma('por_autorizar'), 0],
     ['INGRESO', null, 0, ingreso],
+    ...alumnos.map(({ id, queda_a_favor }): [Concepto, string, number, number] => [
+      'SALDO_A_FAVOR',
+      id,
+      0,
+      aCentavos(queda_a_favor),
+    ]),
     ['SOBRANTE', null, 0, Math.max(diferencia, 0)],
   ];
   return lineas

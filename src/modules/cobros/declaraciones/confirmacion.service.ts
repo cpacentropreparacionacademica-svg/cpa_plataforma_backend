@@ -19,7 +19,7 @@ import {
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
-import { conPartidas, elegirSaldoAFavor } from '../deudas/saldo-a-favor';
+import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
@@ -218,21 +218,26 @@ export class ConfirmacionService {
       aImporte(
         consumos.filter((c) => c.id_estudiante === id).reduce((total, { valor }) => total + aCentavos(valor), 0),
       );
+    // Con el dinero que ya existía el día de la clase, aunque se asiente otro: es el que se apartó.
+    const elegidos = new Map<string, SaldoElegido>();
+    for (const { id, saldo_a_favor } of fila.alumnos) {
+      elegidos.set(id, await elegirSaldoAFavor(manager, id, fila.fecha, aCentavos(saldo_a_favor)));
+    }
     const lineas = lineasDeDeclaracion(
-      fila.alumnos.map((alumno) => ({ ...alumno, costo_paquete: costoDe(alumno.id) })),
+      fila.alumnos.map((alumno) => ({
+        ...alumno,
+        costo_paquete: costoDe(alumno.id),
+        saldo_en_deuda: aImporte(elegidos.get(alumno.id)?.enDeuda ?? 0),
+      })),
       fila.tutor.id,
       contado.efectivo,
     );
 
     let idTransaccion: string | null = null;
     if (lineas.length) {
-      const aFavor: Record<string, string> = {};
-      for (const { id, saldo_a_favor } of fila.alumnos) {
-        Object.assign(aFavor, await elegirSaldoAFavor(manager, id, fecha, aCentavos(saldo_a_favor)));
-      }
       const movimientos = await this.cuentas.movimientos(manager, lineas);
       await manager.query(`SELECT set_config('cpa.paquete_motor', 'si', true)`);
-      const { transaccion } = await conPartidas(manager, { aFavor }, () =>
+      const { transaccion } = await conPartidas(manager, juntarSaldos(elegidos.values()), () =>
         this.asientos.crear(
           manager,
           {

@@ -59,6 +59,11 @@ export class AlumnoCierreDto {
   @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
   debe?: string;
 
+  /** Lo que pagó por encima y se confirma dejar a su favor: tiene que ser exactamente la diferencia. */
+  @IsOptional()
+  @EsImporte('Lo que queda a favor debe ser un importe con hasta dos decimales.')
+  queda_a_favor?: string;
+
   /** Lo que se acordó cobrar en vez del precio de lista. Ausente: vale lo que ya estaba acordado. */
   @IsOptional()
   @EsImporte('El total acordado debe ser un importe con hasta dos decimales.')

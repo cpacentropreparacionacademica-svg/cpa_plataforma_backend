@@ -813,6 +813,7 @@ Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. De
 | `GET deudas`, `GET deudas/:id`, `POST deudas/:id/cobros` | Deudas por antigüedad, estado de cuenta con el saldo a favor, y pagos parciales |
 | `GET rendicion`, `GET rendicion/:id`, `POST rendicion/:id/cobros` | Efectivo en manos de cada tutor y faltantes |
 | `GET recibos/:id`, `POST recibos/:id/anular` | Recibos de cobro |
+| `POST deudas/:id/devoluciones`, `GET devoluciones/:id`, `POST devoluciones/:id/anular` | Devolver en efectivo el saldo a favor de un alumno, y anularlo |
 | `GET` y `POST liquidaciones`, `POST liquidaciones/previa`, `POST liquidaciones/:id/aprobar`, `/pagar`, `/anular` | Pago a tutores |
 | `GET rebajas` | Rebajas por tutor: cuánto, quién, por qué y lo que falta autorizar |
 | `GET cobranza`, `GET cuadre` | Resumen y auxiliares contra el mayor |

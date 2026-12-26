@@ -8,6 +8,7 @@ import { bloquearAlumnos, bloquearTutor, conflicto, exigirClave, exigirOtraPerso
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
+import { DevolucionesService } from './deudas/devoluciones.service';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
 import { soltarQr } from './pagos-qr/reparto-qr';
@@ -17,7 +18,7 @@ import { ReservasService } from './paquetes/reservas.service';
 import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
 import { SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
 
-type Tipo = 'DECLARACION' | 'PAQUETE' | 'VENCIMIENTO' | 'RECIBO' | 'DEVENGO' | 'PAGO';
+type Tipo = 'DECLARACION' | 'PAQUETE' | 'VENCIMIENTO' | 'RECIBO' | 'DEVOLUCION' | 'DEVENGO' | 'PAGO';
 interface Documento {
   tipo: Tipo;
   id: string;
@@ -36,6 +37,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     private readonly declaraciones: DeclaracionesLectura,
     private readonly paquetes: PaquetesLectura,
     private readonly deudas: DeudasLectura,
+    private readonly devoluciones: DevolucionesService,
     private readonly liquidaciones: LiquidacionesLectura,
     private readonly procesoLiquidacion: LiquidacionesService,
     private readonly revisionPaquetes: RevisionPaquetesService,
@@ -90,6 +92,13 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     });
   }
 
+  anularDevolucion(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+    return this.ejecutar('devolucion.anular', id, cuerpo, solicitud, async (manager) => {
+      await this.revertir(manager, (await this.devoluciones.una(manager, id)).id_asiento, idPersona, cuerpo);
+      return this.devoluciones.una(manager, id);
+    });
+  }
+
   /** Un paso por vez: lo pagado vuelve a aprobado, y lo aprobado o en borrador queda anulado. */
   anularLiquidacion(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('liquidacion.anular', id, cuerpo, solicitud, async (manager) => {
@@ -128,6 +137,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
           `El paquete ${numero} tiene horas usadas, reservadas o vencidas. Anula primero esos documentos.`,
         );
       }
+    } else if (tipo === 'DEVOLUCION') {
+      await bloquearAlumnos(manager, [(await this.devoluciones.una(manager, id)).alumno.id]);
     } else if (tipo === 'RECIBO') {
       const { de, titular } = (await this.deudas.recibo(manager, id)) as unknown as {
         de: string;
@@ -146,7 +157,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   async despues(manager: EntityManager, idTransaccion: string, anulado: Anulado): Promise<void> {
     const documento = await this.documento(manager, idTransaccion);
-    if (!documento) return;
+    // Al anular una devolución, el mayor repone el saldo: no hay nada más que restituir.
+    if (!documento || documento.tipo === 'DEVOLUCION') return;
     const { tipo, id, numero } = documento;
     if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
@@ -173,6 +185,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
        UNION ALL SELECT 'VENCIMIENTO', p.id_paquete_alumno::text, p.numero FROM contabilidad.paquete_movimiento k
                    JOIN contabilidad.paquete_alumno p USING (id_paquete_alumno) WHERE k.id_transaccion = $1 AND k.tipo = 'VENCIMIENTO'
        UNION ALL SELECT 'RECIBO', id_recibo::text, numero FROM contabilidad.recibo_cobro WHERE id_transaccion = $1
+       UNION ALL SELECT 'DEVOLUCION', id_devolucion::text, numero FROM contabilidad.devolucion_saldo WHERE id_transaccion = $1
        UNION ALL SELECT 'DEVENGO', id_pago_tutor::text, numero FROM contabilidad.pago_tutor WHERE id_transaccion_devengo = $1
        UNION ALL SELECT 'PAGO', id_pago_tutor::text, numero FROM contabilidad.pago_tutor WHERE id_transaccion_pago = $1`,
       [idTransaccion],

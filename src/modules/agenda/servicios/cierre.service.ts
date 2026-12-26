@@ -20,7 +20,7 @@ import type { SesionAgenda } from './sesion-agenda.service';
 
 const EN_BLANCO = {
   ...{ falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, qr_total: null, minutos_paquete: 0 },
-  ...{ saldo_a_favor: '0.00', debe: '0.00' },
+  ...{ saldo_a_favor: '0.00', debe: '0.00', queda_a_favor: '0.00' },
 };
 const ABIERTAS: Array<'EN_CURSO' | 'OBSERVADA'> = ['EN_CURSO', 'OBSERVADA'];
 const nadieVino = (alumnos: AlumnoCierreDto[]) => alumnos.every(({ falta: falto }) => falto);
@@ -262,12 +262,18 @@ export class CierreService {
   }
 }
 
-/** Si administración rechazó parte de la rebaja, lo que se envió ya no suma: esa parte se debe. */
+/** Si administración rechazó parte de la rebaja, lo que se envió ya no suma: sale de lo que pagó de más o se debe. */
 function conRechazo(enviado: AlumnoCierreDto | undefined, acordado: string | null): AlumnoCierreDto | undefined {
   if (!enviado?.total_acordado || enviado.falta || acordado === null) return enviado;
   const rechazado = aCentavos(acordado) - aCentavos(enviado.total_acordado);
   if (rechazado <= 0) return enviado;
-  return { ...enviado, total_acordado: acordado, debe: aImporte(aCentavos(enviado.debe) + rechazado) };
+  const cubre = Math.min(rechazado, aCentavos(enviado.queda_a_favor));
+  return {
+    ...enviado,
+    total_acordado: acordado,
+    queda_a_favor: aImporte(aCentavos(enviado.queda_a_favor) - cubre),
+    debe: aImporte(aCentavos(enviado.debe) + rechazado - cubre),
+  };
 }
 
 /** Un borrador puede estar a medias. */

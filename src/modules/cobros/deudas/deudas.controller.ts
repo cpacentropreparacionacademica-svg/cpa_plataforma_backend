@@ -10,8 +10,9 @@ import { RebajasLectura } from '../reportes/rebajas.lectura';
 import { ReportesCobrosService } from '../reportes/reportes.service';
 import { ReversionService } from '../reversion.service';
 import { CobrosService } from './cobros.service';
-import { CobrarDto } from './deudas.dto';
+import { CobrarDto, DevolverSaldoDto } from './deudas.dto';
 import { DeudasLectura } from './deudas.lectura';
+import { DevolucionesService } from './devoluciones.service';
 
 /** Lo que deben alumnos y tutores, sus cobros y los reportes de cobranza. */
 @ApiTags('cobros')
@@ -25,6 +26,7 @@ export class DeudasController {
     private readonly reportes: ReportesCobrosService,
     private readonly reversion: ReversionService,
     private readonly rebajas: RebajasLectura,
+    private readonly devoluciones: DevolucionesService,
   ) {}
 
   @Get('deudas')
@@ -47,6 +49,34 @@ export class DeudasController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.cobros.cobrar(String(solicitud.idUsuario), { tipo: 'ALUMNO', id }, datos, solicitud);
+  }
+
+  /** Entregarle en efectivo lo que pagó de más. Lo hace quien puede anular un cobro. */
+  @Post('deudas/:id/devoluciones')
+  @RequirePermission('CONTABILIDAD.TRANSACCION.REVERT')
+  devolverSaldo(
+    @Param('id') id: string,
+    @Body(cuerpo(DevolverSaldoDto)) datos: Readonly<DevolverSaldoDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.devoluciones.devolver(String(solicitud.idUsuario), id, datos, solicitud);
+  }
+
+  @Get('devoluciones/:id')
+  @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
+  devolucion(@Param('id') id: string) {
+    return this.devoluciones.una(this.dataSource, id);
+  }
+
+  @Post('devoluciones/:id/anular')
+  @HttpCode(200)
+  @RequirePermission('CONTABILIDAD.TRANSACCION.REVERT')
+  anularDevolucion(
+    @Param('id') id: string,
+    @Body(cuerpo(MotivoDto)) datos: Readonly<MotivoDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.reversion.anularDevolucion(String(solicitud.idUsuario), id, datos, solicitud);
   }
 
   @Get('rendicion')

@@ -103,8 +103,8 @@ export class ReportesCobrosService {
            WHERE ${PENDIENTE}) AS efectivo_por_rendir,
          (SELECT COALESCE(SUM(saldo), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta WHERE entidad_tipo = 'TUTOR_CXC') AS faltantes_de_tutores,
          (SELECT COALESCE(SUM(saldo), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta WHERE entidad_tipo = 'ESTUDIANTE_CXC') AS deuda_de_alumnos,
-         (SELECT COALESCE(-SUM(saldo), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta
-           WHERE entidad_tipo = 'ESTUDIANTE_CXC' AND saldo < 0) AS saldo_a_favor_de_alumnos,
+         (SELECT COALESCE(SUM(abs(saldo)), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta
+           WHERE (entidad_tipo = 'ESTUDIANTE_CXC' AND saldo < 0) OR (entidad_tipo = 'ESTUDIANTE_A_FAVOR' AND saldo > 0)) AS saldo_a_favor_de_alumnos,
          (SELECT json_build_object('paquetes', COUNT(*), 'importe', COALESCE(SUM(precio), 0)::numeric(14,2)::text)
             FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')) AS paquetes_por_confirmar,
          (SELECT COALESCE(SUM(precio - valor_usado), 0)::numeric(14,2)::text FROM contabilidad.paquete_alumno WHERE estado = 'VIGENTE') AS paquetes_por_usar,

@@ -26,6 +26,7 @@ export interface LineaDeclarada {
   valor_paquete: string;
   saldo_a_favor: string;
   debe: string;
+  queda_a_favor: string;
   descuento: string;
   descuento_motivo: string | null;
   descuento_por: string | null;
@@ -39,7 +40,8 @@ export function valorDeMinutos(precio: number, minutosClase: number, minutos: nu
 
 /**
  * Comprueba lo declarado por un alumno. Tiene que sumar exactamente lo que corresponde cobrar:
- * lo que falta no se convierte solo en deuda ni en descuento, porque nadie lo habría decidido.
+ * lo que falta no se convierte solo en deuda ni en descuento, porque nadie lo habría decidido. Lo
+ * que sobra tampoco queda a favor si no se confirma: podría ser un error al escribir.
  */
 export function cuadrarAlumno(
   declarado: AlumnoCierreDto,
@@ -65,16 +67,19 @@ export function cuadrarAlumno(
     throw noCuadra(`Son demasiados minutos de paquete: hay que cubrir Bs ${aImporte(porCubrir)}.`, index);
   }
   const paquete = valorDeMinutos(condiciones.precio, minutosClase, minutos, porCubrir);
-  const diferencia = porCubrir - (efectivo + qr + paquete + aFavor + debe);
-  if (diferencia !== 0) {
-    const cuanto = aImporte(Math.abs(diferencia));
+  const queda = aCentavos(declarado.queda_a_favor);
+  const sobra = efectivo + qr + paquete + aFavor + debe - porCubrir;
+  if (sobra < 0) {
+    const faltan = aImporte(-sobra);
     throw noCuadra(
-      diferencia > 0
-        ? `Faltan Bs ${cuanto} para llegar a Bs ${aImporte(porCubrir)}. Si no los pagó, anótalos en «Debe».`
-        : `Sobran Bs ${cuanto}: corresponde cobrar Bs ${aImporte(porCubrir)}.`,
+      `Faltan Bs ${faltan} para llegar a Bs ${aImporte(porCubrir)}. Si no los pagó, anótalos en «Debe».`,
       index,
+      { faltan },
     );
   }
+  exigirQuedaAFavor({ sobra, queda, corresponde: porCubrir, usaOtro: debe + aFavor > 0 }, (mensaje, campo, datos) =>
+    regla('DECLARACION_NO_CUADRA', campo ?? 'alumnos', mensaje, index, datos),
+  );
   return {
     id_estudiante: condiciones.idEstudiante,
     falta: falto,
@@ -86,6 +91,7 @@ export function cuadrarAlumno(
     valor_paquete: aImporte(paquete),
     saldo_a_favor: aImporte(aFavor),
     debe: aImporte(debe),
+    queda_a_favor: aImporte(queda),
     descuento: aImporte(descuento - porAutorizar),
     descuento_motivo: descuento ? condiciones.descuentoMotivo : null,
     descuento_por: descuento ? condiciones.descuentoPor : null,
@@ -93,8 +99,39 @@ export function cuadrarAlumno(
   };
 }
 
-const noCuadra = (mensaje: string, index: number): ErrorNegocio =>
-  regla('DECLARACION_NO_CUADRA', 'alumnos', mensaje, index);
+/**
+ * Lo que se paga de más queda a favor del alumno solo si quien cobra lo confirma, escribiendo cuánto.
+ * Sin eso es el mismo rechazo de siempre, con la diferencia. En centavos.
+ */
+export function exigirQuedaAFavor(
+  pago: { sobra: number; queda: number; corresponde: number; /** También debe algo o usa saldo. */ usaOtro: boolean },
+  rechazo: (mensaje: string, campo: 'queda_a_favor' | null, datos: { sobran: string }) => Error,
+): void {
+  const { sobra, queda, corresponde, usaOtro } = pago;
+  const datos = { sobran: aImporte(sobra) };
+  if (queda === 0 && sobra === 0) return;
+  if (queda === 0) {
+    const mensaje = `Sobran Bs ${datos.sobran}: corresponde cobrar Bs ${aImporte(corresponde)}. Si los pagó de más, confirma que quedan a su favor.`;
+    throw rechazo(mensaje, null, datos);
+  }
+  if (queda !== sobra) {
+    throw rechazo(
+      `Pusiste Bs ${aImporte(queda)} a favor y sobran Bs ${datos.sobran}. Revisa lo cobrado.`,
+      'queda_a_favor',
+      datos,
+    );
+  }
+  if (usaOtro) {
+    throw rechazo(
+      'Si pagó de más, no puede quedar debiendo ni usar su saldo en el mismo cobro.',
+      'queda_a_favor',
+      datos,
+    );
+  }
+}
+
+const noCuadra = (mensaje: string, index: number, datos?: Record<string, string>): ErrorNegocio =>
+  regla('DECLARACION_NO_CUADRA', 'alumnos', mensaje, index, datos);
 
 /** La misma referencia escrita con espacios, guiones o minúsculas es el mismo pago. */
 export const normalizarReferencia = (referencia: string): string =>

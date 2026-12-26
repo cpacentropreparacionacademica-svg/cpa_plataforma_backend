@@ -14,6 +14,7 @@ De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el pa
 | `caja_paquete`                            | Lo que un paquete dejó o sacó de la caja de quien lo vendió                                                            |
 | `prepago_sin_horas`                       | Prepago anterior que no compró horas                                                                                   |
 | `recibo_cobro`                            | Cobro de una deuda o entrega de un faltante                                                                            |
+| `devolucion_saldo`                        | Efectivo entregado a un alumno de su saldo a favor                                                                     |
 | `pago_tutor`, `pago_tutor_detalle`        | Liquidación y sus clases. `vigente` impide pagar una clase dos veces                                                   |
 | `pago_qr`, `pago_qr_parte`                | Cada pago por QR, de cuánto fue y qué parte usa cada documento                                                         |
 
@@ -21,15 +22,15 @@ De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el pa
 
 `dominio/asiento-declaracion.ts` arma las líneas. La vista previa y la confirmación usan la misma función.
 
-| Debe                                              | Haber                             |
-| ------------------------------------------------- | --------------------------------- |
-| Caja: efectivo **recibido**                       | Ingreso por clases                |
-| Banco: QR                                         | Sobrante de caja, si llegó de más |
-| Paquetes del alumno: costo de sus horas           |                                   |
-| Por cobrar al alumno: lo que debe                 |                                   |
-| Por cobrar al tutor: efectivo faltante            |                                   |
-| Descuentos                                        |                                   |
-| Por cobrar al alumno: el saldo a favor que se usó |                                   |
+| Debe                                             | Haber                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------- |
+| Caja: efectivo **recibido**                      | Ingreso por clases                                         |
+| Banco: QR                                        | Sobrante de caja, si llegó de más                          |
+| Paquetes del alumno: costo de sus horas          |                                                            |
+| Por cobrar al alumno: lo que debe                |                                                            |
+| Por cobrar al tutor: efectivo faltante           |                                                            |
+| Descuentos                                       |                                                            |
+| Saldo a favor del alumno (2.1.07): lo que se usó | Saldo a favor del alumno: lo que pagó de más y se confirmó |
 
 Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: así el prepago llega a cero cuando se acaban los minutos.
 
@@ -40,7 +41,8 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Un paquete se vende sin asiento y queda por confirmar. Sus horas ya se reservan, pero la clase no se confirma antes que él. Quien lo vendió o corrigió no lo confirma. Observado, no admite más reservas.
 - Lo que cobra un cajero entra a su caja al vender. Confirmar no la toca; corregir y anular dejan otro movimiento.
 - Un pago por QR se reparte entre clases, paquetes y recibos sin pasar de su total (`pagos-qr/reparto-qr.ts`; la base lo repite). Sin total escrito, el pago es lo declarado. Lo escrito solo lo corrige contabilidad.
-- El saldo a favor son las partidas negativas del alumno. Nunca se usa solo: se elige, queda apartado al declararlo y se gasta al confirmar. No sirve para una clase anterior a ese dinero.
+- Pagar de más se admite solo con `queda_a_favor` igual a la diferencia (`exigirQuedaAFavor`). Nace con el asiento, en la cuenta de pasivo del alumno: no es ingreso.
+- El saldo a favor es ese pasivo más lo que un asiento manual haya dejado de más en su cuenta por cobrar (partidas negativas); `fn_partidas_a_favor` los junta. Nunca se usa solo: se elige, queda apartado al declararlo y se gasta al confirmar. No sirve para una clase anterior a ese dinero. Quien puede anular un cobro puede devolverlo en efectivo.
 - Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
@@ -59,6 +61,26 @@ Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702)
 ## Cuadre
 
 `v_cuadre_auxiliares` compara cada auxiliar con su cuenta y `v_incidencias_cobros` busca documentos que no coinciden con su asiento. Las dos deben salir vacías de diferencias; `test/etapa4/propiedades.spec.ts` lo comprueba tras cientos de operaciones al azar. `SIN_TITULAR` es un saldo anterior que no está a nombre de nadie: se informa y no descuadra.
+
+## Lo que espera al contador en una gestión
+
+Para la lista de control del cierre de gestión: `$1` primer día, `$2` último día. Cuenta declaraciones y paquetes por confirmar u observados. `test/etapa4/devolver-saldo.spec.ts` ejecuta este mismo texto.
+
+<!-- control -->
+
+```sql
+SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0) AS importe,
+       (ARRAY_AGG(x.numero ORDER BY x.fecha, x.numero))[1:5] AS ejemplos
+  FROM (SELECT d.numero, d.fecha,
+               (SELECT COALESCE(SUM(a.efectivo + a.qr), 0) FROM contabilidad.declaracion_alumno a
+                 WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version) AS importe
+          FROM contabilidad.declaracion_cobro d
+         WHERE d.estado IN ('POR_CONFIRMAR', 'OBSERVADA') AND d.fecha BETWEEN $1::date AND $2::date
+        UNION ALL
+        SELECT p.numero, p.fecha_venta, p.efectivo + p.qr
+          FROM contabilidad.paquete_alumno p
+         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date) x
+```
 
 ## Por confirmar con el contador
 

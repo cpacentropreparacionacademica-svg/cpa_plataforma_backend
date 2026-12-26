@@ -5,7 +5,8 @@ import { AlumnoDeCita, llaveDeSaldo } from '../../agenda/union-cobro';
 import type { Db } from '../cobros.comun';
 
 /**
- * Saldo a favor de un alumno: dinero que pagó de más y todavía no usó. Son sus partidas negativas.
+ * Saldo a favor de un alumno: dinero que pagó de más y todavía no usó. Está en su cuenta de pasivo; lo
+ * que dejó un asiento manual, en su cuenta por cobrar. Para quien cobra es uno solo.
  * Nunca se usa solo: quien cobra lo elige. Al declararlo en una clase queda apartado; se gasta al
  * confirmar, y anular el asiento lo devuelve.
  */
@@ -34,32 +35,44 @@ export async function exigirSaldoAFavor(
   if (centavos > aCentavos(saldo)) throw insuficiente(aCentavos(saldo), centavos, index);
 }
 
-/**
- * De qué partidas sale. Primero la más reciente que ya existía ese día: las anteriores sirven
- * también para las clases más viejas que todavía esperan.
- */
+export interface SaldoElegido {
+  /** Partidas de su cuenta de pasivo. */
+  cobradas: Record<string, string>;
+  /** Partidas negativas de su cuenta por cobrar, y cuánto suman en centavos. */
+  aFavor: Record<string, string>;
+  enDeuda: number;
+}
+
+/** De qué partidas sale. Lo decide la base, igual que para el asiento propuesto. */
 export async function elegirSaldoAFavor(
   db: Db,
   idEstudiante: string,
   fecha: string,
   centavos: number,
-): Promise<Record<string, string>> {
-  const elegidas: Record<string, string> = {};
-  if (!centavos) return elegidas;
+): Promise<SaldoElegido> {
+  const elegido: SaldoElegido = { cobradas: {}, aFavor: {}, enDeuda: 0 };
+  if (!centavos) return elegido;
   const partidas = (await db.query(
-    `SELECT id_partida::text AS id, (-saldo)::text AS saldo FROM contabilidad.partida_abierta
-      WHERE entidad_tipo = 'ESTUDIANTE_CXC' AND id_estudiante = $1 AND saldo < 0 AND fecha <= $2::date
-      ORDER BY fecha DESC, id_partida DESC`,
-    [idEstudiante, fecha],
-  )) as Array<{ id: string; saldo: string }>;
+    `SELECT id_partida::text AS id, importe::text, en_deuda FROM contabilidad.fn_elegir_saldo_a_favor($1, $2::date, $3::numeric)`,
+    [idEstudiante, fecha, aImporte(centavos)],
+  )) as Array<{ id: string; importe: string; en_deuda: boolean }>;
   let falta = centavos;
-  for (const { id, saldo } of partidas) {
-    const parte = Math.min(aCentavos(saldo), falta);
-    if (parte) elegidas[id] = aImporte(parte);
-    falta -= parte;
+  for (const { id, importe, en_deuda } of partidas) {
+    elegido[en_deuda ? 'aFavor' : 'cobradas'][id] = importe;
+    if (en_deuda) elegido.enDeuda += aCentavos(importe);
+    falta -= aCentavos(importe);
   }
   if (falta) throw insuficiente(centavos - falta, centavos);
-  return elegidas;
+  return elegido;
+}
+
+export function juntarSaldos(elegidos: Iterable<SaldoElegido>): Pick<SaldoElegido, 'cobradas' | 'aFavor'> {
+  const todos = { cobradas: {}, aFavor: {} };
+  for (const { cobradas, aFavor } of elegidos) {
+    Object.assign(todos.cobradas, cobradas);
+    Object.assign(todos.aFavor, aFavor);
+  }
+  return todos;
 }
 
 /** El asiento que se cree dentro cancela esas partidas y gasta ese saldo a favor, y no otros. */
