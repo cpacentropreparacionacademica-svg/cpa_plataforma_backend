@@ -205,7 +205,8 @@ export class LiquidacionesService {
   async soltarClases(manager: EntityManager, id: string, idPersona: string): Promise<void> {
     await manager.query(`UPDATE contabilidad.pago_tutor_detalle SET vigente = false WHERE id_pago_tutor = $1`, [id]);
     await manager.query(
-      `UPDATE contabilidad.pago_tutor SET estado_pago = 'ANULADO', id_usuario_modificacion = $2 WHERE id_pago_tutor = $1`,
+      `UPDATE contabilidad.pago_tutor SET estado_pago = 'ANULADO', id_usuario_modificacion = $2, fecha_modificacion = servicios_educativos.fn_agenda_ahora()
+        WHERE id_pago_tutor = $1`,
       [id, idPersona],
     );
   }

@@ -1,5 +1,14 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
 export class AplicarDto {
@@ -21,6 +30,11 @@ export class DevolverSaldoDto {
   @IsOptional()
   @EsFecha('La fecha no es válida.')
   fecha?: string | null;
+
+  /** Ya hay uno igual registrado hace un momento y se confirma que este es otro. */
+  @IsOptional()
+  @IsBoolean({ message: 'Confirma si es otro o deja de enviarlo.' })
+  es_otra?: boolean;
 }
 
 /** Sin `aplicar`, el cobro cancela lo más antiguo. */
@@ -69,4 +83,9 @@ export class CobrarDto {
   @ValidateNested({ each: true })
   @Type(() => AplicarDto)
   aplicar?: AplicarDto[];
+
+  /** Ya hay uno igual registrado hace un momento y se confirma que este es otro. */
+  @IsOptional()
+  @IsBoolean({ message: 'Confirma si es otro o deja de enviarlo.' })
+  es_otra?: boolean;
 }

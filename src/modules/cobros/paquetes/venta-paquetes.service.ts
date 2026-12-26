@@ -18,11 +18,18 @@ import {
   versionDeFila,
 } from '../cobros.comun';
 import { exigirQuedaAFavor } from '../dominio/cuadre';
+import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarEnCaja, deshacerEnCaja, tiendaDeQuienVende } from './caja-paquetes';
 import type { CorregirPaqueteDto, PagoPaqueteDto, VenderPaqueteDto } from './paquetes.dto';
 import { PaquetesLectura } from './paquetes.lectura';
 import { exigirSuyo, SesionPaquetes } from './sesion-paquetes';
+
+/** Como se dice: 48 min, 10 h, 1 h 30 min. */
+function enHoras(minutos: number): string {
+  const [horas, resto] = [Math.floor(minutos / 60), minutos % 60];
+  return [horas ? `${horas} h` : '', resto ? `${resto} min` : ''].filter(Boolean).join(' ');
+}
 
 interface Producto {
   id: string | null;
@@ -59,6 +66,9 @@ export class VentaPaquetesService {
 
       await this.exigirAlumno(manager, cuerpo.id_estudiante);
       await bloquearAlumnos(manager, [cuerpo.id_estudiante]);
+      await exigirSinRepetir(manager, 'PAQUETE', cuerpo.es_otra, [
+        ...[cuerpo.id_estudiante, producto.id, producto.minutos, aImporte(producto.precio), fecha],
+      ]);
       const numero = await siguienteNumero(manager, 'PQ', fecha);
       await asignarQr(manager, numero, idPersona, [
         { referencia: pago.referencia ?? '', importe: pago.qr, total: cuerpo.qr_total },
@@ -165,10 +175,9 @@ export class VentaPaquetesService {
         throw falta('id_paquete', 'Elige un paquete del catálogo. Uno a medida lo vende administración.');
       if (!cuerpo.minutos) throw falta('minutos', 'Elige un paquete del catálogo o indica cuántos minutos lleva.');
       if (!aCentavos(cuerpo.precio)) throw falta('precio', 'Indica el precio del paquete.');
-      const horas = Math.round((cuerpo.minutos / 60) * 100) / 100;
       return {
         id: null,
-        nombre: `Paquete de ${horas} h`,
+        nombre: `Paquete de ${enHoras(cuerpo.minutos)}`,
         minutos: cuerpo.minutos,
         precio: aCentavos(cuerpo.precio),
         dias: porDefecto,

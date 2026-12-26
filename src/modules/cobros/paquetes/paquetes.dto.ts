@@ -1,4 +1,15 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
 const VERSION = 'Falta la versión del paquete que estabas viendo.';
@@ -105,6 +116,11 @@ export class VenderPaqueteDto extends PagoPaqueteDto {
   @IsString({ message: 'La observación debe ser un texto.' })
   @MaxLength(200, { message: 'La observación es demasiado larga.' })
   observacion?: string | null;
+
+  /** Ya hay uno igual registrado hace un momento y se confirma que este es otro. */
+  @IsOptional()
+  @IsBoolean({ message: 'Confirma si es otro o deja de enviarlo.' })
+  es_otra?: boolean;
 }
 
 export class ProrrogarPaqueteDto {

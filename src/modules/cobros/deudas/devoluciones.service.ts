@@ -18,6 +18,7 @@ import {
   siguienteNumero,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
+import { exigirSinRepetir } from '../posible-repetido';
 import type { DevolverSaldoDto } from './deudas.dto';
 import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor } from './saldo-a-favor';
 
@@ -44,6 +45,7 @@ export class DevolucionesService {
       ])) as unknown[];
       if (!alumno.length) throw noEncontrado(que);
       await bloquearAlumnos(manager, [idEstudiante]);
+      await exigirSinRepetir(manager, 'DEVOLUCION', cuerpo.es_otra, [idEstudiante, fecha, aImporte(importe)]);
       // Lo apartado para una clase sin confirmar no se devuelve.
       await exigirSaldoAFavor(manager, { idEstudiante, fecha }, importe);
       const saldo = await elegirSaldoAFavor(manager, idEstudiante, fecha, importe);

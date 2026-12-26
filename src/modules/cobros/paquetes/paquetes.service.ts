@@ -9,6 +9,7 @@ import {
   bloquearAlumnos,
   conflicto,
   exigirClave,
+  exigirNoSerAlumno,
   fechaDeDocumento,
   hoyDe,
   numerarAsientos,
@@ -34,6 +35,7 @@ export class PaquetesService {
     return this.idempotencia.ejecutar('paquete.prorrogar', solicitud, { id, ...cuerpo }, async (manager) => {
       const vence = exigirFecha(cuerpo.vence, 'vence');
       const { alumno } = await this.lectura.uno(manager, id);
+      exigirNoSerAlumno(sesion.idPersona, [alumno.id]);
       await bloquearAlumnos(manager, [alumno.id]);
       const paquete = await this.lectura.uno(manager, id);
       exigirConfirmado(paquete);

@@ -110,10 +110,11 @@ BEGIN
   UPDATE contabilidad.partida_abierta SET aplicado = aplicado + p_importe WHERE id_partida = p_partida;
 END $fn$;
 
--- Los asientos vigentes que usaron una partida: signo 1, los que la cobraron; -1, los que gastaron ese saldo a favor.
+-- Lo vigente que usó una partida: signo 1, lo que la cobró; -1, lo que gastó ese saldo a favor.
+-- La 079, cuando ya existen los documentos de cobro, los nombra en lugar de sus asientos.
 CREATE OR REPLACE FUNCTION contabilidad.fn_partida_usada_en(p_partida bigint, p_signo integer)
 RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
-  SELECT string_agg(COALESCE(n.numero, s.id_transaccion::text), ', ' ORDER BY s.id_transaccion)
+  SELECT string_agg('el asiento ' || COALESCE(n.numero, s.id_transaccion::text), ', ' ORDER BY s.id_transaccion)
     FROM (SELECT a.id_transaccion FROM contabilidad.partida_aplicacion a JOIN contabilidad.transaccion t USING (id_transaccion)
            WHERE a.id_partida = p_partida AND sign(a.importe) = p_signo
              AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = t.id_transaccion)
@@ -171,7 +172,7 @@ BEGIN
              SELECT 1 FROM contabilidad.partida_aplicacion a
               WHERE a.id_partida = p.id_partida AND a.id_transaccion = v_asiento.id_transaccion) THEN
           RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_partida_con_cobros',
-            MESSAGE = format('De este saldo a favor ya se usaron Bs %s (asiento %s). Anula primero ese documento.', -p.aplicado,
+            MESSAGE = format('De este saldo a favor ya se usaron Bs %s en %s. Anula primero ese documento.', -p.aplicado,
               contabilidad.fn_partida_usada_en(p.id_partida, -1));
         END IF;
         v_parte := LEAST(-p.saldo, v_resto);
@@ -211,9 +212,9 @@ BEGIN
               WHERE a.id_partida = p.id_partida AND a.id_transaccion = v_asiento.id_transaccion) THEN
           RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_partida_con_cobros',
             MESSAGE = format(CASE v_titular.entidad_tipo
-                WHEN 'ESTUDIANTE_A_FAVOR' THEN 'De este saldo a favor ya se usaron Bs %s (asiento %s). Anula primero ese documento.'
-                WHEN 'TUTOR_CXP' THEN 'Sobre este saldo ya se registró un pago de Bs %s (asiento %s). Anula primero ese documento.'
-                ELSE 'Sobre este saldo ya se registró un cobro de Bs %s (asiento %s). Anula primero ese documento.' END, p.aplicado,
+                WHEN 'ESTUDIANTE_A_FAVOR' THEN 'De este saldo a favor ya se usaron Bs %s en %s. Anula primero ese documento.'
+                WHEN 'TUTOR_CXP' THEN 'Sobre este saldo ya se registró un pago de Bs %s en %s. Anula primero ese documento.'
+                ELSE 'Sobre este saldo ya se registró un cobro de Bs %s en %s. Anula primero ese documento.' END, p.aplicado,
               contabilidad.fn_partida_usada_en(p.id_partida, 1));
         END IF;
         v_parte := LEAST(p.saldo, v_resto);

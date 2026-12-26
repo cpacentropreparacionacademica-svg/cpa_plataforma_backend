@@ -4,6 +4,8 @@
 --     su saldo quedaría a nombre de otra persona sin ningún asiento que lo explique.
 --   * Índices para ir de un asiento a su documento: el estado de cuenta de un alumno lo busca una
 --     vez por movimiento.
+--   * Lo que impide deshacer un cobro se nombra por su documento (recibo, clase, paquete…), que es
+--     lo que la persona ve y puede anular; por su asiento, solo si es manual.
 -- Datos: no cambia ninguno.
 -- Idempotente.
 
@@ -16,6 +18,23 @@ CREATE INDEX IF NOT EXISTS ix_pago_tutor_devengo ON contabilidad.pago_tutor (id_
   WHERE id_transaccion_devengo IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_pago_tutor_pago ON contabilidad.pago_tutor (id_transaccion_pago)
   WHERE id_transaccion_pago IS NOT NULL;
+
+-- De la 070, ahora con los documentos.
+CREATE OR REPLACE FUNCTION contabilidad.fn_partida_usada_en(p_partida bigint, p_signo integer)
+RETURNS text LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT string_agg(COALESCE(
+           (SELECT 'el recibo ' || r.numero FROM contabilidad.recibo_cobro r WHERE r.id_transaccion = s.id_transaccion),
+           (SELECT 'la devolución ' || v.numero FROM contabilidad.devolucion_saldo v WHERE v.id_transaccion = s.id_transaccion),
+           (SELECT 'la declaración ' || d.numero FROM contabilidad.declaracion_cobro d WHERE d.id_transaccion = s.id_transaccion),
+           (SELECT 'el paquete ' || q.numero FROM contabilidad.paquete_alumno q WHERE q.id_transaccion = s.id_transaccion),
+           (SELECT 'el pago ' || l.numero FROM contabilidad.pago_tutor l
+             WHERE s.id_transaccion IN (l.id_transaccion_devengo, l.id_transaccion_pago) LIMIT 1),
+           'el asiento ' || COALESCE(n.numero, s.id_transaccion::text)), ', ' ORDER BY s.id_transaccion)
+    FROM (SELECT a.id_transaccion FROM contabilidad.partida_aplicacion a JOIN contabilidad.transaccion t USING (id_transaccion)
+           WHERE a.id_partida = p_partida AND sign(a.importe) = p_signo
+             AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = t.id_transaccion)
+           GROUP BY 1) s LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
+$fn$;
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_titular_estable()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$

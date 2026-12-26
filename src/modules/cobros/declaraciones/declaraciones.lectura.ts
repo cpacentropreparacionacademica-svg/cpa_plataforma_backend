@@ -54,7 +54,7 @@ export interface DeclaracionFila {
   correccion_fin: { hora_anotada: string; motivo: string } | null;
   declarada: { por: string; en: string };
   confirmada: { por: string; en: string } | null;
-  /** Personas que no pueden confirmarla: quienes la declararon alguna vez y el propio tutor. */
+  /** Personas que no pueden confirmarla: quienes la declararon alguna vez, el propio tutor y sus alumnos. */
   declarantes: string[];
 }
 
@@ -142,7 +142,9 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
        CASE WHEN d.confirmada_por IS NOT NULL THEN json_build_object('por', ${nombreDe('pc')}, 'en', ${instante('d.confirmada_en')}) END AS confirmada,
        ARRAY(SELECT DISTINCT v.id_usuario::text FROM contabilidad.declaracion_evento v
               WHERE v.id_declaracion = d.id_declaracion AND v.tipo IN ('DECLARADA', 'CORREGIDA') AND v.id_usuario IS NOT NULL
-             UNION SELECT t.id_persona::text) AS declarantes
+             UNION SELECT t.id_persona::text
+             UNION SELECT a.id_estudiante::text FROM contabilidad.declaracion_alumno a
+              WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version) AS declarantes
   FROM elegidas d
   JOIN servicios_educativos.cita c USING (id_cita)
   LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase

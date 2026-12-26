@@ -90,6 +90,12 @@ export const versionDeFila = (actual: unknown) =>
 export const separacion = (mensaje: string) =>
   new ErrorNegocio(HttpStatus.FORBIDDEN, mensaje, { code: 'SEPARACION_DE_FUNCIONES' });
 
+/** El alumno también puede trabajar en el centro: su propio dinero lo atiende otra persona. */
+export function exigirNoSerAlumno(idPersona: string | undefined, alumnos: string[]): void {
+  if (idPersona === undefined || !alumnos.includes(idPersona)) return;
+  throw separacion('Es tu propia cuenta de alumno: tiene que hacerlo otra persona.');
+}
+
 /** Nadie prepara, paga ni deshace lo que le toca cobrar o rendir. */
 export async function exigirOtraPersona(db: Db, idTutor: string, idPersona: string | undefined, que: string) {
   const [tutor] = (await db.query(`SELECT id_persona::text FROM persona.persona_tutor WHERE id_tutor = $1`, [

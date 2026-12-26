@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm';
 import { leerCuentaDeAcceso } from '../../../common/permisos/permisos-efectivos';
 import type { AuthUser } from '../../../common/types/auth-user.type';
-import { conflicto, noEncontrado, separacion } from '../cobros.comun';
+import { conflicto, exigirNoSerAlumno, noEncontrado, separacion } from '../cobros.comun';
 import type { PaqueteFila } from './paquetes.lectura';
 
 /** Quién mira o vende paquetes, y hasta dónde llega. */
@@ -52,8 +52,9 @@ export function exigirConfirmado(fila: PaqueteFila): void {
   });
 }
 
-/** Ni quien vendió ni quien corrigió la venta confirma ese dinero. */
+/** Ni quien vendió, ni quien corrigió la venta, ni el propio alumno confirma ese dinero. */
 export function exigirOtroQueVendio(sesion: SesionPaquetes, fila: PaqueteFila): void {
+  exigirNoSerAlumno(sesion.idPersona, [fila.alumno.id]);
   if (!fila.vendedores.includes(sesion.idPersona)) return;
   throw separacion('Tú vendiste este paquete: su dinero tiene que confirmarlo otra persona.');
 }
@@ -62,7 +63,8 @@ export function exigirOtroQueVendio(sesion: SesionPaquetes, fila: PaqueteFila): 
 export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila): string[] {
   const espera = sinConfirmar(fila);
   const suyo = fila.vendido.por === sesion.idPersona;
-  const revisa = espera && sesion.confirma && !fila.vendedores.includes(sesion.idPersona);
+  const ajeno = fila.alumno.id !== sesion.idPersona;
+  const revisa = espera && ajeno && sesion.confirma && !fila.vendedores.includes(sesion.idPersona);
   const sinUso = fila.reservados + fila.usados + fila.vencidos === 0 && fila.estado !== 'ANULADO';
   const vigente = fila.estado === 'VIGENTE' || fila.estado === 'VENCIDO';
   return (
@@ -71,8 +73,8 @@ export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila): st
       ['OBSERVAR', revisa],
       ['CORREGIR', fila.estado === 'OBSERVADO' && sesion.vende && (suyo || sesion.veTodos)],
       ['RETIRAR', espera && sinUso && sesion.vende && (suyo || sesion.veTodos)],
-      ['PRORROGAR', vigente && fila.vence !== null && sesion.confirma],
-      ['ANULAR', sinUso && sesion.anula],
+      ['PRORROGAR', vigente && ajeno && fila.vence !== null && sesion.confirma],
+      ['ANULAR', sinUso && ajeno && sesion.anula],
     ] as Array<[string, boolean]>
   )
     .filter(([, si]) => si)

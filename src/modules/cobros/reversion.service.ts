@@ -4,7 +4,15 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
 import { EstadoCitaService } from '../agenda/servicios/estado-cita.service';
 import { AnulacionService, Anulado, GanchoAnulacion } from '../contabilidad/asiento/anulacion.service';
-import { bloquearAlumnos, bloquearTutor, conflicto, exigirClave, exigirOtraPersona, hoyDe } from './cobros.comun';
+import {
+  bloquearAlumnos,
+  bloquearTutor,
+  conflicto,
+  exigirClave,
+  exigirNoSerAlumno,
+  exigirOtraPersona,
+  hoyDe,
+} from './cobros.comun';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
@@ -75,7 +83,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
     const { idPersona } = sesion;
     return this.ejecutar('paquete.anular', id, cuerpo, solicitud, async (manager) => {
-      await bloquearAlumnos(manager, [(await this.paquetes.uno(manager, id)).alumno.id]);
+      await this.bloquearAlumnoAjeno(manager, (await this.paquetes.uno(manager, id)).alumno.id, idPersona);
       const fila = await this.paquetes.uno(manager, id);
       if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
       else if (sinConfirmar(fila))
@@ -124,12 +132,14 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   async antes(manager: EntityManager, idTransaccion: string, idPersona?: string): Promise<void> {
     const documento = await this.documento(manager, idTransaccion);
     if (!documento) return;
+    // Revertir cualquier asiento toma el turno de la agenda: si no va primero, se cruza con quien confirma una clase.
+    await this.tomarTurno(manager);
     const { tipo, id, numero } = documento;
     if (tipo === 'DECLARACION') {
       await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
     } else if (tipo === 'PAQUETE' || tipo === 'VENCIMIENTO') {
-      await bloquearAlumnos(manager, [(await this.paquetes.uno(manager, id)).alumno.id]);
+      await this.bloquearAlumnoAjeno(manager, (await this.paquetes.uno(manager, id)).alumno.id, idPersona);
       const { reservados, usados, vencidos } = await this.paquetes.uno(manager, id);
       if (tipo === 'PAQUETE' && reservados + usados + vencidos > 0) {
         throw conflicto(
@@ -138,13 +148,13 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
         );
       }
     } else if (tipo === 'DEVOLUCION') {
-      await bloquearAlumnos(manager, [(await this.devoluciones.una(manager, id)).alumno.id]);
+      await this.bloquearAlumnoAjeno(manager, (await this.devoluciones.una(manager, id)).alumno.id, idPersona);
     } else if (tipo === 'RECIBO') {
       const { de, titular } = (await this.deudas.recibo(manager, id)) as unknown as {
         de: string;
         titular: { id: string };
       };
-      if (de === 'ALUMNO') await bloquearAlumnos(manager, [titular.id]);
+      if (de === 'ALUMNO') await this.bloquearAlumnoAjeno(manager, titular.id, idPersona);
       else await this.bloquearAjeno(manager, titular.id, idPersona);
     } else {
       await this.bloquearAjeno(manager, (await this.liquidaciones.fila(manager, id)).tutor.id, idPersona);
@@ -195,14 +205,18 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   /** El tutor también: mientras se prepara su liquidación, ninguna de sus clases deja de estar confirmada. */
   private async bloquearDeclaracion(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
-    await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
+    await this.tomarTurno(manager);
     const { alumnos, tutor } = await this.declaraciones.fila(manager, id);
     await manager.query(`SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = $1 FOR UPDATE`, [id]);
-    await bloquearAlumnos(
-      manager,
-      alumnos.map((alumno) => alumno.id),
-    );
+    const ids = alumnos.map((alumno) => alumno.id);
+    exigirNoSerAlumno(idPersona, ids);
+    await bloquearAlumnos(manager, ids);
     await this.bloquearAjeno(manager, tutor.id, idPersona);
+  }
+
+  private async bloquearAlumnoAjeno(manager: EntityManager, idAlumno: string, idPersona?: string): Promise<void> {
+    exigirNoSerAlumno(idPersona, [idAlumno]);
+    await bloquearAlumnos(manager, [idAlumno]);
   }
 
   private async bloquearAjeno(manager: EntityManager, idTutor: string, idPersona?: string): Promise<void> {
@@ -223,7 +237,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'POR_CONFIRMAR', efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL, motivo_diferencia = NULL,
-              confirmada_por = NULL,              confirmada_en = NULL, fecha_contable = NULL, id_transaccion = NULL, id_usuario_modificacion = $2
+              confirmada_por = NULL, confirmada_en = NULL, fecha_contable = NULL, id_transaccion = NULL, id_usuario_modificacion = $2
         WHERE id_declaracion = $1`,
       [id, idPersona],
     );
@@ -263,6 +277,13 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     trabajo: (manager: EntityManager) => Promise<T>,
   ): Promise<T> {
     exigirClave(solicitud);
-    return this.idempotencia.ejecutar(operacion, solicitud, { id, ...cuerpo }, trabajo);
+    return this.idempotencia.ejecutar(operacion, solicitud, { id, ...cuerpo }, async (manager) => {
+      await this.tomarTurno(manager);
+      return trabajo(manager);
+    });
+  }
+
+  private async tomarTurno(manager: EntityManager): Promise<void> {
+    await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
   }
 }

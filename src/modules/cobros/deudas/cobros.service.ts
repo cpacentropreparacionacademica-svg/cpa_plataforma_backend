@@ -10,6 +10,7 @@ import {
   conflicto,
   exigirClave,
   exigirId,
+  exigirNoSerAlumno,
   falta,
   fechaDeDocumento,
   numerarAsientos,
@@ -19,6 +20,7 @@ import {
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { exigirQuedaAFavor } from '../dominio/cuadre';
+import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import type { CobrarDto } from './deudas.dto';
 import { DeudasLectura, Partida } from './deudas.lectura';
@@ -40,6 +42,7 @@ export class CobrosService {
   cobrar(idPersona: string, deudor: Deudor, cuerpo: CobrarDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
     exigirId(deudor.id, 'No se encontró a quien debe.');
+    if (deudor.tipo === 'ALUMNO') exigirNoSerAlumno(idPersona, [deudor.id]);
     return this.idempotencia.ejecutar('deuda.cobrar', solicitud, { deudor, ...cuerpo }, async (manager) => {
       const esAlumno = deudor.tipo === 'ALUMNO';
       const [efectivo, qr] = [cuerpo.efectivo, cuerpo.qr].map(aCentavos);
@@ -60,6 +63,10 @@ export class CobrosService {
         await bloquearTutor(manager, deudor.id);
         await this.exigirOtraPersona(manager, idPersona, deudor.id);
       }
+      await exigirSinRepetir(manager, 'RECIBO', cuerpo.es_otra, [
+        ...[esAlumno ? deudor.id : null, esAlumno ? null : deudor.id, fecha, aImporte(efectivo), aImporte(qr)],
+        ...[aImporte(aFavor), qr > 0 ? referencia : null],
+      ]);
       const pendientes = (
         await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
       ).filter(({ saldo }) => !saldo.startsWith('-'));

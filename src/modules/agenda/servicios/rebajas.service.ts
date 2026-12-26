@@ -82,9 +82,8 @@ export class RebajasService {
         [id, idEstudiante],
       )) as Array<{ pendiente: string }>;
       if (alumno.estado === 'FALTO' || aCentavos(pendiente) === 0) throw conflicto('SIN_REBAJA_POR_AUTORIZAR', mensaje);
-      if (alumno.descuento_por === sesion.idPersona || cita.id_tutor === sesion.idTutor) {
-        throw propia();
-      }
+      const { idPersona, idTutor } = sesion;
+      if ([alumno.descuento_por, idEstudiante].includes(idPersona) || cita.id_tutor === idTutor) throw propia();
       if (!aprobar && !cuerpo.motivo) throw falta('motivo', 'Escribe por qué no se acepta la rebaja.');
       const queda = aCentavos(alumno.descuento_monto) - (aprobar ? 0 : aCentavos(pendiente));
       await this.escribir(turno, id, idEstudiante, {
@@ -135,6 +134,7 @@ export class RebajasService {
     index?: number,
   ): Promise<void> {
     const { sesion } = turno;
+    if (rebaja && alumno.id_estudiante === sesion.idPersona) throw propia();
     const igual = rebaja === aCentavos(alumno.descuento_monto);
     const explica = Boolean(porque.motivo_rebaja || porque.detalle_rebaja || porque.motivo);
     // Reenviar lo mismo no cambia quién la dio ni cuándo.
@@ -200,6 +200,6 @@ export class RebajasService {
 }
 
 const propia = () =>
-  new ErrorNegocio(403, 'Tú diste esta rebaja o la clase es tuya: tiene que decidirlo otra persona.', {
+  new ErrorNegocio(403, 'Tú diste esta rebaja, o es de tu propia clase: tiene que decidirlo otra persona.', {
     code: 'SEPARACION_DE_FUNCIONES',
   });

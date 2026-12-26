@@ -95,7 +95,7 @@ export async function crearCobros(nombre: string): Promise<Cobros> {
   s.soloVender = (idEstudiante, datos = {}, usuario = s.contador2) =>
     s.contaOk(
       'paquetes',
-      { id_estudiante: idEstudiante, minutos: 600, precio: '500.00', efectivo: '500.00', ...datos },
+      { id_estudiante: idEstudiante, minutos: 600, precio: '500.00', efectivo: '500.00', es_otra: true, ...datos },
       usuario,
     );
   s.confirmarPaquete = ({ id, version_fila, efectivo, qr }, datos = {}, usuario = s.contador) =>

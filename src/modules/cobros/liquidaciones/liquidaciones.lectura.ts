@@ -155,14 +155,28 @@ export class LiquidacionesLectura {
     return saldo;
   }
 
+  /** Pagar y anular pueden repetirse: cada vez queda en su asiento. Lo demás ocurre una sola vez. */
   private historial(db: Db, id: string): Promise<Fila[]> {
+    const local = (columna: string) => instante(`${columna} AT TIME ZONE 'America/La_Paz'`);
     return db.query(
       `SELECT x.paso, x.momento, x.fecha, ${nombreDe('per')} AS por FROM contabilidad.pago_tutor p
-        CROSS JOIN LATERAL (VALUES (1, 'PREPARADA', ${instante("p.fecha_registro AT TIME ZONE 'America/La_Paz'")}, p.fecha_registro::date::text, p.id_usuario_creador),
-          (2, 'APROBADA', ${instante("p.fecha_aprobacion AT TIME ZONE 'America/La_Paz'")}, p.fecha_aprobacion::date::text, p.id_usuario_aprobacion),
-          (3, 'PAGADA', ${instante("COALESCE(p.pagado_en, p.fecha_pago) AT TIME ZONE 'America/La_Paz'")}, p.fecha_pago::date::text, p.id_usuario_pago)) AS x(orden, paso, momento, fecha, persona)
+        CROSS JOIN LATERAL (
+          SELECT 1 AS orden, NULL::bigint AS asiento, 'PREPARADA' AS paso, ${local('p.fecha_registro')} AS momento,
+                 p.fecha_registro::date::text AS fecha, p.id_usuario_creador AS persona
+          UNION ALL SELECT 2, NULL, 'APROBADA', ${local('p.fecha_aprobacion')}, p.fecha_aprobacion::date::text, p.id_usuario_aprobacion
+          UNION ALL SELECT 3, t.id_transaccion, 'PAGADA',
+                 CASE WHEN t.id_transaccion = p.id_transaccion_pago THEN ${local('COALESCE(p.pagado_en, p.fecha_pago)')} ELSE ${instante('t.fecha_registro')} END,
+                 t.fecha_transaccion::text, t.id_usuario_creador
+            FROM contabilidad.transaccion t WHERE t.id_pago_tutor = p.id_pago_tutor AND t.sub_tipo_transaccion = 'PAGO_TUTOR'
+          UNION ALL SELECT 3, r.id_transaccion, 'ANULADA', ${instante('r.fecha_registro')}, r.fecha_transaccion::text, r.id_usuario_creador
+            FROM contabilidad.transaccion t JOIN contabilidad.transaccion r ON r.id_transaccion_revertida = t.id_transaccion
+           WHERE t.id_pago_tutor = p.id_pago_tutor AND t.sub_tipo_transaccion IN ('DEVENGO_TUTOR', 'PAGO_TUTOR')
+          -- Un pago anterior a las liquidaciones no tiene asiento, y un borrador se descarta sin él.
+          UNION ALL SELECT 4, NULL, 'PAGADA', ${local('p.fecha_pago')}, p.fecha_pago::date::text, p.id_usuario_pago WHERE p.id_transaccion_pago IS NULL
+          UNION ALL SELECT 5, NULL, 'ANULADA', ${local('p.fecha_modificacion')}, p.fecha_modificacion::date::text, p.id_usuario_modificacion
+           WHERE p.estado_pago = 'ANULADO' AND p.id_transaccion_devengo IS NULL AND p.id_usuario_modificacion IS NOT NULL) x
         LEFT JOIN persona.persona per ON per.id_persona = x.persona
-        WHERE p.id_pago_tutor = $1 AND x.momento IS NOT NULL ORDER BY x.orden`,
+        WHERE p.id_pago_tutor = $1 AND x.momento IS NOT NULL ORDER BY x.orden, x.asiento`,
       [id],
     ) as Promise<Fila[]>;
   }
