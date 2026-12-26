@@ -337,7 +337,17 @@ COMMENT ON COLUMN servicios_educativos.clase_por_hora.atraso_registrado IS
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_marcar_clase_atrasada()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
-  IF OLD.atraso_registrado IS NOT NULL THEN
+  IF TG_OP = 'INSERT' THEN
+    -- El parte del contador anota días pasados por naturaleza: aquí el motivo no se exige, se marca.
+    IF NEW.estado_operativo = 'CERRADA' AND btrim(NEW.atraso_motivo) <> '' THEN
+      NEW.atraso_por := NEW.id_usuario_creador;
+      NEW.atraso_registrado := now();
+    ELSE
+      NEW.atraso_motivo := NULL;
+      NEW.atraso_por := NULL;
+      NEW.atraso_registrado := NULL;
+    END IF;
+  ELSIF OLD.atraso_registrado IS NOT NULL THEN
     NEW.atraso_motivo := OLD.atraso_motivo;
     NEW.atraso_por := OLD.atraso_por;
     NEW.atraso_registrado := OLD.atraso_registrado;
@@ -359,7 +369,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $fn$;
-CREATE OR REPLACE TRIGGER trg_marcar_clase_atrasada BEFORE UPDATE ON servicios_educativos.clase_por_hora
+CREATE OR REPLACE TRIGGER trg_marcar_clase_atrasada BEFORE INSERT OR UPDATE ON servicios_educativos.clase_por_hora
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_marcar_clase_atrasada();
 
 SELECT seguridad.fn_auditar_tabla(format('servicios_educativos.%I', t)::regclass)

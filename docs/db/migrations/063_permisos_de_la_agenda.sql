@@ -61,8 +61,8 @@ DO $do$
 DECLARE
   p record;
 BEGIN
-  IF EXISTS (SELECT 1 FROM seguridad.permiso p JOIN tmp_permiso_agenda t USING (codigo, descripcion)
-              WHERE codigo = 'TUTORIA.CITAS.VER') THEN
+  IF EXISTS (SELECT 1 FROM seguridad.permiso previo JOIN tmp_permiso_agenda nuevo USING (codigo)
+              WHERE codigo = 'TUTORIA.CITAS.VER' AND previo.descripcion LIKE '%' || nuevo.descripcion) THEN
     RETURN;
   END IF;
   FOR p IN SELECT id_permiso, codigo FROM seguridad.permiso WHERE codigo IN (SELECT codigo FROM tmp_permiso_agenda) LOOP

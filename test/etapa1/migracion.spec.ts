@@ -15,6 +15,7 @@ const CRECEN = [
   'contabilidad.grupo_cuenta',
   'contabilidad.configuracion_cuenta_operativa',
   'infraestructura.schema_migrations',
+  'servicios_educativos.materia_tree',
 ];
 
 let e: Entorno;

@@ -412,5 +412,25 @@ describe('Iniciar, cerrar y registrar', () => {
       { usuario: s.coordinacion },
     );
     expect(await leer()).toEqual(marca);
+    // Crearla ya cerrada es la misma puerta.
+    const crear = (datos: Fila = {}) =>
+      s.e.llamar(
+        'post',
+        'servicios_educativos/clase-por-hora',
+        {
+          ...{
+            id_aula: s.aula,
+            id_estudiante: s.alumnos[0],
+            id_tutor: s.tutorAna,
+            id_materia_tree: s.materia,
+            motivo: 'APOYO',
+          },
+          ...{ hora_llegada: '2026-02-26T17:00:00', hora_salida: '2026-02-26T18:00:00', estado_operativo: 'CERRADA' },
+          ...datos,
+        },
+        { usuario: s.coordinacion },
+      );
+    expect((await crear()).body.error.field).toBe('atraso_motivo');
+    expect((await crear({ atraso_motivo: 'Faltó anotarla' })).status).toBe(201);
   });
 });
