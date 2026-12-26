@@ -19,12 +19,7 @@ export class PersonasLifecycleService {
   async registrarEstudiante(payload: Record<string, unknown>, authUserId?: string) {
     await this.assertPermission(authUserId, 'PERSONAS.ESTUDIANTE.REGISTRAR');
     try {
-      const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.resolverPersona(manager, payload, authUserId);
-        const estudiante = await this.insertEstudiante(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'estudiante'), authUserId);
-        await this.ensureStudentAccountingAccounts(manager, Number(persona.id_persona), authUserId);
-        return { persona, estudiante, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
-      });
+      const data = await this.dataSource.transaction((manager) => this.altaEstudiante(manager, payload, authUserId));
       return { success: true, message: 'Estudiante registrado correctamente con persona base y cuentas contables asociadas.', data };
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
@@ -41,16 +36,7 @@ export class PersonasLifecycleService {
   async registrarPadre(payload: Record<string, unknown>, authUserId?: string) {
     await this.assertPermission(authUserId, 'PERSONAS.PERSONA_PADRE.CREATE');
     try {
-      const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.resolverPersona(manager, payload, authUserId);
-        const padre = await this.insertPadre(
-          manager,
-          Number(persona.id_persona),
-          this.extractChildPayload(payload, 'padre'),
-          authUserId,
-        );
-        return { persona, padre, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
-      });
+      const data = await this.dataSource.transaction((manager) => this.altaPadre(manager, payload, authUserId));
       return { success: true, message: 'Padre registrado correctamente con su persona base.', data };
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
@@ -62,12 +48,7 @@ export class PersonasLifecycleService {
   async registrarTutor(payload: Record<string, unknown>, authUserId?: string) {
     await this.assertPermission(authUserId, 'PERSONAS.TUTOR.REGISTRAR');
     try {
-      const data = await this.dataSource.transaction(async (manager) => {
-        const persona = await this.resolverPersona(manager, payload, authUserId);
-        const tutor = await this.insertTutor(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'tutor'), authUserId);
-        await this.ensureTutorAccountingAccounts(manager, Number(tutor.id_tutor), authUserId);
-        return { persona, tutor, warnings: await avisosDeCorreo(manager, persona, { personas: this.personas, actor: authUserId }) };
-      });
+      const data = await this.dataSource.transaction((manager) => this.altaTutor(manager, payload, authUserId));
       return { success: true, message: 'Tutor registrado correctamente con persona base y cuenta por pagar asociada.', data };
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
@@ -102,6 +83,34 @@ export class PersonasLifecycleService {
       if (httpException) throw httpException;
       throw error;
     }
+  }
+
+  /*
+   * Las mismas altas dentro de la transacción de quien llama, para registrar a una familia o a un tutor con su
+   * acceso de una sola vez. Quien las usa ya comprobó el permiso.
+   */
+  async altaEstudiante(manager: EntityManager, payload: Record<string, unknown>, authUserId?: string) {
+    const persona = await this.resolverPersona(manager, payload, authUserId);
+    const estudiante = await this.insertEstudiante(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'estudiante'), authUserId);
+    await this.ensureStudentAccountingAccounts(manager, Number(persona.id_persona), authUserId);
+    return { persona, estudiante, warnings: await this.avisos(manager, persona, authUserId) };
+  }
+
+  async altaPadre(manager: EntityManager, payload: Record<string, unknown>, authUserId?: string) {
+    const persona = await this.resolverPersona(manager, payload, authUserId);
+    const padre = await this.insertPadre(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'padre'), authUserId);
+    return { persona, padre, warnings: await this.avisos(manager, persona, authUserId) };
+  }
+
+  async altaTutor(manager: EntityManager, payload: Record<string, unknown>, authUserId?: string) {
+    const persona = await this.resolverPersona(manager, payload, authUserId);
+    const tutor = await this.insertTutor(manager, Number(persona.id_persona), this.extractChildPayload(payload, 'tutor'), authUserId);
+    await this.ensureTutorAccountingAccounts(manager, Number(tutor.id_tutor), authUserId);
+    return { persona, tutor, warnings: await this.avisos(manager, persona, authUserId) };
+  }
+
+  private avisos(manager: EntityManager, persona: Record<string, unknown>, actor?: string): Promise<string[]> {
+    return avisosDeCorreo(manager, persona, { personas: this.personas, actor });
   }
 
   private async assertPermission(authUserId: string | undefined, permissionCode: string): Promise<void> {
@@ -218,7 +227,7 @@ export class PersonasLifecycleService {
 
   private async insertTutor(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
     const pagoPorHora = leerPagoPropio(payload.pago_por_hora);
-    if (pagoPorHora !== null && authUserId && !(await this.permissions.hasPermission(authUserId, FIJAR_PAGO))) throw sinPermisoDePago();
+    if (pagoPorHora !== null && authUserId && !(await this.permissions.hasPermission(authUserId, FIJAR_PAGO, manager))) throw sinPermisoDePago();
     const nivelExperiencia = this.requiredString(payload.nivel_experiencia, 'tutor.nivel_experiencia').toUpperCase();
     const tipoEspecialidad = this.requiredString(payload.tipo_estudiante_especialidad, 'tutor.tipo_estudiante_especialidad').toUpperCase();
     const nivelEspecialidad = this.optionalString(payload.nivel_estudiante_especialidad)?.toUpperCase();
