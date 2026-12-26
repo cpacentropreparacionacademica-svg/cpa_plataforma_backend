@@ -8,7 +8,6 @@ describe('Unión con la declaración de cobro (etapa 4)', () => {
   let s: Escenario;
   beforeAll(async () => {
     s = await crearEscenario('union_cobro');
-    await s.e.sql(`CREATE TABLE public.declaracion_de_prueba (id_cita bigint, origen text)`);
   });
   afterAll(() => s?.e.cerrar());
   afterEach(() => jest.restoreAllMocks());
@@ -16,11 +15,13 @@ describe('Unión con la declaración de cobro (etapa 4)', () => {
   it('cierre y declaración se guardan juntos, o ninguno', async () => {
     const union = s.e.app.get(UnionCobro, { strict: false });
     const hechos: HechoAgenda[] = [];
-    let falla = true;
+    const registrar = union.registrar.bind(union);
+    let modo: 'FALLA' | 'NO_DECLARA' | 'BIEN' = 'FALLA';
     jest.spyOn(union, 'registrar').mockImplementation(async (manager, hecho) => {
       hechos.push(hecho);
-      await manager.query(`INSERT INTO public.declaracion_de_prueba VALUES ($1, $2)`, [hecho.idCita, hecho.origen]);
-      if (falla) throw new ErrorNegocio(422, 'No cuadra.', { code: 'NO_CUADRA' });
+      if (modo === 'NO_DECLARA') return;
+      await registrar(manager, hecho);
+      if (modo === 'FALLA') throw new ErrorNegocio(422, 'No cuadra.', { code: 'NO_CUADRA' });
     });
     await s.reloj(`${LUNES}T08:00:00`);
     const cita = await s.crear();
@@ -33,7 +34,8 @@ describe('Unión con la declaración de cobro (etapa 4)', () => {
     const guardado = async () =>
       (
         await s.e.sql(
-          `SELECT c.estado, k.estado_operativo AS clase, (SELECT COUNT(*)::int FROM public.declaracion_de_prueba) AS declaraciones
+          `SELECT c.estado, k.estado_operativo AS clase, 
+                  (SELECT COUNT(*)::int FROM contabilidad.declaracion_cobro d WHERE d.id_cita = c.id_cita) AS declaraciones
              FROM servicios_educativos.cita c JOIN servicios_educativos.clase_por_hora k USING (id_clase) WHERE c.id_cita = $1`,
           [cita.id_cita],
         )
@@ -41,12 +43,17 @@ describe('Unión con la declaración de cobro (etapa 4)', () => {
 
     const rechazo = await cerrar();
     expect([rechazo.status, rechazo.body.error.code]).toEqual([422, 'NO_CUADRA']);
-    expect(await guardado()).toEqual({ estado: 'EN_CURSO', clase: 'ABIERTA', declaraciones: 0 });
-    falla = false;
+    const abierta = { estado: 'EN_CURSO', clase: 'ABIERTA', declaraciones: 0 };
+    expect(await guardado()).toEqual(abierta);
+    // Desde la etapa 4, la base tampoco deja una clase cerrada sin su declaración.
+    modo = 'NO_DECLARA';
+    expect((await cerrar()).status).toBe(409);
+    expect(await guardado()).toEqual(abierta);
+    modo = 'BIEN';
     expect((await cerrar()).status).toBe(200);
     expect(await guardado()).toEqual({ estado: 'POR_CONFIRMAR', clase: 'CERRADA', declaraciones: 1 });
-    expect(hechos[1]).toMatchObject({ origen: 'CLASE', idCita: cita.id_cita, motivoEnLugar: null });
-    expect(hechos[1].alumnos?.[0]).toMatchObject({ id: s.alumnos[0], efectivo: '105.00' });
+    expect(hechos[2]).toMatchObject({ origen: 'CLASE', idCita: cita.id_cita, motivoEnLugar: null });
+    expect(hechos[2].alumnos?.[0]).toMatchObject({ id: s.alumnos[0], efectivo: '105.00' });
   });
 
   it('una falta y una cancelación tardía avisan su cargo, y deshacer lo retira', async () => {
