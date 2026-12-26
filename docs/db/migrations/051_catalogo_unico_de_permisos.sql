@@ -19,6 +19,11 @@
 --
 -- Idempotente. No borra roles, permisos ni usuarios.
 
+-- Cada petición lee estas tablas: se esperan a ratos cortos y se toman juntas. Un solo ALTER en
+-- espera de una consulta larga dejaba a toda la API esperando detrás.
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['seguridad.rol', 'seguridad.permiso', 'seguridad.rol_permiso',
+  'seguridad.usuario_rol', 'seguridad.usuario_permiso'], 'ACCESS EXCLUSIVE');
+
 -- Un rol creado en la instalación pudo llamarse igual que uno nuevo. No se fusiona: sus miembros
 -- recibirían de golpe todo el alcance de Dirección o Administración. Conserva lo suyo con otro código.
 -- La columna `clase` todavía no existe solo la primera vez.
