@@ -97,7 +97,7 @@ it('lo emparejado dice de quién es, y se busca sin fijarse en tildes ni en la �
   const [{ id }] = await c.movimientosDelBanco(e, cuenta);
   await enviar(`cuentas/${cuenta}/emparejamientos`, { grupos: [{ banco: [id], libro: [cobro] }] });
   const [{ libro }] = (await leer('emparejamientos')).filas;
-  expect(libro).toMatchObject([{ id: cobro, numero: null, personas: ['José María Muñoz Ríos'], referencias: [] }]);
+  expect(libro).toMatchObject([{ id: cobro, numero: expect.stringMatching(/^AS-/), personas: ['José María Muñoz Ríos'], referencias: [] }]);
 });
 
 it('cada registro desde el banco solo acepta cuentas que le corresponden', async () => {

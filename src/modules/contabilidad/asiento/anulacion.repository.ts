@@ -36,6 +36,14 @@ export class AnulacionRepository {
     return filas[0];
   }
 
+  /** El número con que se conoce el asiento en los libros. */
+  async numeroDe(manager: EntityManager, id: number): Promise<string> {
+    const [fila] = (await manager.query(`SELECT numero FROM contabilidad.asiento_numero WHERE id_transaccion = $1`, [
+      id,
+    ])) as Fila[];
+    return String(fila?.numero ?? id);
+  }
+
   async movimientosDe(manager: EntityManager, id: number): Promise<Fila[]> {
     return (await manager.query(
       `SELECT * FROM contabilidad.transaccion_movimiento_cuenta

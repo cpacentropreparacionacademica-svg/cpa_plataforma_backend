@@ -32,3 +32,18 @@ it('una compra, la lista de asientos y su detalle dicen el mismo número de asie
   });
   expect(detalle.data).toMatchObject({ numero_asiento: numero, numero_asiento_revertido: null });
 });
+
+it('la anulación nombra al asiento que deshace con ese mismo número', async () => {
+  const compra = await c.comprar({ id_bien: await c.producto() });
+  const numero = await numeroDe(compra.id_transaccion);
+  await c.hecho(`documentos/COMPRA/${compra.id_compra}/anular`, { motivo: 'Se registró dos veces' });
+  const [reverso] = await c.e.sql(
+    'SELECT glosa, id_transaccion FROM contabilidad.transaccion WHERE id_transaccion_revertida = $1',
+    [compra.id_transaccion],
+  );
+  expect(reverso.glosa).toBe(`Reversión del asiento ${numero} - Se registró dos veces`);
+  const { body } = await c.leer('documentos?tipo=COMPRA');
+  expect(body.data.find((fila: Fila) => fila.numero === compra.numero)).toMatchObject({
+    numero_asiento_anulacion: await numeroDe(reverso.id_transaccion),
+  });
+});
