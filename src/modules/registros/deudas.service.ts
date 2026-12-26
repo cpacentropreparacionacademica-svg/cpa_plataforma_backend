@@ -123,7 +123,7 @@ export class DeudasService {
       if (vistas !== null && vistas !== Number(pagadas)) {
         throw cuerpo.error(
           'id_deuda',
-          `Mientras llenabas esto, otra persona registró una cuota de esta deuda. Ahora se deben ${Number(saldo).toFixed(2)}: revisa si es la misma.`,
+          `Mientras llenabas esto, otra persona registró una cuota de esta deuda. Mira cuánto se debe ahora y revisa si es la misma.`,
           'DEUDA_CAMBIO',
           CONFLICT,
         );
@@ -151,7 +151,11 @@ export class DeudasService {
         saldo: Number(pago.saldo),
       };
     });
-    return { success: true, message: `Cuota registrada. Queda por pagar ${data.saldo.toFixed(2)}.`, data };
+    return {
+      success: true,
+      message: `Cuota registrada. Queda por pagar Bs ${data.saldo.toFixed(2).replace('.', ',')}.`,
+      data,
+    };
   }
 
   private async exigirSinRepetir(manager: EntityManager, cuerpo: Cuerpo, deuda: unknown[]): Promise<void> {
