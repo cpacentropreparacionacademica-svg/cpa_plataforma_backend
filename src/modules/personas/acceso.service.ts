@@ -6,7 +6,7 @@ import { leerCuentaDeAcceso } from '../../common/permisos/permisos-efectivos';
 import { avisosDeSeparacion, ROL_TUTOR } from '../../common/permisos/roles.catalogo';
 import { PasswordHasherService } from '../../common/security/password-hasher.service';
 import { assertPasswordPolicy, generateTemporaryPassword } from '../../common/security/password-policy';
-import { GrantPolicyService } from '../../common/services/grant-policy.service';
+import { GrantPolicyService, puedeNombrar } from '../../common/services/grant-policy.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
@@ -112,8 +112,7 @@ export class AccesoService {
       if (!usuario) {
         throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'Esta persona no tiene usuario.', { code: 'NO_ENCONTRADO' });
       }
-      await this.grants.assertCanManageAccount(actorId, idPersona, manager);
-      await this.grants.assertCanCreateUser(actorId, false, roles, manager);
+      await this.grants.assertCanSetRoles(actorId, idPersona, roles, manager);
       return { ...usuario, ...(await this.dejarRoles(manager, idPersona, roles, actorId)) };
     });
     return { success: true, message: 'Roles actualizados.', data };
@@ -121,7 +120,7 @@ export class AccesoService {
 
   /** Roles activos, y cuáles puede dar quien pregunta. */
   async rolesAsignables(actorId: string) {
-    const [{ permisos, superUsuario }, roles] = await Promise.all([
+    const [actor, roles] = await Promise.all([
       leerCuentaDeAcceso(this.dataSource, actorId),
       this.dataSource.query(
         `SELECT r.id_rol, r.codigo, r.nombre, r.descripcion, r.clase,
@@ -137,7 +136,10 @@ export class AccesoService {
       data: roles.map(({ permisos: delRol, ...rol }) => ({
         ...rol,
         permisos: delRol.map((codigo) => ({ codigo, descripcion: PERMISOS.get(codigo)?.descripcion ?? codigo })),
-        asignable: superUsuario || delRol.every((codigo) => cubre(permisos, codigo)),
+        asignable:
+          actor.superUsuario ||
+          puedeNombrar(actor, String(rol.codigo)) ||
+          delRol.every((codigo) => cubre(actor.permisos, codigo)),
       })),
     };
   }

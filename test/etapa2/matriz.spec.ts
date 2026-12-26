@@ -86,6 +86,9 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['get contabilidad/pago-tutor', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['get tutor/clases', ['TUTOR_DOCENTE']],
   ['put tutor/clases/1/cerrar', ['TUTOR_DOCENTE']],
+  ['get caja/ventas', ['DIRECCION', 'ADMINISTRACION', 'CAJERO']],
+  ['get contabilidad/transaccion', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['get infraestructura/tienda', ['DIRECCION', 'ADMINISTRACION', 'CAJERO', 'AUDITOR_LECTURA']],
   ['get auditoria', ['DIRECCION', 'AUDITOR_LECTURA']],
 ];
 

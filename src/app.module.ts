@@ -13,6 +13,7 @@ import { DatabaseModule } from './database/database.module';
 import { AdministracionModule } from './modules/administracion/administracion.module';
 import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CajaModule } from './modules/caja/caja.module';
 import { CatalogosModule } from './modules/catalogos/catalogos.module';
 import { ContabilidadModule } from './modules/contabilidad/contabilidad.module';
 import { DeudaModule } from './modules/deuda/deuda.module';
@@ -35,6 +36,7 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     HealthModule,
     AuthModule,
     AdministracionModule,
+    CajaModule,
     CatalogosModule,
     ContabilidadModule,
     DeudaModule,

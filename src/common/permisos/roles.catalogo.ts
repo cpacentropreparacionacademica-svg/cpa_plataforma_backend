@@ -50,9 +50,12 @@ const DOCUMENTOS_CONTABLES = [
   'CONTABILIDAD.PAGO_TUTOR',
   'CONTABILIDAD.PAGO_TUTOR_DETALLE',
 ];
+/** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
-  'CONTABILIDAD.TRANSACCION.READ',
+  'CAJA.MIS_VENTAS.VER',
   'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR',
+  // Con más de una tienda, la caja pregunta en cuál está.
+  'INFRAESTRUCTURA.TIENDA.READ',
   'INVENTARIO.BIEN.READ',
   'INVENTARIO.CATALOGO_TIENDA.READ',
 ];
@@ -74,7 +77,10 @@ const COORDINACION = unir(
   ['PERSONAS.ESTUDIANTE.REGISTRAR', 'PERSONAS.SELECTOR.READ'],
 );
 
-const TUTOR = unir([...PERMISOS.keys()].filter(esPermisoPropio), crud('V', 'SERVICIOS_EDUCATIVOS.MATERIA_TREE'));
+const TUTOR = unir(
+  [...PERMISOS.keys()].filter((codigo) => codigo.startsWith('TUTORIA.')),
+  crud('V', 'SERVICIOS_EDUCATIVOS.MATERIA_TREE'),
+);
 
 const ADMINISTRACION = unir(
   COORDINACION,
@@ -104,7 +110,8 @@ const CONTADOR = unir(
   crud('VCE', 'ADMINISTRACION.REGISTRO_BORRADOR'),
   crud('VC', 'ADMINISTRACION.EMPLEADO_REGISTRO_PAGO'),
   crud('V', 'ADMINISTRACION.EMPLEADO', 'ADMINISTRACION.EMPLEADO_POSICION_PAGO'),
-  crud('V', 'INFRAESTRUCTURA.ESPACIO', 'INVENTARIO.BIEN', 'PERSONAS.PERSONA', 'PERSONAS.PERSONA_TUTOR'),
+  crud('V', 'INFRAESTRUCTURA.ESPACIO', 'INFRAESTRUCTURA.SUCURSAL', 'INVENTARIO.BIEN'),
+  crud('V', 'PERSONAS.PERSONA', 'PERSONAS.PERSONA_TUTOR', 'PERSONAS.PROVEEDOR'),
   crud(
     'V',
     ...['CLASE_POR_HORA', 'CLASE_CURSO', 'CURSO_VERSION', 'HORARIOS', 'MATERIA_TREE'].map(
@@ -158,7 +165,10 @@ export const ROLES: readonly RolCatalogo[] = [
     'Registra y anula documentos contables y cierra periodos. No administra usuarios ni reabre.',
     CONTADOR,
   ),
-  operativo('CAJERO', 'Cajero', 'Vende en tienda y consulta sus productos.', [...CAJA, 'PERSONAS.SELECTOR.READ']),
+  operativo('CAJERO', 'Cajero', 'Vende en tienda y ve solo sus propias ventas y cobros.', [
+    ...CAJA,
+    'PERSONAS.SELECTOR.READ',
+  ]),
   operativo('AUDITOR_LECTURA', 'Auditor', 'Lee todo, incluida la auditoría. No modifica nada.', [
     ...LECTURA,
     'AUDITORIA.VER',
@@ -183,6 +193,7 @@ export const ROLES: readonly RolCatalogo[] = [
   heredado('ENCARGADO_TIENDA', 'Encargado de tienda', 'Inventario, tienda y ventas.', [
     ...ALMACEN,
     ...CAJA,
+    'CONTABILIDAD.TRANSACCION.READ',
     ...crud('VCE', 'INFRAESTRUCTURA.TIENDA'),
   ]),
   heredado('ALMACEN_INVENTARIO', 'Almacén e inventario', 'Productos, lotes y movimientos.', ALMACEN),

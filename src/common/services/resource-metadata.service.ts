@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { SENSITIVE_FIELDS } from '../security/sensitive-fields';
 import { ResourceConfig } from '../../modules/resource-registry';
 
@@ -17,12 +17,16 @@ export class ResourceMetadataService {
 
   constructor(private readonly dataSource: DataSource) {}
 
-  async getColumns(resource: ResourceConfig): Promise<TableColumnMetadata[]> {
+  /** Dentro de una transacción se pasa su `manager`: pedir otra conexión con una ya tomada agota el grupo. */
+  async getColumns(
+    resource: ResourceConfig,
+    db: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<TableColumnMetadata[]> {
     const key = `${resource.schema}.${resource.tableName}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
 
-    const rows = await this.dataSource.query(
+    const rows = await db.query(
       `SELECT column_name AS "columnName", is_nullable AS "isNullable", data_type AS "dataType",
               (column_default IS NOT NULL OR is_identity = 'YES') AS "hasDefault"
        FROM information_schema.columns
@@ -43,8 +47,11 @@ export class ResourceMetadataService {
     return columns;
   }
 
-  async getColumnNames(resource: ResourceConfig): Promise<Set<string>> {
-    const columns = await this.getColumns(resource);
+  async getColumnNames(
+    resource: ResourceConfig,
+    db: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<Set<string>> {
+    const columns = await this.getColumns(resource, db);
     return new Set(columns.map((column) => column.columnName));
   }
 }

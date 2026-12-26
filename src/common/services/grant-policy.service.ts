@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { cubre } from '../permisos/permisos.catalogo';
 import { CuentaDeAcceso, leerCuentaDeAcceso } from '../permisos/permisos-efectivos';
+import { NOMBRAMIENTOS } from '../permisos/solo-direccion';
 
 type Values = Record<string, unknown>;
 type Consultable = Pick<EntityManager, 'query'>;
@@ -21,7 +22,8 @@ interface Grant {
  *   - la marca de superusuario y las cuentas que la tienen son solo de otro superusuario;
  *   - un rol o permiso solo lo asigna quien ya posee todo lo que concede (el permiso amplio
  *     cubre al que solo alcanza lo propio);
- *   - quitar acceso, desactivar o cambiar el correo de alguien exige tener al menos lo suyo.
+ *   - quitar acceso, desactivar o cambiar el correo de alguien exige tener al menos lo suyo;
+ *   - única excepción: los `NOMBRAMIENTOS`, y solo para poner o quitar ese rol a otra persona.
  *
  * Dentro de una transacción se pasa su `manager` como `db`: pedir otra conexión con una ya
  * tomada agota el grupo y detiene toda la API.
@@ -41,7 +43,24 @@ export class GrantPolicyService {
     const actor = await leerCuentaDeAcceso(db, actorId);
     if (actor.superUsuario) return;
     if (!isExplicitlyFalse(superUser)) this.denySuperUser();
-    if (roleCodes.length) await this.assertOwnsAll(actor, { roleCodes }, db);
+    const propios = roleCodes.filter((codigo) => !puedeNombrar(actor, codigo));
+    if (propios.length) await this.assertOwnsAll(actor, { roleCodes: propios }, db);
+  }
+
+  /** Dejar a otra persona con `roleCodes`. Lo que ya tenía y conserva no se está otorgando. */
+  async assertCanSetRoles(
+    actorId: string | undefined,
+    targetId: string,
+    roleCodes: string[],
+    db: Consultable = this.dataSource,
+  ): Promise<void> {
+    if (!actorId) return;
+    const actor = await leerCuentaDeAcceso(db, actorId);
+    if (actor.superUsuario) return;
+    await this.assertCoversAccount(await this.conNombramientos(actor, db), targetId, db);
+    const { roles } = await leerCuentaDeAcceso(db, targetId);
+    const nuevos = roleCodes.filter((codigo) => !roles.has(codigo) && !puedeNombrar(actor, codigo));
+    if (nuevos.length) await this.assertOwnsAll(actor, { roleCodes: nuevos }, db);
   }
 
   /** Desactivar, renombrar, dar clave temporal o quitar roles a otra persona. */
@@ -74,8 +93,7 @@ export class GrantPolicyService {
         if (String(field('id_persona')) !== actorId) await this.assertCoversAccount(actor, field('id_persona'));
         return this.assertPersonChange(actor, actorId, field('id_persona'), payload, true);
       case 'seguridad.usuario_rol':
-        await this.assertOwnsAll(actor, { roleIds: [field('id_rol')] });
-        return this.assertTarget(actor, actorId, field('id_persona'), isActive(payload.estado_registro));
+        return this.assertRoleAssignment(actor, actorId, field('id_rol'), field('id_persona'), payload);
       case 'seguridad.rol':
         // Editar un rol incluye reactivarlo; crearlo vacío no concede nada.
         return ids.id_rol === undefined ? undefined : this.assertOwnsAll(actor, { roleIds: [field('id_rol')] });
@@ -102,6 +120,36 @@ export class GrantPolicyService {
 
   private account(idPersona: unknown): Promise<CuentaDeAcceso> {
     return leerCuentaDeAcceso(this.dataSource, idPersona);
+  }
+
+  private async assertRoleAssignment(
+    actor: CuentaDeAcceso,
+    actorId: string,
+    roleId: unknown,
+    targetId: unknown,
+    payload: Values,
+  ): Promise<void> {
+    const adds = isActive(payload.estado_registro);
+    const [role] = isIdentifier(roleId)
+      ? ((await this.dataSource.query(`SELECT codigo::text FROM seguridad.rol WHERE id_rol = $1`, [
+          String(roleId).trim(),
+        ])) as Array<{ codigo: string }>)
+      : [];
+    if (role && isIdentifier(targetId) && Number(targetId) !== Number(actorId) && puedeNombrar(actor, role.codigo)) {
+      return this.assertTarget(await this.conNombramientos(actor), actorId, targetId, adds);
+    }
+    await this.assertOwnsAll(actor, { roleIds: [roleId] });
+    return this.assertTarget(actor, actorId, targetId, adds);
+  }
+
+  /** La misma cuenta, contando como alcanzado lo que dan los roles que puede nombrar. */
+  private async conNombramientos(actor: CuentaDeAcceso, db: Consultable = this.dataSource): Promise<CuentaDeAcceso> {
+    const roleCodes = Object.values(NOMBRAMIENTOS)
+      .flat()
+      .filter((codigo) => puedeNombrar(actor, codigo));
+    if (!roleCodes.length) return actor;
+    const rows = (await db.query(GRANTED_SQL, [[], roleCodes, []])) as Array<{ codigo: string }>;
+    return { ...actor, permisos: new Set([...actor.permisos, ...rows.map(({ codigo }) => codigo)]) };
   }
 
   /** Sumar un acceso propio a cualquiera es inofensivo; quitarlo exige alcanzar a esa cuenta. */
@@ -185,6 +233,9 @@ export class GrantPolicyService {
     throw new ForbiddenException('Solo un superusuario puede otorgar la marca de superusuario.');
   }
 }
+
+export const puedeNombrar = (actor: CuentaDeAcceso, rol: string): boolean =>
+  [...actor.roles].some((propio) => NOMBRAMIENTOS[propio]?.includes(rol));
 
 const STATUS = 'estado_registro';
 const PERSON_FIELDS = ['nombres', 'apellidos', 'telefono', 'email', 'fecha_nacimiento', STATUS];

@@ -24,6 +24,7 @@ const ACCION = { create: 'Crear', read: 'Ver', update: 'Editar' } as const;
 const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string]> = [
   ['ADMINISTRACION.EMPLEADO.REGISTRAR', 'Dar de alta a un empleado con su ficha laboral'],
   ['AUDITORIA.VER', 'Consultar el registro de auditoría'],
+  ['CAJA.MIS_VENTAS.VER', 'Ver mis ventas y los cobros de mi caja', 'CONTABILIDAD.TRANSACCION_VENTA.READ'],
   ['CONTABILIDAD.BALANCE_COMPROBACION.READ', 'Ver el balance de comprobación'],
   ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],
   ['CONTABILIDAD.DASHBOARD.READ', 'Ver el resumen contable'],
@@ -40,7 +41,7 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR', 'Registrar una venta de tienda'],
   ['INVENTARIO.CATALOGO_TIENDA.READ', 'Ver los productos de tienda con existencias'],
   ['PERSONAS.ESTUDIANTE.REGISTRAR', 'Dar de alta a un estudiante con su persona'],
-  ['PERSONAS.SELECTOR.READ', 'Buscar estudiantes y tutores solo por nombre'],
+  ['PERSONAS.SELECTOR.READ', 'Elegir de una lista viendo solo número y nombre'],
   ['PERSONAS.TUTOR.REGISTRAR', 'Dar de alta a un tutor con su persona'],
   ['PERSONAS.USUARIO.REGISTRAR', 'Crear el acceso de una persona'],
   ['REPORTERIA.CONTABILIDAD.READ', 'Exportar los movimientos contables'],

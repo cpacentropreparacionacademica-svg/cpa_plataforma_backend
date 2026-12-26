@@ -8,6 +8,8 @@ export interface CuentaDeAcceso {
   tieneUsuario: boolean;
   superUsuario: boolean;
   permisos: ReadonlySet<string>;
+  /** Roles en vigor. */
+  roles: ReadonlySet<string>;
 }
 
 /**
@@ -33,8 +35,18 @@ export async function leerCuentaDeAcceso(db: Consultable, idPersona: unknown): P
                                  AND (p.codigo <> ALL ($2::text[]) OR r.codigo = ANY ($3::text[]))
                                  AND LOWER(COALESCE(ur.estado_registro, 'activo')) = 'activo'
                                  AND LOWER(COALESCE(r.estado_registro, 'activo')) = 'activo'))
-            ) AS permisos`,
+            ) AS permisos,
+            ARRAY(
+              SELECT r.codigo::text FROM seguridad.usuario_rol ur JOIN seguridad.rol r ON r.id_rol = ur.id_rol
+               WHERE ur.id_persona = $1 AND LOWER(COALESCE(ur.estado_registro, 'activo')) = 'activo'
+                 AND LOWER(COALESCE(r.estado_registro, 'activo')) = 'activo'
+            ) AS roles`,
     [idPersona, SOLO_DIRECCION, ROLES_DIRECCION],
-  )) as Array<{ usuario: boolean; super: boolean; permisos: string[] }>;
-  return { tieneUsuario: fila.usuario, superUsuario: fila.super, permisos: new Set(fila.permisos) };
+  )) as Array<{ usuario: boolean; super: boolean; permisos: string[]; roles: string[] }>;
+  return {
+    tieneUsuario: fila.usuario,
+    superUsuario: fila.super,
+    permisos: new Set(fila.permisos),
+    roles: new Set(fila.roles),
+  };
 }

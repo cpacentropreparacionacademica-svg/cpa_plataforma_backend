@@ -46,9 +46,9 @@ Se entra con el usuario o con el correo, así que ninguno puede repetirse entre 
 
 ```sql
 SELECT dato, array_agg(DISTINCT id_persona) FROM (
-  SELECT u.id_persona, lower(btrim(p.email)) AS dato FROM persona.persona_usuario u JOIN persona.persona p USING (id_persona)
-  UNION SELECT id_persona, lower(btrim(nombre_usuario)) FROM persona.persona_usuario) d
-WHERE dato <> '' GROUP BY dato HAVING count(DISTINCT id_persona) > 1;
+  SELECT u.id_persona, persona.fn_dato_de_acceso(p.email) AS dato FROM persona.persona_usuario u JOIN persona.persona p USING (id_persona)
+  UNION SELECT id_persona, persona.fn_dato_de_acceso(nombre_usuario) FROM persona.persona_usuario) d
+WHERE dato IS NOT NULL GROUP BY dato HAVING count(DISTINCT id_persona) > 1;
 ```
 
 ## Qué cierra una sesión
