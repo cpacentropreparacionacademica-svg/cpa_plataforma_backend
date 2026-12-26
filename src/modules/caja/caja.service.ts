@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { AlcancePersona, exigirAlcance } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { TOTALES } from './cierre-caja.consulta';
 import { MIS_MOVIMIENTOS, MIS_VENTAS } from './recursos-propios';
 
 type Fila = Record<string, unknown>;
@@ -19,9 +20,7 @@ export class CajaService {
   async resumen(alcance: AlcancePersona, fecha?: string): Promise<Fila> {
     const dia = fecha ? exigirFecha(fecha, 'fecha') : hoyLaPaz();
     const [totales] = (await this.dataSource.query(
-      `SELECT COUNT(*) FILTER (WHERE m.tipo = 'COBRO')::int AS ventas,
-              COUNT(*) FILTER (WHERE m.tipo = 'ANULACION')::int AS anulaciones,
-              COALESCE(SUM(m.efectivo), 0) AS efectivo, COALESCE(SUM(m.qr), 0) AS qr,
+      `SELECT ${TOTALES},
               COALESCE(SUM(m.efectivo + m.qr), 0) AS total
          FROM ${MIS_MOVIMIENTOS.desde} WHERE ${MIS_MOVIMIENTOS.pertenece} AND m.fecha = $2::date`,
       [exigirAlcance(alcance).idPersona, dia],

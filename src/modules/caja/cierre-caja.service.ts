@@ -19,6 +19,7 @@ interface Caja {
 interface Esperado {
   ventas: number;
   anulaciones: number;
+  salidas: number;
   efectivo: string;
   qr: string;
   esperado: string;
@@ -91,7 +92,7 @@ export class CierreCajaService {
          FROM (SELECT ${TOTALES} ${DE_LA_CAJA}) t`,
       [...clave, dto.efectivo_contado, fondo],
     )) as Esperado[];
-    if (esperado.ventas + esperado.anulaciones === 0) throw sinMovimientos();
+    if (esperado.ventas + esperado.anulaciones + esperado.salidas === 0) throw sinMovimientos();
     const cuadra = Number(esperado.diferencia) === 0;
     if (!cuadra && !explica(dto.motivo_diferencia)) {
       const sentido = Number(esperado.diferencia) > 0 ? 'Sobran' : 'Faltan';

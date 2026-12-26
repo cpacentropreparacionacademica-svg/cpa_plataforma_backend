@@ -8,8 +8,10 @@ import { ComprasService } from './compras.service';
 import { CursosService } from './cursos.service';
 import { DeudasService } from './deudas.service';
 import { EquipoService } from './equipo.service';
+import { ExistenciasService } from './existencias.service';
 import { FamiliasService } from './familias.service';
 import { PersonasParecidasService } from './personas-parecidas.service';
+import { ProveedoresService } from './proveedores.service';
 
 type Datos = Record<string, unknown>;
 
@@ -24,6 +26,8 @@ export class RegistrosController {
     private readonly equipo: EquipoService,
     private readonly cursos: CursosService,
     private readonly compras: ComprasService,
+    private readonly inventario: ExistenciasService,
+    private readonly proveedores: ProveedoresService,
     private readonly deudas: DeudasService,
     private readonly aulas: AulasService,
   ) {}
@@ -79,25 +83,25 @@ export class RegistrosController {
   @Get('existencias')
   @RequirePermission('INVENTARIO.BIEN_LOTE.CREATE')
   existencias() {
-    return this.compras.existenciasActuales();
+    return this.inventario.existenciasActuales();
   }
 
   @Post('compra')
   @RequirePermission('INVENTARIO.BIEN_LOTE.CREATE')
   compra(@Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
-    return this.compras.registrarCompra(datos, solicitud);
+    return this.compras.registrar(datos, solicitud);
   }
 
   @Post('ajuste-existencias')
   @RequirePermission('INVENTARIO.MOVIMIENTO_DETALLE.CREATE')
   ajusteExistencias(@Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
-    return this.compras.ajustarExistencias(datos, solicitud);
+    return this.inventario.ajustar(datos, solicitud);
   }
 
   @Post('proveedor')
   @RequirePermission('PERSONAS.PROVEEDOR.CREATE')
   proveedor(@Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
-    return this.compras.registrarProveedor(datos, solicitud);
+    return this.proveedores.registrarProveedor(datos, solicitud);
   }
 
   @Get('deudas')

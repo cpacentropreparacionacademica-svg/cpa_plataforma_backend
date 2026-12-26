@@ -151,9 +151,11 @@ describe('Matrícula', () => {
 });
 
 const compra = (cambios: Fila = {}): Fila => ({
-  producto: { nombre: unico('Cuaderno'), se_vende: true, precio: '12' },
+  destino: 'VENTA',
+  producto: { nombre: unico('Cuaderno'), precio: '12' },
   cantidad: 3,
   costo_total: '10',
+  efectivo: '10',
   ...cambios,
 });
 
@@ -177,7 +179,7 @@ describe('Compras y existencias', () => {
 
   it('un error al final no deja ni proveedor ni producto', async () => {
     const proveedor = { nombre: unico('Librería') };
-    const sinPrecio = { nombre: unico('Lápiz'), se_vende: true };
+    const sinPrecio = { nombre: unico('Lápiz') };
     expect(await fallo('compra', compra({ proveedor, producto: sinPrecio }))).toEqual([
       400,
       'DATO_OBLIGATORIO',
@@ -202,7 +204,7 @@ describe('Compras y existencias', () => {
       controla_inventario_no_loteable: true,
     });
     expect((await hecho('compra', compra({ producto: undefined, id_bien }))).existencias).toBe('3');
-    expect((await hecho('ajuste-existencias', { id_bien, contadas: 1 })).ahora).toBe(1);
+    expect((await hecho('ajuste-existencias', { id_bien, contadas: 1, motivo: 'Conteo' })).ahora).toBe(1);
   });
 
   it('contar corrige hacia abajo entre varios lotes y hacia arriba, sin pisar cambios ajenos', async () => {
@@ -210,15 +212,17 @@ describe('Compras y existencias', () => {
     const datos = compra({ producto: undefined, id_bien });
     await hecho('compra', datos);
     await hecho('compra', datos);
-    expect(await hecho('ajuste-existencias', { id_bien, contadas: 1, segun_sistema: 6 })).toMatchObject({
+    expect(
+      await hecho('ajuste-existencias', { id_bien, contadas: 1, motivo: 'Conteo', segun_sistema: 6 }),
+    ).toMatchObject({
       antes: 6,
       ahora: 1,
     });
-    expect((await hecho('ajuste-existencias', { id_bien, contadas: 4 })).ahora).toBe(4);
-    const viejo = await enviar('ajuste-existencias', { id_bien, contadas: 9, segun_sistema: 6 });
+    expect((await hecho('ajuste-existencias', { id_bien, contadas: 4, motivo: 'Conteo' })).ahora).toBe(4);
+    const viejo = await enviar('ajuste-existencias', { id_bien, contadas: 9, motivo: 'Conteo', segun_sistema: 6 });
     expect(viejo.body.error.code).toBe('EXISTENCIAS_CAMBIARON');
     const aLaVez = await Promise.all(
-      [2, 3].map((contadas) => enviar('ajuste-existencias', { id_bien, contadas, segun_sistema: 4 })),
+      [2, 3].map((contadas) => enviar('ajuste-existencias', { id_bien, contadas, motivo: 'Conteo', segun_sistema: 4 })),
     );
     expect(aLaVez.map(({ status }) => status).sort()).toEqual([201, 409]);
   });
@@ -234,7 +238,11 @@ describe('Compras y existencias', () => {
 describe('Deudas del centro', () => {
   const nueva = async () => {
     const { id_proveedor } = await hecho('proveedor', { nombre: unico('Banco') });
-    return hecho('deuda', { id_proveedor, monto: '1000', tasa_anual: '12', plazo_meses: 10 }, 'CONTADOR');
+    return hecho(
+      'deuda',
+      { id_proveedor, motivo: 'PRESTAMO', medio: 'BANCO', monto: '1000', tasa_anual: '12', plazo_meses: 10 },
+      'CONTADOR',
+    );
   };
   const enLista = async (id: string) => {
     const { body } = await e.llamar('get', 'registros/deudas', undefined, { usuario: usuarios.DIRECCION });
@@ -245,7 +253,11 @@ describe('Deudas del centro', () => {
     const { id_deuda } = await nueva();
     const { proxima_cuota } = await enLista(id_deuda);
     expect(proxima_cuota).toEqual({ capital: 95.58, interes: 10, seguro: 0, total: 105.58 });
-    const pago = await hecho(`deuda/${id_deuda}/cuota`, { capital: '95.58', interes: '10' }, 'CONTADOR');
+    const pago = await hecho(
+      `deuda/${id_deuda}/cuota`,
+      { capital: '95.58', interes: '10', medio: 'BANCO' },
+      'CONTADOR',
+    );
     expect(pago).toMatchObject({ total: 105.58, saldo: 904.42 });
     expect(await enLista(id_deuda)).toMatchObject({ saldo: 904.42, cuotas_pagadas: 1 });
   });
@@ -253,7 +265,7 @@ describe('Deudas del centro', () => {
   it('nunca se paga más de lo que se debe, ni con dos cuotas a la vez ni con doble envío', async () => {
     const { id_deuda } = await nueva();
     const pagar = (capital: string, clave?: string) =>
-      enviar(`deuda/${id_deuda}/cuota`, { capital }, 'CONTADOR', clave);
+      enviar(`deuda/${id_deuda}/cuota`, { capital, medio: 'BANCO' }, 'CONTADOR', clave);
     const dos = await Promise.all([pagar('600'), pagar('600')]);
     expect(dos.map(({ status }) => status).sort()).toEqual([201, 409]);
     const clave = randomUUID();
@@ -263,7 +275,7 @@ describe('Deudas del centro', () => {
   });
 
   it('administración ve las deudas, pero no las registra', async () => {
-    expect((await fallo('deuda', { monto: '1' }))[0]).toBe(403);
+    expect((await fallo('deuda', { motivo: 'PRESTAMO', monto: '1' }))[0]).toBe(403);
     expect((await fallo('deuda/1/cuota', { capital: '1' }))[0]).toBe(403);
   });
 });
