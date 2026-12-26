@@ -14,7 +14,7 @@
 DO $do$
 BEGIN
   IF to_regprocedure('infraestructura.fn_bloquear_para_migrar(text[], text)') IS NOT NULL THEN
-    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona'], 'SHARE ROW EXCLUSIVE');
+    PERFORM infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona', 'servicios_educativos.producto_educativo'], 'SHARE ROW EXCLUSIVE');
   END IF;
 END $do$;
 

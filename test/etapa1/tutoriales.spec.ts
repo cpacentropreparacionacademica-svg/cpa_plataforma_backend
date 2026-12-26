@@ -86,3 +86,12 @@ it('tiene un tope de tutoriales por persona, y los ya guardados se siguen actual
   expect((await guardar(beto, avance())).status).toBe(422);
   expect((await guardar(beto, avance({ tutorial_id: 't7' }), 't7')).status).toBe(200);
 });
+
+it('el tope también vale con muchos envíos a la vez', async () => {
+  const persona = await crearPersona(e);
+  const respuestas = await Promise.all(
+    Array.from({ length: 230 }, (_, i) => guardar(persona, avance({ tutorial_id: `t${i}` }), `t${i}`)),
+  );
+  expect(respuestas.filter((r) => r.status === 200)).toHaveLength(200);
+  expect(await listar(persona)).toHaveLength(200);
+});
