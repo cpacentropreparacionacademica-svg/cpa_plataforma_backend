@@ -1,11 +1,13 @@
 import { HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
-import { esFechaValida } from '../../../common/utils/fecha-negocio.util';
+import { esFechaValida, hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 
 type Fila = Record<string, unknown>;
 
 const HORA = /^([01]\d|2[0-3]):([0-5]\d)(:00)?$/;
 const DECIMAL = /^\d{1,14}(\.\d+)?$/;
+/** Cien millones: más que eso es un error de tecleo, y rompería las sumas de lo que ya estaba bien. */
+const MAXIMO = 100_000_000;
 const ID = /^[1-9]\d{0,17}$/;
 const { BAD_REQUEST, UNPROCESSABLE_ENTITY } = HttpStatus;
 
@@ -103,6 +105,7 @@ export class Cuerpo {
     if (!DECIMAL.test(texto) || sobran) {
       throw this.invalido(nombre, `Escribe un número sin signo, con ${decimales} decimales como máximo.`);
     }
+    if (Number(texto) >= MAXIMO) throw this.invalido(nombre, 'Es demasiado grande. Revisa la cantidad.');
     if (positivo && Number(texto) === 0) throw this.invalido(nombre, 'Debe ser mayor que cero.');
     return texto;
   }
@@ -116,6 +119,16 @@ export class Cuerpo {
     if (vacio(valor)) return null;
     if (esFechaValida(valor)) return valor;
     throw this.error(nombre, 'La fecha no es válida.', 'FECHA_INVALIDA', BAD_REQUEST);
+  }
+
+  /** Fecha de un documento: un año mal tecleado (1906, 2206) lo dejaría perdido. Hasta `maxima`, si se dice. */
+  fechaDeDocumento(nombre: string, maxima?: string): string | null {
+    const fecha = this.fecha(nombre);
+    if (!fecha) return null;
+    const enDosAnios = hoyLaPaz(new Date(Date.now() + 731 * 86_400_000));
+    if (fecha >= '2000-01-01' && fecha <= (maxima ?? enDosAnios)) return fecha;
+    const mensaje = maxima && fecha > maxima && fecha <= enDosAnios ? 'Ese día todavía no llegó.' : 'Revisa el año.';
+    throw this.error(nombre, mensaje, 'FECHA_INVALIDA', UNPROCESSABLE_ENTITY);
   }
 
   hora(nombre: string): string {

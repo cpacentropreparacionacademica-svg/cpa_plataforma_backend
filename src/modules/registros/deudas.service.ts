@@ -65,11 +65,14 @@ export class DeudasService {
       const monto = importeObligatorio(cuerpo, 'monto', 'Escribe cuánto se debe.');
       const enApertura = motivo === 'SALDO_APERTURA';
       const fecha = enApertura
-        ? (cuerpo.fecha('fecha_inicio') ?? hoyLaPaz())
+        ? (cuerpo.fechaDeDocumento('fecha_inicio', hoyLaPaz()) ?? hoyLaPaz())
         : await this.dinero.fecha(tarea, cuerpo, 'fecha_inicio');
       const cuentas = await this.cuentas.de(manager, enApertura ? tipoDeDeuda(cuerpo) : TIPO[motivo]);
       if (enApertura) await this.exigirEnApertura(tarea, cuerpo, cuentas, monto);
-      if (motivo === 'COMPRA_CREDITO') await this.exigirQueNoSeaCompra(tarea, cuerpo, id);
+      if (!cuerpo.si('es_otra')) {
+        await this.exigirSinRepetir(tarea, cuerpo, [id, aTexto(monto), fecha]);
+        if (motivo === 'COMPRA_CREDITO') await this.exigirQueNoSeaCompra(tarea, cuerpo, id);
+      }
 
       const [fila] = (await manager.query(
         `INSERT INTO deuda.deuda
@@ -142,9 +145,18 @@ export class DeudasService {
       if (!deuda) throw cuerpo.error('id_deuda', 'La deuda elegida no existe.', 'NO_ENCONTRADO', HttpStatus.NOT_FOUND);
       this.exigirPagable(cuerpo, deuda, fecha);
       // Con la deuda ya bloqueada: otra cuota simultánea espera y encuentra este saldo.
-      const [{ saldo }] = (await manager.query(`SELECT saldo FROM deuda.v_deuda_saldo WHERE id_deuda = $1`, [
-        id,
-      ])) as Fila[];
+      const [{ saldo, cuotas }] = (await manager.query(
+        `SELECT saldo, cuotas FROM deuda.v_deuda_saldo WHERE id_deuda = $1`,
+        [id],
+      )) as Fila[];
+      const vistas = cuerpo.entero('cuotas_vistas', 0, 100_000);
+      if (vistas !== null && vistas !== Number(cuotas))
+        throw cuerpo.error(
+          'id_deuda',
+          'Mientras llenabas esto, cambiaron las cuotas de esta deuda. Mira cuánto se debe ahora y revisa si es la misma.',
+          'DEUDA_CAMBIO',
+          CONFLICT,
+        );
       const debido = centavos(saldo);
       if (partes.capital > debido) {
         throw cuerpo.error(
@@ -196,7 +208,7 @@ export class DeudasService {
         caja_cerrada: await this.dinero.cajaCerrada(manager, asiento),
       };
     });
-    return { success: true, message: `Cuota registrada. Queda por pagar ${data.saldo.toFixed(2)}.`, data };
+    return { success: true, message: `Cuota registrada. Queda por pagar ${bs(Math.round(data.saldo * 100))}.`, data };
   }
 
   /** Lo que entró a cambio: el dinero del préstamo, o el gasto o equipo que se compró a crédito. */
@@ -233,16 +245,31 @@ export class DeudasService {
     );
   }
 
+  /** El proveedor ya está bloqueado: la segunda persona espera y encuentra la primera deuda. */
+  private async exigirSinRepetir({ manager }: Tarea, cuerpo: Cuerpo, deuda: unknown[]): Promise<void> {
+    const iguales = (await manager.query(
+      `SELECT 1 FROM deuda.deuda
+        WHERE id_proveedor = $1 AND monto_inicial = $2 AND fecha_inicio = $3 AND estado <> 'ANULADO' LIMIT 1`,
+      deuda,
+    )) as unknown[];
+    if (!iguales.length) return;
+    throw cuerpo.error(
+      'es_otra',
+      'Ya está registrada una deuda igual: la misma persona o empresa, el mismo monto y el mismo día. Confirma solo si es otra.',
+      'YA_EXISTE',
+      CONFLICT,
+    );
+  }
+
   /** Una compra registrada como «por pagar» ya es una deuda: anotarla aquí la duplicaría. */
   private async exigirQueNoSeaCompra({ manager }: Tarea, cuerpo: Cuerpo, idProveedor: string): Promise<void> {
-    if (cuerpo.si('es_otra_deuda')) return;
     const [{ saldo }] = (await manager.query(
       'SELECT COALESCE(sum(saldo), 0) AS saldo FROM contabilidad.v_compra_saldo WHERE id_proveedor = $1',
       [idProveedor],
     )) as Fila[];
     if (!centavos(saldo)) return;
     throw cuerpo.error(
-      'es_otra_deuda',
+      'es_otra',
       `Ya se le deben ${bs(centavos(saldo))} por compras registradas. Si es la misma deuda, no la repitas.`,
       'POSIBLE_DUPLICADO',
       CONFLICT,

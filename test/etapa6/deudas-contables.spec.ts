@@ -73,8 +73,8 @@ describe('Alta de la deuda', () => {
     const id_proveedor = await c.proveedor();
     await c.comprar({ id_bien: await c.producto(), id_proveedor, efectivo: undefined, por_pagar: '50' });
     const deuda = { ...base, id_proveedor, motivo: 'COMPRA_CREDITO', clasificacion: 'GASTO_COMPRA_VARIOS' };
-    expect(await c.fallo('deuda', deuda)).toEqual([409, 'POSIBLE_DUPLICADO', 'es_otra_deuda']);
-    await c.hecho('deuda', { ...deuda, es_otra_deuda: true });
+    expect(await c.fallo('deuda', deuda)).toEqual([409, 'POSIBLE_DUPLICADO', 'es_otra']);
+    await c.hecho('deuda', { ...deuda, es_otra: true });
   });
 
   it('sin motivo, de un día futuro o de antes de la apertura no se registra', async () => {

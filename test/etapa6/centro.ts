@@ -51,7 +51,7 @@ export async function abrirCentro(nombre: string) {
     comprar: (cambios: Fila) =>
       hecho(
         'compra',
-        { destino: 'VENTA', cantidad: 10, costo_total: '50', efectivo: '50', ...cambios },
+        { destino: 'VENTA', cantidad: 10, costo_total: '50', efectivo: '50', es_otra: true, ...cambios },
         'ADMINISTRACION',
       ),
     proveedor: async (): Promise<string> =>

@@ -115,9 +115,7 @@ export class DineroService {
 
   /** Un día que ya llegó y que no cubre el balance de apertura: lo anterior ya está en él. */
   async fecha({ manager }: Tarea, cuerpo: Cuerpo, campo: string): Promise<string> {
-    const fecha = cuerpo.fecha(campo) ?? hoyLaPaz();
-    if (fecha > hoyLaPaz())
-      throw cuerpo.error(campo, 'No puede ser de un día que no llegó.', 'FECHA_INVALIDA', UNPROCESSABLE_ENTITY);
+    const fecha = cuerpo.fechaDeDocumento(campo, hoyLaPaz()) ?? hoyLaPaz();
     const [{ apertura }] = (await manager.query(
       'SELECT max(fecha)::text AS apertura FROM contabilidad.v_apertura_vigente',
     )) as Array<{ apertura: string | null }>;

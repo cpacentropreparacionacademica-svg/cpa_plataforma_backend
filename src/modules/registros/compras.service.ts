@@ -50,6 +50,7 @@ export class ComprasService {
       if (pago.porPagar && !proveedor) cuerpo.falta('id_proveedor', 'Elige a quién se le queda debiendo.');
 
       const comprado = await this.comprado(tarea, cuerpo, destino, total);
+      if (!cuerpo.si('es_otra')) await this.exigirSinRepetir(tarea, cuerpo, comprado, { fecha, proveedor });
       const numero = await this.dinero.numero(tarea.manager, 'CO', fecha);
       const asiento = await this.asentar(tarea, {
         numero,
@@ -137,6 +138,35 @@ export class ComprasService {
     };
   }
 
+  /** Dos personas anotando la misma boleta: la segunda espera, lo ve y decide. */
+  private async exigirSinRepetir(
+    tarea: Tarea,
+    cuerpo: Cuerpo,
+    { destino, detalle, cantidad, total, enExistencias, producto }: Comprado,
+    { fecha, proveedor }: { fecha: string; proveedor: string | null },
+  ): Promise<void> {
+    await this.registro.deAUno(tarea, `compra ${fecha} ${total}`);
+    const iguales = (await tarea.manager.query(
+      `SELECT 1 FROM contabilidad.compra c
+        WHERE c.estado = 'VIGENTE' AND c.fecha = $1 AND c.id_proveedor IS NOT DISTINCT FROM $2::int
+          AND c.cantidad IS NOT DISTINCT FROM $3::int AND c.total = $4::numeric AND c.destino = $5
+          AND c.id_bien IS NOT DISTINCT FROM $6::bigint AND ${comparable('c.detalle')} = ${comparable('$7::text')}
+        UNION ALL
+       SELECT 1 FROM inventario.bien_lote l
+        WHERE l.id_bien = $6::bigint AND l.fecha_compra = $1 AND l.id_proveedor_compra IS NOT DISTINCT FROM $2::int
+          AND l.cantidad_compra = $3::int AND l.costo_compra_unitario = round($8::numeric / $3::int, 4) AND ${activo('l')}
+        LIMIT 1`,
+      [fecha, proveedor, cantidad, aTexto(total), destino, producto?.id_bien ?? null, detalle, aTexto(enExistencias)],
+    )) as unknown[];
+    if (!iguales.length) return;
+    throw cuerpo.error(
+      'es_otra',
+      'Ya está registrada una compra igual: lo mismo, el mismo día y por el mismo monto. Confirma solo si es otra.',
+      'YA_EXISTE',
+      CONFLICT,
+    );
+  }
+
   private async asentar(
     tarea: Tarea,
     compra: {
@@ -182,8 +212,9 @@ export class ComprasService {
       const [{ id_lote }] = (await manager.query(
         `INSERT INTO inventario.bien_lote (id_bien, lote_codigo, fecha_compra, id_proveedor_compra, cantidad_compra,
            costo_compra_unitario, costo_compra_total, fecha_vencimiento, id_usuario_creador)
-         SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (count(*) + 1), $2, $3, $4, round($5::numeric / $4::int, 4), $5::numeric, $6, $7
-           FROM inventario.bien_lote WHERE id_bien = $1 RETURNING id_lote`,
+         SELECT $1, to_char($2::date, 'YYYYMMDD') || '-' || (COALESCE(max(substring(lote_codigo from '^\\d{8}-(\\d{1,6})$')::int), 0) + 1),
+                $2, $3, $4, round($5::numeric / $4::int, 4), $5::numeric, $6, $7
+           FROM inventario.bien_lote WHERE id_bien = $1 AND lote_codigo LIKE to_char($2::date, 'YYYYMMDD') || '-%' RETURNING id_lote`,
         [producto.id_bien, compra.fecha, compra.proveedor, cantidad, costo, compra.vence, actor ?? null],
       )) as Fila[];
       return { lote: String(id_lote), movimiento: null };

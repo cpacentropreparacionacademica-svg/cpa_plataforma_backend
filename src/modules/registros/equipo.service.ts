@@ -4,14 +4,13 @@ import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.dec
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { AdministracionLifecycleService } from '../administracion/administracion-lifecycle.service';
 import { AccesoService } from '../personas/acceso.service';
+import { FIJAR_PAGO } from '../personas/pago-tutor';
 import { PersonasLifecycleService } from '../personas/personas-lifecycle.service';
 import { Cuerpo } from './dominio/cuerpo';
 import { nombreDe, yaEs } from './familias.service';
 import { PersonasParecidasService } from './personas-parecidas.service';
 import { activo, Fila, RegistroService, Tarea } from './registro.service';
 
-/** Lo que gana un tutor por hora mientras nadie acuerde otra cosa. */
-const PAGO_POR_HORA = '25';
 const FRECUENCIAS = ['MENSUAL', 'QUINCENAL', 'SEMANAL'] as const;
 
 /** Quienes trabajan en el centro: tutores con su acceso y personal con su sueldo. */
@@ -44,8 +43,19 @@ export class EquipoService {
             : undefined,
         nivel_experiencia: ficha.opcion('nivel_experiencia', ['RECLUTA', 'EXPERIMENTADO', 'SENIOR']) ?? 'RECLUTA',
       };
-      const pago = ficha.decimal('pago_por_hora', { positivo: true }) ?? (await this.pagoPorDefecto(tarea));
-      if (pago) tutor.pago_por_hora = pago;
+      // Sin importe propio, el tutor cobra el pago general del centro.
+      const pago = ficha.decimal('pago_por_hora', { positivo: true });
+      if (pago) {
+        if (!(await this.registro.puede(tarea, FIJAR_PAGO))) {
+          throw ficha.error(
+            'pago_por_hora',
+            'Tu usuario no puede fijar cuánto se paga por hora. Déjalo vacío o pídelo a administración.',
+            'SIN_PERMISO',
+            HttpStatus.FORBIDDEN,
+          );
+        }
+        tutor.pago_por_hora = pago;
+      }
       const acceso = cuerpo.parte('acceso');
       const usuario = acceso?.textoObligatorio('nombre_usuario', 60, 'Escribe el nombre de usuario.');
 
@@ -55,6 +65,7 @@ export class EquipoService {
       const idPersona = String(alta.persona.id_persona);
       if (usuario) {
         await this.registro.exigir(tarea, 'PERSONAS.USUARIO.REGISTRAR', 'dar acceso a otras personas');
+        await this.exigirSinAcceso(tarea, acceso!, idPersona);
         const cuenta = await this.accesos.crearUsuario(
           tarea.manager,
           { idPersona, nombreUsuario: usuario, roles: [ROL_TUTOR] },
@@ -66,7 +77,7 @@ export class EquipoService {
         id_persona: idPersona,
         id_tutor: String(alta.tutor.id_tutor),
         nombre: nombreDe(alta.persona),
-        pago_por_hora: alta.tutor.pago_por_hora ?? null,
+        pago_por_hora: alta.tutor.pago_hora_aplicado ?? null,
         acceso: usuario ? { nombre_usuario: usuario } : null,
         avisos: alta.warnings,
       };
@@ -141,13 +152,17 @@ export class EquipoService {
     };
   }
 
-  /** Mientras la ficha exija un importe se pone el del centro; si admite no tenerlo, manda la tarifa general. */
-  private async pagoPorDefecto({ manager }: Tarea): Promise<string | undefined> {
-    const [{ obligatorio }] = (await manager.query(
-      `SELECT attnotnull AS obligatorio FROM pg_attribute
-        WHERE attrelid = 'persona.persona_tutor'::regclass AND attname = 'pago_por_hora'`,
-    )) as Fila[];
-    return obligatorio ? PAGO_POR_HORA : undefined;
+  private async exigirSinAcceso({ manager }: Tarea, acceso: Cuerpo, idPersona: string): Promise<void> {
+    const cuentas = (await manager.query(`SELECT 1 FROM persona.persona_usuario WHERE id_persona = $1`, [
+      idPersona,
+    ])) as unknown[];
+    if (!cuentas.length) return;
+    throw acceso.error(
+      'nombre_usuario',
+      'Esta persona ya entra al sistema. Regístrala sin darle acceso y agrégale el rol Tutor en Personas con acceso.',
+      'YA_TIENE_ACCESO',
+      HttpStatus.CONFLICT,
+    );
   }
 
   private async exigirSinFicha({ manager }: Tarea, tabla: string, idPersona: unknown, que: string): Promise<void> {

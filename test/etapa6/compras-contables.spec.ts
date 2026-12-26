@@ -397,3 +397,23 @@ describe('La base no deja romperlo por fuera', () => {
     ).not.toBe('SIN_PERMISO');
   });
 });
+
+it('la misma compra sin producto también se avisa, aunque la envíen a la vez; anulada ya no cuenta', async () => {
+  const luz = {
+    destino: 'USO',
+    clasificacion: 'GASTO_COMPRA_ELECTRICO',
+    detalle: 'Focos',
+    costo_total: '30',
+    efectivo: '30',
+  };
+  const envios = await Promise.all([
+    c.enviar('compra', luz, 'ADMINISTRACION'),
+    c.enviar('compra', { ...luz, detalle: ' focos' }, 'DIRECCION'),
+  ]);
+  expect(envios.map(({ status }) => status).sort()).toEqual([201, 409]);
+  expect(await c.fallo('compra', luz, 'ADMINISTRACION')).toEqual([409, 'YA_EXISTE', 'es_otra']);
+  await c.hecho('compra', { ...luz, detalle: 'Cables' }, 'ADMINISTRACION');
+  const primera = envios.find(({ status }) => status === 201)?.body.data;
+  expect((await c.anular('COMPRA', primera.id_compra)).status).toBe(201);
+  await c.hecho('compra', luz, 'ADMINISTRACION');
+});
