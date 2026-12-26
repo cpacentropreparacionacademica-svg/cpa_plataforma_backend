@@ -93,8 +93,16 @@ export class DeudasLectura {
       [exigirId(idEstudiante, que)],
     )) as Array<{ id: string; nombre: string }>;
     if (!alumno) throw noEncontrado(que);
-    const [pendientes, movimientos] = await Promise.all([
+    const [pendientes, [aFavor], movimientos] = await Promise.all([
       this.partidas(db, 'ESTUDIANTE_CXC', idEstudiante),
+      // Lo apartado es lo que ya se eligió usar en clases que todavía no se confirmaron.
+      db.query(
+        `SELECT total::text, (total - disponible)::text AS reservado, disponible::text
+           FROM (SELECT COALESCE(-SUM(saldo), 0)::numeric(12,2) AS total, contabilidad.fn_saldo_a_favor($1, ${HOY}) AS disponible
+                   FROM contabilidad.partida_abierta
+                  WHERE entidad_tipo = 'ESTUDIANTE_CXC' AND id_estudiante = $1 AND saldo < 0) x`,
+        [idEstudiante],
+      ) as Promise<Array<{ total: string; reservado: string; disponible: string }>>,
       db.query(
         `SELECT m.fecha_transaccion::text AS fecha, ${DOCUMENTO('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS documento,
                 n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.es_reversion AS anulacion, m.glosa AS concepto,
@@ -103,17 +111,21 @@ export class DeudasLectura {
            FROM contabilidad.v_movimiento_contable m LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
           WHERE m.id_cuenta IN (SELECT a.id_cuenta FROM contabilidad.cuenta_asignacion a
                                  WHERE a.entidad_tipo = 'ESTUDIANTE_CXC' AND a.id_persona_estudiante = $1)
+            -- Cargar o abonar siempre deja rastro en las partidas. Cerrar y abrir el año no: solo pasa el saldo de libro.
+            AND (EXISTS (SELECT 1 FROM contabilidad.partida_abierta b WHERE b.id_movimiento = m.id_movimiento)
+              OR EXISTS (SELECT 1 FROM contabilidad.partida_aplicacion x
+                          WHERE x.id_transaccion = m.id_transaccion AND x.id_movimiento = m.id_movimiento))
           ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento`,
         [idEstudiante],
       ) as Promise<Array<{ saldo: string }>>,
     ]);
-    return { alumno, saldo: movimientos.at(-1)?.saldo ?? '0.00', pendientes, movimientos };
+    return { alumno, saldo: movimientos.at(-1)?.saldo ?? '0.00', saldo_a_favor: aFavor, pendientes, movimientos };
   }
 
   async recibo(db: Db, id: string) {
     const que = 'No se encontró el recibo.';
     const [recibo] = (await db.query(
-      `SELECT r.id_recibo::text AS id, r.numero, r.fecha::text, r.efectivo::text, r.qr::text, r.referencia_qr, r.observacion,
+      `SELECT r.id_recibo::text AS id, r.numero, r.fecha::text, r.efectivo::text, r.qr::text, r.referencia_qr, r.saldo_a_favor::text, r.observacion,
               CASE WHEN r.id_estudiante IS NULL THEN 'TUTOR' ELSE 'ALUMNO' END AS de,
               json_build_object('id', COALESCE(r.id_estudiante, r.id_tutor)::text, 'nombre', ${nombreDe('p')}) AS titular,
               n.numero AS numero_asiento, r.id_transaccion::text AS id_asiento,
@@ -121,7 +133,7 @@ export class DeudasLectura {
               (SELECT COALESCE(json_agg(json_build_object('documento', ${DOCUMENTO('b.id_transaccion')}, 'fecha', b.fecha::text,
                         'importe', a.importe::text, 'saldo', b.saldo::text) ORDER BY b.fecha, b.id_partida), '[]')
                  FROM contabilidad.partida_aplicacion a JOIN contabilidad.partida_abierta b USING (id_partida)
-                WHERE a.id_transaccion = r.id_transaccion) AS aplicado
+                WHERE a.id_transaccion = r.id_transaccion AND b.importe > 0) AS aplicado
          FROM contabilidad.recibo_cobro r
          LEFT JOIN persona.persona_tutor t USING (id_tutor)
          JOIN persona.persona p ON p.id_persona = COALESCE(r.id_estudiante, t.id_persona)
