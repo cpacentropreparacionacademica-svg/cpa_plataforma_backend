@@ -1,15 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { ROLES_DIRECCION, SOLO_DIRECCION } from '../permisos/solo-direccion';
 
 @Injectable()
 export class PermissionService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async hasPermission(idPersona: string, permissionCode: string): Promise<boolean> {
+  /** Dentro de una transacción se pasa su `manager`: pedir otra conexión con una ya tomada agota el grupo. */
+  async hasPermission(
+    idPersona: string,
+    permissionCode: string,
+    db: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<boolean> {
     if (!idPersona || !permissionCode) return false;
 
-    const superUserRows = await this.dataSource.query(
+    const superUserRows = await db.query(
       `SELECT es_super_usuario FROM persona.persona_usuario
        WHERE id_persona = $1 AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo'
        LIMIT 1`,
@@ -20,7 +25,7 @@ export class PermissionService {
     if (!superUserRows[0]) return false;
     if (superUserRows[0].es_super_usuario) return true;
 
-    const rows = await this.dataSource.query(
+    const rows = await db.query(
       `WITH direct_denied AS (
           SELECT up.id_permiso
           FROM seguridad.usuario_permiso up

@@ -1,10 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { ResourceConfig } from '../../modules/resource-registry';
 import { cubre } from '../permisos/permisos.catalogo';
 import { CuentaDeAcceso, leerCuentaDeAcceso } from '../permisos/permisos-efectivos';
 
 type Values = Record<string, unknown>;
+type Consultable = Pick<EntityManager, 'query'>;
 
 interface Grant {
   roleIds?: unknown[];
@@ -21,25 +22,37 @@ interface Grant {
  *   - un rol o permiso solo lo asigna quien ya posee todo lo que concede (el permiso amplio
  *     cubre al que solo alcanza lo propio);
  *   - quitar acceso, desactivar o cambiar el correo de alguien exige tener al menos lo suyo.
+ *
+ * Dentro de una transacción se pasa su `manager` como `db`: pedir otra conexión con una ya
+ * tomada agota el grupo y detiene toda la API.
  */
 @Injectable()
 export class GrantPolicyService {
   constructor(private readonly dataSource: DataSource) {}
 
   /** Alta de usuario con marca de superusuario o con roles iniciales. */
-  async assertCanCreateUser(actorId: string | undefined, superUser: unknown, roleCodes: string[]): Promise<void> {
+  async assertCanCreateUser(
+    actorId: string | undefined,
+    superUser: unknown,
+    roleCodes: string[],
+    db: Consultable = this.dataSource,
+  ): Promise<void> {
     if (!actorId) return;
-    const actor = await this.account(actorId);
+    const actor = await leerCuentaDeAcceso(db, actorId);
     if (actor.superUsuario) return;
     if (!isExplicitlyFalse(superUser)) this.denySuperUser();
-    if (roleCodes.length) await this.assertOwnsAll(actor, { roleCodes });
+    if (roleCodes.length) await this.assertOwnsAll(actor, { roleCodes }, db);
   }
 
   /** Desactivar, renombrar, dar clave temporal o quitar roles a otra persona. */
-  async assertCanManageAccount(actorId: string | undefined, targetId: unknown): Promise<void> {
+  async assertCanManageAccount(
+    actorId: string | undefined,
+    targetId: unknown,
+    db: Consultable = this.dataSource,
+  ): Promise<void> {
     if (!actorId || String(targetId) === actorId) return;
-    const actor = await this.account(actorId);
-    if (!actor.superUsuario) await this.assertCoversAccount(actor, targetId);
+    const actor = await leerCuentaDeAcceso(db, actorId);
+    if (!actor.superUsuario) await this.assertCoversAccount(actor, targetId, db);
   }
 
   /** Alta, edición, lote o importación por el CRUD genérico. */
@@ -98,9 +111,13 @@ export class GrantPolicyService {
     await this.assertCoversAccount(actor, targetId);
   }
 
-  private async assertCoversAccount(actor: CuentaDeAcceso, targetId: unknown): Promise<void> {
+  private async assertCoversAccount(
+    actor: CuentaDeAcceso,
+    targetId: unknown,
+    db: Consultable = this.dataSource,
+  ): Promise<void> {
     if (!isIdentifier(targetId)) return;
-    const target = await this.account(targetId);
+    const target = await leerCuentaDeAcceso(db, targetId);
     if (target.superUsuario) {
       throw new ForbiddenException('Solo un superusuario puede modificar la cuenta de otro superusuario.');
     }
@@ -153,8 +170,8 @@ export class GrantPolicyService {
     return rows[0]?.id_persona;
   }
 
-  private async assertOwnsAll(actor: CuentaDeAcceso, grant: Grant): Promise<void> {
-    const rows = (await this.dataSource.query(GRANTED_SQL, [
+  private async assertOwnsAll(actor: CuentaDeAcceso, grant: Grant, db: Consultable = this.dataSource): Promise<void> {
+    const rows = (await db.query(GRANTED_SQL, [
       (grant.roleIds ?? []).filter(isIdentifier).map(String),
       grant.roleCodes ?? [],
       (grant.permissionIds ?? []).filter(isIdentifier).map(String),

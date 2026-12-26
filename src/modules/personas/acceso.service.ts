@@ -80,7 +80,7 @@ export class AccesoService {
     }
     if (nuevo.clave) assertPasswordPolicy(nuevo.clave, nuevo.nombreUsuario);
     const temporal = nuevo.clave ? undefined : generateTemporaryPassword();
-    await this.grants.assertCanCreateUser(actorId, nuevo.superUsuario ?? false, nuevo.roles);
+    await this.grants.assertCanCreateUser(actorId, nuevo.superUsuario ?? false, nuevo.roles, manager);
 
     const [usuario] = (await manager.query(
       `INSERT INTO persona.persona_usuario
@@ -112,8 +112,8 @@ export class AccesoService {
       if (!usuario) {
         throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'Esta persona no tiene usuario.', { code: 'NO_ENCONTRADO' });
       }
-      await this.grants.assertCanManageAccount(actorId, idPersona);
-      await this.grants.assertCanCreateUser(actorId, false, roles);
+      await this.grants.assertCanManageAccount(actorId, idPersona, manager);
+      await this.grants.assertCanCreateUser(actorId, false, roles, manager);
       return { ...usuario, ...(await this.dejarRoles(manager, idPersona, roles, actorId)) };
     });
     return { success: true, message: 'Roles actualizados.', data };
@@ -190,7 +190,11 @@ export class AccesoService {
    * hubiera anotado antes de existir el usuario no debe activarse sin que nadie lo decida.
    */
   private async dejarRoles(manager: EntityManager, idPersona: string, roles: string[], actorId?: string) {
-    if (roles.length && actorId && !(await this.permissions.hasPermission(actorId, 'SISTEMA.USUARIOS.ASIGNAR_ROL'))) {
+    if (
+      roles.length &&
+      actorId &&
+      !(await this.permissions.hasPermission(actorId, 'SISTEMA.USUARIOS.ASIGNAR_ROL', manager))
+    ) {
       throw new ForbiddenException('No tienes permiso para asignar roles.');
     }
     const conocidos = (await manager.query(

@@ -10,13 +10,32 @@
 --      ya lo tiene) o PERSONALIZADO (creado en la instalación).
 --   3. Agrega a cada rol los permisos de su función. A nadie se le quita uno que funcionara,
 --      con una excepción decidida por el dueño: reabrir un periodo es solo de Dirección.
---   4. Traduce los códigos antiguos de roles personalizados y de asignaciones directas.
---      Los que abrirían datos de estudiantes, familias o cuentas de usuario no se traducen
---      solos: nunca abrieron nada y no se sabe a quién alcanzan. Quedan anotados en la
---      auditoría (acción PERMISO_SIN_TRADUCIR) para que un superusuario decida.
+--   4. Traduce los códigos antiguos de roles personalizados y de asignaciones directas, solo
+--      cuando dicen lo mismo. «Exportar» o «desactivar» no equivalen a leer o editar: negado
+--      quitaría trabajo que hoy funciona, y dado abriría de más. Esos, y los que abrirían datos
+--      de estudiantes, familias o cuentas de usuario, no se traducen solos: nunca tuvieron
+--      efecto y no se sabe a quién alcanzan. Quedan anotados en la auditoría (acción PERMISO_SIN_TRADUCIR) para que un superusuario decida.
 --   5. Los códigos antiguos quedan Inactivos con sus asignaciones, para consulta.
 --
 -- Idempotente. No borra roles, permisos ni usuarios.
+
+-- Un rol creado en la instalación pudo llamarse igual que uno nuevo. No se fusiona: sus miembros
+-- recibirían de golpe todo el alcance de Dirección o Administración. Conserva lo suyo con otro código.
+-- La columna `clase` todavía no existe solo la primera vez.
+DO $do$
+DECLARE
+  r record;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'seguridad' AND table_name = 'rol' AND column_name = 'clase') THEN
+    RETURN;
+  END IF;
+  FOR r IN SELECT id_rol, codigo FROM seguridad.rol WHERE codigo IN ('DIRECCION', 'ADMINISTRACION') LOOP
+    UPDATE seguridad.rol SET codigo = format('%s_PROPIO_%s', r.codigo, r.id_rol) WHERE id_rol = r.id_rol;
+    RAISE WARNING 'Ya existía un rol % en esta instalación: conserva sus permisos y miembros con el código %_PROPIO_%.',
+      r.codigo, r.codigo, r.id_rol;
+  END LOOP;
+END $do$;
 
 ALTER TABLE seguridad.rol ADD COLUMN IF NOT EXISTS clase text NOT NULL DEFAULT 'PERSONALIZADO';
 -- Expresión regular y no lista: es un dato del sistema, no una opción de formulario.
@@ -926,7 +945,10 @@ SELECT antes.id_permiso AS id_antiguo, antes.codigo AS antiguo, ahora.id_permiso
        -- Datos de estudiantes, familias, personas y cuentas de usuario.
        ahora.codigo ~ ('^(SERVICIOS_EDUCATIVOS\.(CLASE_|ASISTENCIA|HORARIOS)|SISTEMA\.|PERSONAS\.'
          || '(PERSONA\.|PERSONA_ESTUDIANTE|PERSONA_PADRE|PERSONA_USUARIO|PERSONA_TUTOR|ESTUDIANTE_PADRE|USUARIO))')
-         AS requiere_revision
+         AS requiere_revision,
+       antes.codigo !~ '\.(EXPORTAR|SUBIR|IMPORTAR|DESACTIVAR|CANCELAR|CERRAR|AJUSTAR|APROBAR|ELIMINAR|ANULAR)$'
+         AND antes.codigo NOT IN ('SISTEMA.ROLES.CREAR', 'SISTEMA.ROLES.EDITAR')
+         OR antes.codigo = 'CONTAB.TRANSACCION.ANULAR' AS dice_lo_mismo
   FROM todas
   JOIN seguridad.permiso antes ON antes.codigo = todas.antiguo
   JOIN tmp_catalogo c ON c.codigo = todas.vigente
@@ -937,7 +959,7 @@ INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
 SELECT DISTINCT rp.id_rol, e.id_vigente
   FROM seguridad.rol_permiso rp
   JOIN seguridad.rol r ON r.id_rol = rp.id_rol AND r.clase = 'PERSONALIZADO'
-  JOIN tmp_equivalencia e ON e.id_antiguo = rp.id_permiso AND NOT e.requiere_revision
+  JOIN tmp_equivalencia e ON e.id_antiguo = rp.id_permiso AND e.dice_lo_mismo AND NOT e.requiere_revision
 ON CONFLICT DO NOTHING;
 
 -- Primero las negaciones: una negación pesa más que un permiso. «Gestionar» negado no quita
@@ -945,13 +967,13 @@ ON CONFLICT DO NOTHING;
 INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
 SELECT DISTINCT up.id_persona, e.id_vigente, false
   FROM seguridad.usuario_permiso up
-  JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso
+  JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso AND e.dice_lo_mismo
  WHERE NOT up.permitido AND NOT (e.antiguo LIKE '%.GESTIONAR' AND e.vigente LIKE '%.READ')
 ON CONFLICT DO NOTHING;
 INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
 SELECT DISTINCT up.id_persona, e.id_vigente, true
   FROM seguridad.usuario_permiso up
-  JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso AND NOT e.requiere_revision
+  JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso AND e.dice_lo_mismo AND NOT e.requiere_revision
  WHERE up.permitido
 ON CONFLICT DO NOTHING;
 
@@ -960,22 +982,21 @@ DECLARE
   f record;
 BEGIN
   FOR f IN
-    SELECT 'seguridad.rol' AS tabla, rp.id_rol::text AS registro, e.antiguo, jsonb_agg(e.vigente ORDER BY e.vigente) AS vigentes
+    SELECT 'seguridad.rol' AS tabla, rp.id_rol::text AS registro, true AS permitido, e.antiguo, jsonb_agg(e.vigente ORDER BY e.vigente) AS vigentes
       FROM seguridad.rol_permiso rp
       JOIN seguridad.rol r ON r.id_rol = rp.id_rol AND r.clase = 'PERSONALIZADO'
-      JOIN tmp_equivalencia e ON e.id_antiguo = rp.id_permiso AND e.requiere_revision
+      JOIN tmp_equivalencia e ON e.id_antiguo = rp.id_permiso AND (e.requiere_revision OR NOT e.dice_lo_mismo)
       JOIN seguridad.permiso p ON p.id_permiso = e.id_antiguo AND LOWER(p.estado_registro) = 'activo'
-     GROUP BY 2, 3
+     GROUP BY 2, 4
     UNION ALL
-    SELECT 'persona.persona_usuario', up.id_persona::text, e.antiguo, jsonb_agg(e.vigente ORDER BY e.vigente)
+    SELECT 'persona.persona_usuario', up.id_persona::text, up.permitido, e.antiguo, jsonb_agg(e.vigente ORDER BY e.vigente)
       FROM seguridad.usuario_permiso up
-      JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso AND e.requiere_revision
+      JOIN tmp_equivalencia e ON e.id_antiguo = up.id_permiso AND (NOT e.dice_lo_mismo OR e.requiere_revision AND up.permitido)
       JOIN seguridad.permiso p ON p.id_permiso = e.id_antiguo AND LOWER(p.estado_registro) = 'activo'
-     WHERE up.permitido
-     GROUP BY 2, 3
+     GROUP BY 2, 3, 4
   LOOP
     PERFORM seguridad.fn_auditoria_agregar('PERMISO_SIN_TRADUCIR', f.tabla, f.registro, NULL, NULL,
-      jsonb_build_object('codigo_antiguo', f.antiguo, 'equivalentes', f.vigentes));
+      jsonb_build_object('codigo_antiguo', f.antiguo, 'permitido', f.permitido, 'equivalentes', f.vigentes));
   END LOOP;
 END $do$;
 

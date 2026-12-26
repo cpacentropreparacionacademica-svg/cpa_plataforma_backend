@@ -1,6 +1,6 @@
 # Auditoría
 
-Cada cambio en una tabla de negocio queda en `seguridad.auditoria`, en la misma transacción. Se consulta en `GET /api/auditoria` con el permiso `AUDITORIA.VER`. La tabla solo crece: editarla, borrarla o vaciarla es un error.
+Cada cambio en una tabla de negocio queda en `seguridad.auditoria`, en la misma transacción. Se consulta en `GET /api/auditoria` con el permiso `AUDITORIA.VER`. La tabla solo crece: editarla, borrarla o vaciarla es un error. Vaciar una tabla de negocio (`TRUNCATE`) deja una fila `VACIAR`, sin el contenido borrado.
 
 ## Tabla nueva
 
@@ -26,9 +26,13 @@ Rechaza cualquier fecha dentro de la retención y deja una fila `DEPURAR` con cu
 
 Protege de la aplicación y de errores, no de quien administra la base: el dueño de las tablas puede quitar un trigger. Para eso hace falta que la API use un usuario de PostgreSQL que no sea el dueño.
 
+## Migrar con la API en marcha
+
+Una migración que cambia varias tablas toma antes todos los bloqueos: `SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['esquema.tabla'], 'SHARE ROW EXCLUSIVE');` (`ACCESS EXCLUSIVE` si altera columnas). Reintenta hasta 40 segundos y cede ante lo que esté en curso. Si no lo logra, la migración falla sin aplicar nada: repetirla con menos actividad.
+
 ## Permisos antiguos por revisar
 
-La migración 051 anota con `PERMISO_SIN_TRADUCIR` los permisos antiguos, de roles personalizados o dados directamente a una persona, que abrirían datos personales. Un superusuario decide si otorga el equivalente:
+La migración 051 anota con `PERMISO_SIN_TRADUCIR` los permisos antiguos, de roles personalizados o dados directamente a una persona, que abrirían datos personales o que no tienen un equivalente exacto (exportar, importar, desactivar, anular…). `detalle.permitido` en `false` indica que era una negación: antes no tenía efecto y ahora tampoco. Un superusuario decide si otorga o niega el equivalente:
 
 ```sql
 SELECT tabla, registro, detalle FROM seguridad.auditoria WHERE accion = 'PERMISO_SIN_TRADUCIR';

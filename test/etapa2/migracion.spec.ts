@@ -11,6 +11,8 @@ jest.setTimeout(240000);
 const REABRIR = 'CONTABILIDAD.PERIODO.REABRIR';
 const PERSONALIZADO = 990001;
 const DIRECTO = 990002;
+const HOMONIMO = 990003;
+const NEGADO = 990004;
 
 let e: Entorno;
 /** Permisos en vigor de cada usuario antes de migrar. */
@@ -29,12 +31,22 @@ async function datosAnteriores(cliente: Client): Promise<void> {
       SELECT r.id_rol, p.id_permiso FROM seguridad.rol r, seguridad.permiso p
        WHERE r.codigo = 'ROL_PROPIO'
          AND p.codigo IN ('INFRA.SUCURSAL.VER', 'PERSONA.ESTUDIANTES.VER', 'CONTABILIDAD.CUENTA.READ');
-    INSERT INTO persona.persona (id_persona, nombres) VALUES (${PERSONALIZADO}, 'Uno'), (${DIRECTO}, 'Dos');
+    INSERT INTO persona.persona (id_persona, nombres) VALUES (${PERSONALIZADO}, 'Uno'), (${DIRECTO}, 'Dos'), (${HOMONIMO}, 'Tres'), (${NEGADO}, 'Cuatro');
     INSERT INTO persona.persona_usuario (id_persona, nombre_usuario, contrasena_hash)
-      VALUES (${PERSONALIZADO}, 'prueba.uno', 'x'), (${DIRECTO}, 'prueba.dos', 'x');
+      VALUES (${PERSONALIZADO}, 'prueba.uno', 'x'), (${DIRECTO}, 'prueba.dos', 'x'),
+             (${HOMONIMO}, 'prueba.tres', 'x'), (${NEGADO}, 'prueba.cuatro', 'x');
+    INSERT INTO seguridad.rol (codigo, nombre) VALUES ('DIRECCION', 'Dirección de sede'), ('ADMINISTRACION', 'Recepción');
+    INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
+      SELECT r.id_rol, p.id_permiso FROM seguridad.rol r, seguridad.permiso p
+       WHERE r.codigo IN ('DIRECCION', 'ADMINISTRACION') AND p.codigo = 'INVENTARIO.BIEN.READ';
     INSERT INTO seguridad.usuario_rol (id_persona, id_rol)
       SELECT ${PERSONALIZADO}, id_rol FROM seguridad.rol WHERE codigo = 'ROL_PROPIO'
-      UNION ALL SELECT ${DIRECTO}, id_rol FROM seguridad.rol WHERE codigo = 'CONTADOR';
+      UNION ALL SELECT ${DIRECTO}, id_rol FROM seguridad.rol WHERE codigo = 'CONTADOR'
+      UNION ALL SELECT ${HOMONIMO}, id_rol FROM seguridad.rol WHERE codigo IN ('DIRECCION', 'ADMINISTRACION')
+      UNION ALL SELECT ${NEGADO}, id_rol FROM seguridad.rol WHERE codigo = 'ADMIN_GENERAL';
+    INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
+      SELECT ${NEGADO}, id_permiso, false FROM seguridad.permiso
+       WHERE codigo IN ('PERSONA.PERSONAS.EXPORTAR', 'SISTEMA.USUARIOS.DESACTIVAR', 'SISTEMA.ROLES.CREAR');
     INSERT INTO seguridad.usuario_permiso (id_persona, id_permiso, permitido)
       SELECT ${DIRECTO}, id_permiso, codigo <> 'CONTAB.TRANSACCION.ANULAR' FROM seguridad.permiso
        WHERE codigo IN ('INFRA.TIENDA.VER', 'PERSONA.PADRES.VER', 'CONTAB.TRANSACCION.ANULAR')`);
@@ -73,7 +85,7 @@ it('los tres usuarios de la instalación conservan sus roles y su marca', async 
     `SELECT u.nombre_usuario, u.es_super_usuario, array_agg(r.codigo::text ORDER BY r.codigo) AS roles
        FROM persona.persona_usuario u JOIN seguridad.usuario_rol ur USING (id_persona) JOIN seguridad.rol r USING (id_rol)
       WHERE u.id_persona <> ALL ($1::bigint[]) GROUP BY 1, 2 ORDER BY 1`,
-    [[PERSONALIZADO, DIRECTO]],
+    [[PERSONALIZADO, DIRECTO, HOMONIMO, NEGADO]],
   );
   expect(filas.map((f) => [f.es_super_usuario, f.roles])).toEqual([
     [true, ['ADMIN_GENERAL', 'SUPER_ADMIN']],
@@ -101,7 +113,23 @@ it('traduce lo personalizado; lo que abriría datos personales queda por decidir
   const notas = await e.sql(
     `SELECT detalle->>'codigo_antiguo' AS codigo FROM seguridad.auditoria WHERE accion = 'PERMISO_SIN_TRADUCIR' ORDER BY 1`,
   );
-  expect(notas.map(({ codigo }) => codigo)).toEqual(['PERSONA.ESTUDIANTES.VER', 'PERSONA.PADRES.VER']);
+  expect(notas.map(({ codigo }) => codigo)).toEqual([
+    'PERSONA.ESTUDIANTES.VER',
+    'PERSONA.PADRES.VER',
+    'PERSONA.PERSONAS.EXPORTAR',
+    'SISTEMA.ROLES.CREAR',
+    'SISTEMA.USUARIOS.DESACTIVAR',
+  ]);
+});
+
+it('un rol propio que se llamaba igual que uno nuevo no gana su alcance', async () => {
+  expect([...(await permisosDe(HOMONIMO))]).toEqual(['INVENTARIO.BIEN.READ']);
+  const filas = await e.sql(`SELECT codigo, clase, nombre FROM seguridad.rol WHERE codigo ~ '_PROPIO_' ORDER BY 1`);
+  expect(filas.map(({ clase, nombre }) => [clase, nombre])).toEqual([
+    ['PERSONALIZADO', 'Recepción'],
+    ['PERSONALIZADO', 'Dirección de sede'],
+  ]);
+  expect(e.migracion).toContain('Ya existía un rol DIRECCION');
 });
 
 it('repetir las migraciones no cambia nada', async () => {
@@ -115,6 +143,7 @@ it('repetir las migraciones no cambia nada', async () => {
     '050_auditoria.sql',
     '051_catalogo_unico_de_permisos.sql',
     '052_tutor_y_sus_estudiantes.sql',
+    '053_identidad_de_acceso_unica.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));
