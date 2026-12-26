@@ -117,9 +117,6 @@ export class AnulacionService {
     const fecha = completarAnterior
       ? String((previa as Fila).fecha_transaccion)
       : this.resolverFecha(body.fecha_transaccion, String(original.fecha_transaccion));
-    // Antes que el asiento inverso: con él se toma el turno de la caja, y quien vende bloquea la
-    // mercadería primero y la caja después. En otro orden, un cierre a la vez los deja detenidos.
-    await this.repositorio.bloquearInventario(manager, id);
     const reverso = completarAnterior
       ? { transaccion: previa as Fila, movimientos: [] as Fila[] }
       : await this.asientoInverso(manager, original, fecha, motivo, body, user);

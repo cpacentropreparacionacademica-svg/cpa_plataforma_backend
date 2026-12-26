@@ -32,6 +32,51 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_saldo_paquete: { code: 'SALDO_PAQUETE_INSUFICIENTE', status: 422, field: 'monto_paquete' },
   ux_venta_vigente_por_clase: { code: 'CLASE_YA_COBRADA', status: 409, field: 'id_clase_por_hora' },
 
+  // Agenda
+  ex_agenda_ocupacion: {
+    message: 'El tutor, el aula o un alumno ya tienen otra clase en ese horario.',
+    code: 'CHOQUE_DE_AGENDA',
+    status: 409,
+  },
+  ck_agenda_bloqueo: { code: 'CHOQUE_DE_AGENDA', status: 409 },
+  ck_agenda_externa: { code: 'CHOQUE_DE_AGENDA', status: 409 },
+  ck_clase_en_agenda: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'hora_llegada' },
+  ck_clase_minutos_repetidos: { code: 'CHOQUE_DE_AGENDA', status: 409, field: 'hora_llegada' },
+  ck_clase_cobrada_cambio: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
+  ck_venta_clase_de_cita: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'id_clase_por_hora' },
+  ck_agenda_regla_primera: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'vigente_desde' },
+  ck_cita_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_cita_historial: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_clase_atraso_motivo: { code: 'DATO_OBLIGATORIO', status: 422, field: 'atraso_motivo' },
+  ck_clase_con_cita: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'id_clase' },
+  ex_tutor_disponibilidad: {
+    message: 'Dos tramos del mismo día se cruzan.',
+    code: 'TRAMOS_SE_CRUZAN',
+    status: 422,
+    field: 'tramos',
+  },
+  uq_feriado_fecha: { message: 'Ya hay un feriado en esa fecha.', code: 'DUPLICADO', status: 409, field: 'fecha' },
+  uq_agenda_regla_vigencia: {
+    message: 'Ya hay reglas que empiezan en esa fecha. Edítalas o elige otra.',
+    field: 'vigente_desde',
+  },
+  uq_tarifa_clase_vigencia: {
+    message: 'Ya hay una tarifa igual que empieza en esa fecha. Edítala o elige otra.',
+    field: 'vigente_desde',
+  },
+  ck_tarifa_clase_alcance: {
+    message: 'Una tarifa es general, de una materia, de un tutor o de un estudiante: elige solo uno.',
+    fields: ['id_materia_tree', 'id_tutor', 'id_estudiante'],
+  },
+  ck_tarifa_clase_precio: { message: 'El precio por hora no puede ser negativo.', field: 'precio_hora' },
+  ck_tarifa_clase_vigencia: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  uq_pago_tutor_general_vigencia: {
+    message: 'Ya hay un pago general que empieza en esa fecha. Edítalo o elige otra.',
+    field: 'vigente_desde',
+  },
+  ck_pago_tutor_general_monto: { message: 'El pago por hora no puede ser negativo.', field: 'pago_hora' },
+  ck_pago_tutor_general_vigencia: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  ck_pago_tutor_general_primero: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'vigente_desde' },
   ux_venta_vigente_por_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_ingreso' },
   ck_clase_cobrada_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
   ck_clase_repetida: { code: 'CLASE_YA_REGISTRADA', status: 409, field: 'hora_llegada' },
@@ -49,8 +94,8 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     message: 'La hora de salida debe ser posterior a la hora de llegada.',
     fields: ['hora_salida', 'hora_llegada'],
   },
-  ux_cph_tutor_abierta: {
-    message: 'El tutor ya tiene una clase abierta. Ciérrala antes de iniciar otra.',
+  ux_cph_tutor_abierta_dia: {
+    message: 'El tutor ya tiene una clase abierta ese día. Ciérrala antes de iniciar otra.',
     field: 'id_tutor',
     code: 'CONFLICTO',
   },
