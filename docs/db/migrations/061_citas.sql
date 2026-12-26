@@ -174,7 +174,8 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $fn$
   SELECT (p_de, p_a) IN (
     ('PROGRAMADA', 'EN_CURSO'), ('PROGRAMADA', 'POR_CONFIRMAR'), ('PROGRAMADA', 'NO_ASISTIO'),
     ('PROGRAMADA', 'CANCELADA'), ('PROGRAMADA', 'REPROGRAMADA'),
-    ('EN_CURSO', 'POR_CONFIRMAR'),
+    -- EN_CURSO a NO_ASISTIO: se inició, pero no vino ningún alumno.
+    ('EN_CURSO', 'POR_CONFIRMAR'), ('EN_CURSO', 'NO_ASISTIO'),
     ('POR_CONFIRMAR', 'OBSERVADA'), ('POR_CONFIRMAR', 'CONFIRMADA'),
     ('NO_ASISTIO', 'OBSERVADA'), ('NO_ASISTIO', 'CONFIRMADA'),
     ('OBSERVADA', 'POR_CONFIRMAR'), ('OBSERVADA', 'NO_ASISTIO'), ('OBSERVADA', 'CONFIRMADA'),
@@ -222,8 +223,12 @@ BEGIN
   END IF;
 
   IF (OLD.numero IS NOT NULL AND NEW.numero IS DISTINCT FROM OLD.numero)
-     OR (OLD.id_clase IS NOT NULL AND NEW.id_clase IS DISTINCT FROM OLD.id_clase)
-     OR (OLD.atraso_registrado IS NOT NULL AND NEW.atraso_registrado IS NULL
+     -- Si al final no vino nadie, no hubo clase: se suelta (y queda anulada).
+     OR (OLD.id_clase IS NOT NULL AND NEW.id_clase IS DISTINCT FROM OLD.id_clase
+         AND NOT (NEW.id_clase IS NULL AND NEW.estado = 'NO_ASISTIO' AND OLD.estado IN ('EN_CURSO', 'OBSERVADA')))
+     OR (OLD.atraso_registrado IS NOT NULL
+         AND (NEW.atraso_motivo, NEW.atraso_por, NEW.atraso_registrado)
+             IS DISTINCT FROM (OLD.atraso_motivo, OLD.atraso_por, OLD.atraso_registrado)
          AND COALESCE(current_setting('cpa.agenda_deshacer', true), '') <> 'si') THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
       MESSAGE = 'El número, la clase dictada y la marca de atraso no se quitan ni se cambian.';
@@ -241,8 +246,10 @@ BEGIN
   SELECT estado INTO v_estado FROM servicios_educativos.cita WHERE id_cita = COALESCE(NEW.id_cita, OLD.id_cita);
   IF TG_OP = 'DELETE' OR v_estado = 'CONFIRMADA'
      OR (TG_OP = 'INSERT' AND v_estado <> 'PROGRAMADA')
+     OR (TG_OP = 'UPDATE' AND NEW.id_cita <> OLD.id_cita)
      OR (TG_OP = 'UPDATE' AND v_estado <> 'PROGRAMADA'
-         AND (NEW.precio, NEW.precio_hora, NEW.precio_si_falta) IS DISTINCT FROM (OLD.precio, OLD.precio_hora, OLD.precio_si_falta)) THEN
+         AND (NEW.id_estudiante, NEW.precio, NEW.precio_hora, NEW.precio_si_falta, NEW.estado = 'RETIRADO')
+             IS DISTINCT FROM (OLD.id_estudiante, OLD.precio, OLD.precio_hora, OLD.precio_si_falta, OLD.estado = 'RETIRADO')) THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
       MESSAGE = 'Los alumnos y sus precios solo cambian mientras la clase está programada.';
   END IF;
@@ -331,6 +338,8 @@ ALTER TABLE servicios_educativos.clase_por_hora
   ADD COLUMN IF NOT EXISTS atraso_motivo varchar(200),
   ADD COLUMN IF NOT EXISTS atraso_por bigint,
   ADD COLUMN IF NOT EXISTS atraso_registrado timestamptz;
+-- La agenda busca las clases de un día: sin esto las recorre todas.
+CREATE INDEX IF NOT EXISTS ix_cph_hora_llegada ON servicios_educativos.clase_por_hora (hora_llegada);
 COMMENT ON COLUMN servicios_educativos.clase_por_hora.atraso_registrado IS
   'ATRASADA: se cerró otro día. Las clases con cita llevan esta marca en la cita.';
 
@@ -351,8 +360,9 @@ BEGIN
     NEW.atraso_motivo := OLD.atraso_motivo;
     NEW.atraso_por := OLD.atraso_por;
     NEW.atraso_registrado := OLD.atraso_registrado;
-  ELSIF OLD.estado_operativo = 'ABIERTA' AND NEW.estado_operativo = 'CERRADA'
-        AND NEW.hora_llegada::date < servicios_educativos.fn_agenda_ahora()::date
+  -- Es de otro día la que empezó otro día y la que se pasa a un día anterior.
+  ELSIF NEW.estado_operativo = 'CERRADA' AND LEAST(OLD.hora_llegada, NEW.hora_llegada)::date < servicios_educativos.fn_agenda_ahora()::date
+        AND (OLD.estado_operativo = 'ABIERTA' OR NEW.hora_llegada::date < OLD.hora_llegada::date)
         AND COALESCE(current_setting('cpa.agenda_motor', true), '') <> 'si' THEN
     NEW.atraso_motivo := btrim(NEW.atraso_motivo);
     IF COALESCE(length(NEW.atraso_motivo), 0) < 3 THEN
