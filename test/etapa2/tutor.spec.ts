@@ -1,4 +1,5 @@
 import { celdaCsv } from '../../src/common/propiedad/recurso-propio.service';
+import { hoyLaPaz } from '../../src/common/utils/fecha-negocio.util';
 import { crearEscuela, crearEstudiante, unico } from '../etapa1/datos';
 import { crearEntorno, Entorno, Fila } from '../etapa1/entorno';
 import { crearUsuario } from './personas';
@@ -195,6 +196,36 @@ describe('Solo lo mío', () => {
     const baja = { estado_registro: 'Inactivo' };
     await e.ok('patch', `servicios_educativos/tutor-estudiante/${fila.id_tutor_estudiante}`, baja, coordinacion);
     expect((await leer(`estudiantes/${nuevo}`, ana.usuario)).status).toBe(404);
+  });
+
+  it('terminar hoy la asignación quita al estudiante desde ya, y se puede volver a asignar', async () => {
+    const coordinacion = { usuario: await crearUsuario(e, ['COORDINADOR_ACADEMICO']) };
+    const nuevo = await crearEstudiante(e);
+    const asignar = (extra: object = {}) =>
+      e.llamar(
+        'post',
+        'servicios_educativos/tutor-estudiante',
+        { id_tutor: ana.id_tutor, id_estudiante: nuevo, ...extra },
+        coordinacion,
+      );
+    const loVe = async () => (await leer(`estudiantes/${nuevo}`, ana.usuario)).status === 200;
+    const dia = (mas: number) => hoyLaPaz(new Date(Date.now() + mas * 24 * 60 * 60 * 1000));
+    const { id_tutor_estudiante: id } = (await asignar()).body.data;
+    const terminar = (vigente_hasta: string) =>
+      e.llamar('patch', `servicios_educativos/tutor-estudiante/${id}`, { vigente_hasta }, coordinacion);
+
+    expect((await terminar(dia(1))).status).toBe(200);
+    expect(await loVe()).toBe(true);
+    const cruzada = await asignar();
+    expect([cruzada.status, cruzada.body.error.code]).toEqual([409, 'DUPLICADO']);
+    expect((await terminar(dia(0))).status).toBe(200);
+    expect(await loVe()).toBe(false);
+
+    const nuevas = await Promise.all([asignar(), asignar(), asignar()]);
+    expect(nuevas.map(({ status }) => status).sort()).toEqual([201, 409, 409]);
+    expect(await loVe()).toBe(true);
+    // Reactivar o alargar la anterior la cruzaría con la vigente.
+    expect((await terminar(dia(5))).status).toBe(409);
   });
 });
 

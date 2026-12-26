@@ -123,11 +123,26 @@ export class VentaProductoRepository {
 
     if (rows.length === 1) return Number(rows[0].id_tienda);
 
-    throw new BadRequestException(
-      rows.length === 0
-        ? 'No hay ninguna tienda activa registrada. Crea una en Infraestructura > Tienda para poder vender en caja.'
-        : 'Hay varias tiendas activas: elige en cuál se hizo la venta.',
-    );
+    throw rows.length === 0
+      ? new ErrorNegocio(
+          HttpStatus.BAD_REQUEST,
+          'No hay ninguna tienda activa registrada. Crea una en Infraestructura > Tienda para poder vender en caja.',
+          { code: 'SIN_TIENDA_ACTIVA', field: 'id_tienda' },
+        )
+      : new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Hay varias tiendas activas: elige en cuál se hizo la venta.', {
+          code: 'VARIAS_TIENDAS',
+          field: 'id_tienda',
+        });
+  }
+
+  /** Número del cierre de caja que esta venta encontró hecho, si lo había. */
+  async cierreYaHecho(manager: EntityManager, idTransaccion: number): Promise<string | undefined> {
+    const [cierre] = (await manager.query(
+      `SELECT c.numero FROM contabilidad.v_movimiento_caja m JOIN contabilidad.cierre_caja c USING (id_cierre)
+        WHERE m.id = $1 AND m.posterior`,
+      [idTransaccion],
+    )) as Array<{ numero: string }>;
+    return cierre?.numero;
   }
 
   async insertTransaccion(

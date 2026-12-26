@@ -73,6 +73,8 @@ describe('Orden de los bloqueos', () => {
     let espera = false;
     for (let i = 0; i < 100 && !espera; i += 1) {
       await new Promise((seguir) => setTimeout(seguir, 20));
+      // Dentro de una transacción la vista se queda con la primera foto.
+      await conTurno.query('SELECT pg_stat_clear_snapshot()');
       const { rowCount } = await conTurno.query(
         `SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'`,
       );

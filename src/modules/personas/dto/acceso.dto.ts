@@ -2,6 +2,10 @@ import { ArrayMaxSize, ArrayUnique, IsArray, IsOptional, IsString, Matches, MaxL
 import { Transform } from 'class-transformer';
 
 const IDENTIFICADOR = /^[1-9]\d{0,17}$/;
+export const NOMBRE_USUARIO = {
+  formato: /^[A-Za-z0-9._-]{3,80}$/,
+  mensaje: 'El nombre de usuario lleva de 3 a 80 letras sin tilde, números, puntos o guiones.',
+};
 const comoTexto = ({ value }: { value: unknown }) => (typeof value === 'number' ? String(value) : value);
 
 export class CrearAccesoDto {
@@ -21,9 +25,7 @@ export class CrearAccesoDto {
   id_persona?: string;
 
   @IsString()
-  @Matches(/^[A-Za-z0-9._-]{3,80}$/, {
-    message: 'El nombre de usuario lleva de 3 a 80 letras sin tilde, números, puntos o guiones.',
-  })
+  @Matches(NOMBRE_USUARIO.formato, { message: NOMBRE_USUARIO.mensaje })
   nombre_usuario!: string;
 
   @IsOptional()

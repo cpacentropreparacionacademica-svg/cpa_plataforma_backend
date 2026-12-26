@@ -66,6 +66,7 @@ describe('Separación de funciones', () => {
   it('reabrir es solo de dirección y la auditoría solo de dirección, auditor y superusuario', () => {
     const con = (permiso: string) => ROLES.filter((r) => r.permisos.includes(permiso)).map((r) => r.codigo);
     expect(con('CONTABILIDAD.PERIODO.REABRIR')).toEqual(['DIRECCION']);
+    expect(con('CAJA.CIERRES.REABRIR')).toEqual(['DIRECCION']);
     expect(con('AUDITORIA.VER')).toEqual(['DIRECCION', 'AUDITOR_LECTURA', 'SUPER_ADMIN']);
   });
 

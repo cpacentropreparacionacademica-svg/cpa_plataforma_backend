@@ -744,6 +744,20 @@ Ver contrato completo en:
 docs/endpoints/reporteria-contable-powerbi.md
 ```
 
+## Cierre de caja
+
+| Ruta | Permiso | Uso |
+| --- | --- | --- |
+| `GET /api/caja/cierres/dia?fecha=` | `CAJA.MIS_VENTAS.VER` | Lo esperado y lo ya cerrado de un día, por tienda |
+| `POST /api/caja/cierres` | `CAJA.MI_CIERRE.CERRAR` | Cerrar: `efectivo_contado`, y si hace falta `fondo_cambio`, `fecha`, `id_tienda`, `motivo_diferencia` |
+| `GET /api/caja/cierres`, `/:id` | `CAJA.MIS_VENTAS.VER` | Mis cierres |
+| `GET /api/cierres-caja`, `/:id` | `CAJA.CIERRES.VER` | Los de todos |
+| `GET /api/cierres-caja/sin-cerrar` | `CAJA.CIERRES.VER` | Cajas con movimientos y sin cerrar, por día |
+| `POST /api/cierres-caja/:id/revisar` | `CAJA.CIERRES.REVISAR` | Marcar revisado |
+| `POST /api/cierres-caja/:id/reabrir` | `CAJA.CIERRES.REABRIR` | Reabrir, con `motivo`. Solo Dirección |
+
+Reglas y punto de unión con contabilidad: `src/modules/caja/README.md`.
+
 ## Punto de venta de productos de tienda
 
 Endpoints que consume el módulo de cajero.

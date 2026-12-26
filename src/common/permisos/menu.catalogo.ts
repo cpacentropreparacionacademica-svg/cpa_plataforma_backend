@@ -80,6 +80,7 @@ const PROCESOS: Proceso[] = [
     },
   ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
+  ['inventario', 'caja/cierre', 'Cierre de caja', { ver: 'CAJA.MIS_VENTAS.VER', cerrar: 'CAJA.MI_CIERRE.CERRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
   [
     'contabilidad',
@@ -130,6 +131,12 @@ const PROCESOS: Proceso[] = [
   ],
   ['contabilidad', 'contabilidad/cuadre', 'Cuadre de cobros', { ver: 'CONTABILIDAD.CUADRE.READ' }],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
+  [
+    'contabilidad',
+    'cierres-caja',
+    'Cierres de caja',
+    { ver: 'CAJA.CIERRES.VER', revisar: 'CAJA.CIERRES.REVISAR', reabrir: 'CAJA.CIERRES.REABRIR' },
+  ],
   [
     'contabilidad',
     'periodos',

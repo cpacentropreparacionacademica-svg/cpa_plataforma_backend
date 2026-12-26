@@ -3,6 +3,8 @@ import type { ResourceConfig } from '../resource-registry';
 /**
  * Qué estudiantes tiene a cargo cada tutor. La administra coordinación; de aquí sale, junto
  * con las clases y cursos que ya dicta, quiénes son «sus» estudiantes.
+ *
+ * `vigente_hasta` es el primer día en que ya no vale: con la fecha de hoy, termina ahora.
  */
 export const RECURSO_TUTOR_ESTUDIANTE: ResourceConfig = {
   key: 'tutor_estudiante',

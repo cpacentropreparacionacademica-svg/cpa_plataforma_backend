@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { ForbiddenException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { errorDeValidacion } from './common/errors/error-validacion';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { parseCorsOrigins } from './config/environment.schema';
 import { getTrustProxy } from './config/runtime-config.util';
@@ -65,6 +66,7 @@ export function configureApplication(app: INestApplication): void {
       forbidNonWhitelisted: true,
       stopAtFirstError: false,
       validationError: { target: false, value: false },
+      exceptionFactory: errorDeValidacion,
       transformOptions: { enableImplicitConversion: false },
     }),
   );

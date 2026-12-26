@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { textoBuscado } from '../../../common/repositories/busqueda-persona';
 import { exigirFecha } from '../../../common/utils/fecha-negocio.util';
 import { MOTIVOS_CLASE } from '../../../common/utils/motivo-clase.util';
 import { sinTildes } from '../../../common/utils/sql.util';
@@ -158,7 +159,7 @@ export class AgendaConsultaService {
 
   async estudiantes(sesion: SesionAgenda, query: Consulta) {
     const limite = Math.min(Math.max(Math.trunc(Number(query.limit)) || 20, 1), 100);
-    const texto = typeof query.search === 'string' ? query.search.trim().slice(0, 100) : '';
+    const texto = textoBuscado(query.search);
     const filas = (await this.dataSource.query(
       `SELECT pe.id_persona::text AS id, ${PERSONA('alumno')} AS nombre FROM ${MIS_ESTUDIANTES.desde}
         WHERE ${sesion.soloLoMio ? MIS_ESTUDIANTES.pertenece : 'pe.estado_registro IS NOT FALSE AND $1::bigint IS NULL'}
