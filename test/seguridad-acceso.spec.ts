@@ -218,7 +218,11 @@ describe('Acceso: permisos, sesiones y claves', () => {
     it('exige la actual, conserva esta sesión y cierra las demás', async () => {
       const [current, other] = [await tokenOf(users.tutor), await tokenOf(users.tutor)];
       const wrong = await send('post', url, current, { current_password: 'incorrecta', new_password: newPassword });
-      expect(wrong.status).toBe(400);
+      expect([wrong.status, wrong.body.error.code, wrong.body.error.field]).toEqual([
+        400,
+        'CLAVE_ACTUAL_INCORRECTA',
+        'current_password',
+      ]);
 
       const changed = await send('post', url, current, {
         current_password: users.tutor.password,
@@ -248,7 +252,8 @@ describe('Acceso: permisos, sesiones y claves', () => {
     it('rechaza repetir la misma clave', async () => {
       const token = await tokenOf(users.tutor);
       const body = { current_password: users.tutor.password, new_password: users.tutor.password };
-      expect((await send('post', url, token, body)).status).toBe(400);
+      const repetida = await send('post', url, token, body);
+      expect([repetida.status, repetida.body.error.field]).toEqual([400, 'new_password']);
     });
 
     it('limita los intentos con la clave actual equivocada', async () => {
