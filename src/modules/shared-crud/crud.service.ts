@@ -5,6 +5,7 @@ import { readSpreadsheetRows } from '../../common/files/spreadsheet-file.util';
 import { CrudRepository } from '../../common/repositories/crud.repository';
 import { SENSITIVE_FIELDS } from '../../common/security/sensitive-fields';
 import { GrantPolicyService } from '../../common/services/grant-policy.service';
+import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
 import { assertDocumentoEditable, assertSinCamposDelSistema } from './documentos-protegidos.util';
@@ -18,6 +19,7 @@ export class CrudService {
     private readonly dataSource: DataSource,
     private readonly permissions: PermissionService,
     private readonly grants: GrantPolicyService,
+    private readonly personas: PersonaVisibleService,
   ) {}
 
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
@@ -73,7 +75,13 @@ export class CrudService {
     this.assertWriteAllowedForSmoke('UPDATE', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId, idValues);
     assertSinCamposDelSistema(resource, payload, 'actualizar');
-    const data = await this.repository.update(resource, idValues, payload, authUserId);
+    const fila = await this.repository.update(resource, idValues, payload, authUserId);
+    const [data] = await this.personas.recortarEdicion(
+      this.dataSource,
+      resource,
+      [{ fila, enviado: payload }],
+      authUserId,
+    );
     return { success: true, message: 'Registro actualizado correctamente.', data };
   }
 
@@ -86,7 +94,9 @@ export class CrudService {
       await this.assertSecurityWriteAllowed(resource, item.data, authUserId, item.ids);
       assertSinCamposDelSistema(resource, item.data, 'actualizar');
     }
-    const data = await this.repository.updateMany(resource, items, authUserId);
+    const filas = await this.repository.updateMany(resource, items, authUserId);
+    const ediciones = filas.map((fila, i) => ({ fila, enviado: items[i].data }));
+    const data = await this.personas.recortarEdicion(this.dataSource, resource, ediciones, authUserId);
     return {
       success: true,
       message: `${data.length} registro(s) actualizados correctamente.`,
