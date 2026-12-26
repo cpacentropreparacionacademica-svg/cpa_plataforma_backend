@@ -91,6 +91,20 @@ export async function crearEscenario(nombre: string): Promise<Escenario> {
   return s;
 }
 
+type Consultable = Pick<Entorno, 'sql'>;
+
+export async function crearCurso(e: Consultable, idHorario: number | null = null): Promise<string> {
+  const [producto] = await e.sql(
+    `INSERT INTO servicios_educativos.producto_educativo (nombre, tipo_producto) VALUES ('Curso', 'CURSO') RETURNING id_producto_educativo`,
+  );
+  const [version] = await e.sql(
+    `INSERT INTO servicios_educativos.curso_version (id_producto_educativo, nombre_version, id_horario)
+     VALUES ($1, 'Curso A', $2) RETURNING id_curso_version`,
+    [producto.id_producto_educativo, idHorario],
+  );
+  return String(version.id_curso_version);
+}
+
 export const clave = () => unico('clave-de-prueba');
 
 /** Lo declarado cuando el alumno paga lo suyo en efectivo. */

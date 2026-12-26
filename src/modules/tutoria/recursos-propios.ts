@@ -31,6 +31,7 @@ export const MIS_CLASES: RecursoPropio = {
     hora_llegada: hora('c.hora_llegada'),
     hora_salida: hora('c.hora_salida'),
     estado: 'c.estado_operativo',
+    atrasada: 'c.atraso_registrado IS NOT NULL',
     precio: PRECIO_DE_LA_CLASE,
   },
   filtros: {

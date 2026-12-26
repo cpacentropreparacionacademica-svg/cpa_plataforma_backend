@@ -124,11 +124,18 @@ describe('Qué se guarda', () => {
         ORDER BY 1`,
     );
     expect(sinRastro.map(({ tabla }) => tabla)).toEqual([
+      'infraestructura.correlativo_documento',
       'infraestructura.operacion_idempotente',
       'infraestructura.schema_migrations',
       'seguridad.action_log',
       'seguridad.auditoria',
       'seguridad.usuario_token_accion',
+      // De la agenda: su propio historial y lo que la base calcula a partir de las citas.
+      'servicios_educativos.agenda_choque_previo',
+      'servicios_educativos.agenda_fondo',
+      'servicios_educativos.agenda_ocupacion',
+      'servicios_educativos.cita_evento',
+      'servicios_educativos.cita_operacion',
     ]);
   });
 });

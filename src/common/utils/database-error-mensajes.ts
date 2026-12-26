@@ -37,6 +37,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_agenda_bloqueo: { code: 'CHOQUE_DE_AGENDA', status: 409 },
   ck_cita_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_cita_historial: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_clase_atraso_motivo: { code: 'DATO_OBLIGATORIO', status: 422, field: 'atraso_motivo' },
   ck_clase_con_cita: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'id_clase' },
   ex_tutor_disponibilidad: {
     message: 'Dos tramos del mismo día se cruzan.',

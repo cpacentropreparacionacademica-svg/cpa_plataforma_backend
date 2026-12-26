@@ -107,6 +107,9 @@ export class CierreService {
           WHERE id_cita = $1`,
         [id, sinConfirmar, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
       );
+      if (cuerpo.motivo_en_lugar && turno.hoy !== inicio.slice(0, 10)) {
+        await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
+      }
       return this.declarar(turno, id, fin, cuerpo);
     });
   }
@@ -158,6 +161,7 @@ export class CierreService {
           WHERE id_cita = $1`,
         [id, idClase, sesion.idPersona, cuerpo.motivo_en_lugar],
       );
+      await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
       return this.declarar(turno, id, hasta, cuerpo);
     });
   }

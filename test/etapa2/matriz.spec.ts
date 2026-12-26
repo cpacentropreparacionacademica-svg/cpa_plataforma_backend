@@ -87,6 +87,14 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['get tutor/clases', ['TUTOR_DOCENTE']],
   ['put tutor/clases/1/cerrar', ['TUTOR_DOCENTE']],
   ['get auditoria', ['DIRECCION', 'AUDITOR_LECTURA']],
+  ['get tutor/agenda', ['TUTOR_DOCENTE']],
+  ['post tutor/citas/1/cerrar', ['TUTOR_DOCENTE']],
+  ['get agenda/agenda', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['post agenda/citas', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO']],
+  ['post agenda/citas/1/iniciar', ['COORDINADOR_ACADEMICO']],
+  ['post agenda/citas/1/registrar-dictada', ['COORDINADOR_ACADEMICO']],
+  ['put agenda/citas/1/descuentos', ['DIRECCION', 'ADMINISTRACION']],
+  ['post servicios_educativos/tarifa-clase', ['DIRECCION', 'ADMINISTRACION']],
 ];
 
 it.each(ACORDADO)('%s: solo %p', async (linea, esperados) => {

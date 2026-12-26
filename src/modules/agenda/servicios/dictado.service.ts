@@ -8,6 +8,7 @@ import type { AlumnoCierreDto, IniciarAgendaDto } from '../dto/dictado.dto';
 import { UnionCobro } from '../union-cobro';
 import { pagoPorCargo } from './cancelar-citas.service';
 import { presentes } from './cita-plan';
+import { AHORA } from './citas.lectura';
 import type { CitaFila } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { ReglasService } from './reglas.service';
@@ -94,6 +95,7 @@ export class DictadoService {
           WHERE id_cita = $1`,
         [id, pagoPorCargo(cita, reglas), sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
       );
+      if (hoy !== fecha) await this.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
       await this.union.registrar(manager, {
         origen: 'FALTA',
         idCita: id,
@@ -155,6 +157,16 @@ export class DictadoService {
       ],
     )) as Array<{ id_clase: string }>;
     return id_clase;
+  }
+
+  /** ATRASADA: se registró cuando ya había pasado. Si ya tenía la marca, queda la primera. */
+  async marcarAtraso({ manager, sesion }: Turno, id: string, motivo: string | undefined): Promise<void> {
+    await manager.query(
+      `UPDATE servicios_educativos.cita
+          SET atraso_motivo = $2, atraso_por = $3, atraso_registrado = ${AHORA} AT TIME ZONE 'America/La_Paz'
+        WHERE id_cita = $1 AND atraso_registrado IS NULL`,
+      [id, motivo, sesion.idPersona],
+    );
   }
 
   async exigirPeriodoAbierto({ manager }: Turno, fecha: string): Promise<void> {

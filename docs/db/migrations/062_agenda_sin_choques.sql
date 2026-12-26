@@ -19,6 +19,10 @@
 --   clase de grupo se anotaba como varias filas a la misma hora.
 -- Idempotente.
 
+-- Nadie agrega una clase entre la lectura de lo que ya existe y la activación de la regla.
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.clase_por_hora', 'servicios_educativos.clase_curso'],
+  'SHARE ROW EXCLUSIVE');
+
 CREATE TABLE IF NOT EXISTS servicios_educativos.agenda_ocupacion (
   id_ocupacion bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   tipo         varchar(10) NOT NULL CHECK (tipo IN ('TUTOR', 'AULA', 'ALUMNO')),
@@ -142,8 +146,7 @@ BEGIN
   END IF;
 END $do$;
 
-DROP TRIGGER IF EXISTS trg_ocupar_agenda ON servicios_educativos.clase_curso;
-CREATE TRIGGER trg_ocupar_agenda AFTER INSERT OR UPDATE OR DELETE ON servicios_educativos.clase_curso
+CREATE OR REPLACE TRIGGER trg_ocupar_agenda AFTER INSERT OR UPDATE OR DELETE ON servicios_educativos.clase_curso
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_ocupar_curso();
 
 -- ── Citas ────────────────────────────────────────────────────────────────────────────────
@@ -188,9 +191,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END $fn$;
-DROP TRIGGER IF EXISTS trg_cita_ocupa ON servicios_educativos.cita;
-CREATE TRIGGER trg_cita_ocupa AFTER INSERT OR UPDATE ON servicios_educativos.cita
+CREATE OR REPLACE TRIGGER trg_cita_ocupa AFTER INSERT OR UPDATE ON servicios_educativos.cita
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_cita_ocupa();
-DROP TRIGGER IF EXISTS trg_cita_ocupa ON servicios_educativos.cita_estudiante;
-CREATE TRIGGER trg_cita_ocupa AFTER INSERT OR UPDATE OF estado, id_estudiante ON servicios_educativos.cita_estudiante
+CREATE OR REPLACE TRIGGER trg_cita_ocupa AFTER INSERT OR UPDATE OF estado, id_estudiante ON servicios_educativos.cita_estudiante
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_cita_ocupa();

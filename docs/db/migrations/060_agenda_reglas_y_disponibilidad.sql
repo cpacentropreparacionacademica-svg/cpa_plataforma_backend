@@ -16,7 +16,29 @@
 -- Datos: agrega al catálogo de materias una fila «General / General» por materia, para agendar
 -- sin elegir tema. No modifica ni borra filas. Idempotente.
 
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+-- La API sigue atendiendo: se piden todos los bloqueos juntos antes de empezar, y
+-- primero la clase y después lo que ella nombra: el mismo orden en que la API los toma.
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.clase_curso', 'persona.persona_estudiante',
+  'persona.persona_tutor', 'infraestructura.espacio', 'servicios_educativos.materia_tree'], 'SHARE ROW EXCLUSIVE');
+
+-- Una instalación pudo crear por su cuenta una tabla con uno de estos nombres. No se adopta ni se
+-- mezcla: conserva sus datos con otro nombre. `agenda_fondo` falta solo la primera vez.
+DO $do$
+DECLARE
+  t record;
+BEGIN
+  IF to_regclass('servicios_educativos.agenda_fondo') IS NOT NULL THEN RETURN; END IF;
+  FOR t IN SELECT c.oid, c.relname FROM pg_class c
+            WHERE c.relnamespace = 'servicios_educativos'::regnamespace AND c.relkind = 'r'
+              AND c.relname = ANY (ARRAY['agenda_regla', 'tarifa_clase', 'motivo_cancelacion', 'feriado', 'tutor_disponibilidad',
+                'bloqueo_agenda', 'agenda_calendario', 'cita_serie', 'cita', 'cita_estudiante', 'cita_cierre', 'cita_operacion',
+                'cita_evento', 'agenda_ocupacion', 'agenda_choque_previo']) LOOP
+    EXECUTE format('ALTER TABLE servicios_educativos.%I RENAME TO %I', t.relname, t.relname || '_propio_' || t.oid);
+    RAISE WARNING 'Ya existía una tabla % en esta instalación: conserva sus datos como %_propio_%.', t.relname, t.relname, t.oid;
+  END LOOP;
+END $do$;
+
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
 
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_agenda_ahora()
 RETURNS timestamp LANGUAGE sql VOLATILE SET search_path = pg_catalog AS $fn$
@@ -224,11 +246,9 @@ BEGIN
   END IF;
   RETURN NULL;
 END $fn$;
-DROP TRIGGER IF EXISTS trg_agenda_calendario ON persona.persona_tutor;
-CREATE TRIGGER trg_agenda_calendario AFTER INSERT ON persona.persona_tutor
+CREATE OR REPLACE TRIGGER trg_agenda_calendario AFTER INSERT ON persona.persona_tutor
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_agenda_calendario_nuevo();
-DROP TRIGGER IF EXISTS trg_agenda_calendario ON infraestructura.espacio;
-CREATE TRIGGER trg_agenda_calendario AFTER INSERT OR UPDATE OF tipo ON infraestructura.espacio
+CREATE OR REPLACE TRIGGER trg_agenda_calendario AFTER INSERT OR UPDATE OF tipo ON infraestructura.espacio
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_agenda_calendario_nuevo();
 
 INSERT INTO servicios_educativos.agenda_calendario (id_tutor, color)
@@ -264,13 +284,11 @@ DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['feriado', 'tutor_disponibilidad', 'bloqueo_agenda', 'clase_curso'] LOOP
-    EXECUTE format('DROP TRIGGER IF EXISTS trg_agenda_fondo ON servicios_educativos.%I', t);
-    EXECUTE format('CREATE TRIGGER trg_agenda_fondo AFTER INSERT OR UPDATE OR DELETE ON servicios_educativos.%I '
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_agenda_fondo AFTER INSERT OR UPDATE OR DELETE ON servicios_educativos.%I '
       || 'FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_marcar_fondo()', t);
   END LOOP;
   FOREACH t IN ARRAY ARRAY['agenda_regla', 'tarifa_clase', 'motivo_cancelacion', 'feriado', 'bloqueo_agenda'] LOOP
-    EXECUTE format('DROP TRIGGER IF EXISTS trg_bu_auditoria ON servicios_educativos.%I', t);
-    EXECUTE format('CREATE TRIGGER trg_bu_auditoria BEFORE UPDATE ON servicios_educativos.%I '
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_bu_auditoria BEFORE UPDATE ON servicios_educativos.%I '
       || 'FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_audit_bu_simple()', t);
   END LOOP;
 END $do$;

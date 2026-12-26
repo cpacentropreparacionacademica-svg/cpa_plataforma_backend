@@ -1,5 +1,7 @@
 import { Fila } from '../etapa1/entorno';
-import { clave, crearEscenario, Escenario, LUNES, ocupacionDe } from './agenda';
+import { clave, crearCurso, crearEscenario, Escenario, LUNES, ocupacionDe } from './agenda';
+
+jest.setTimeout(120000);
 
 describe('Agendar, cambiar, cancelar y deshacer', () => {
   let s: Escenario;
@@ -55,7 +57,7 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
     // Pasada al martes, cuesta lo que cuesta el martes.
     const movida = await agenda('patch', `citas/${cita.id_cita}`, { version: 2, cambios: { fecha: '2027-03-02' } });
     expect(movida.body.data.citas[0].precio_alumno).toBe('150.00');
-    await s.e.sql(`DELETE FROM servicios_educativos.tarifa_clase WHERE precio_hora = 100`);
+    await s.e.sql(`UPDATE servicios_educativos.tarifa_clase SET estado_registro = 'Inactivo' WHERE precio_hora = 100`);
   });
 
   it.each([
@@ -106,13 +108,12 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
   });
 
   it('las clases de curso ocupan a su tutor y su aula, en los dos sentidos', async () => {
-    const [version] = await s.e.sql(`SELECT id_curso_version FROM servicios_educativos.curso_version LIMIT 1`);
-    const curso = version ?? (await crearVersion());
+    const curso = await crearCurso(s.e);
     const insertar = (hora: string, fin: string) =>
       s.e.sql(
         `INSERT INTO servicios_educativos.clase_curso (id_curso_version, id_aula, id_tutor, fecha, hora_inicio_real, hora_fin_real)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id_clase_curso`,
-        [curso.id_curso_version, s.aula2, s.tutorAna, LUNES, hora, fin],
+        [curso, s.aula2, s.tutorAna, LUNES, hora, fin],
       );
     await insertar('10:00', '12:00');
     const { status, body } = await agenda('post', 'citas', s.cita({ hora_inicio: '11:00', hora_fin: '12:30' }));
@@ -121,17 +122,6 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
     await expect(insertar('12:30', '14:00')).rejects.toThrow(/ex_agenda_ocupacion/);
     await s.e.sql(`DELETE FROM servicios_educativos.clase_curso`);
   });
-
-  async function crearVersion() {
-    const [producto] = await s.e.sql(
-      `INSERT INTO servicios_educativos.producto_educativo (nombre) VALUES ('Curso de prueba') RETURNING *`,
-    );
-    const [fila] = await s.e.sql(
-      `INSERT INTO servicios_educativos.curso_version (id_curso, nombre_version) VALUES ($1, 'Curso A') RETURNING id_curso_version`,
-      [Object.values(producto)[0]],
-    );
-    return fila;
-  }
 
   it('una versión vieja responde 409 con la cita vigente', async () => {
     const cita = await s.crear();

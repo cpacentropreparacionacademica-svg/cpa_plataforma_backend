@@ -55,6 +55,22 @@ INSERT INTO tmp_permiso_agenda VALUES
   ('TUTORIA.DISPONIBILIDAD.EDITAR', 'Editar mi disponibilidad y mis bloqueos',
    '{TUTOR_DOCENTE}');
 
+-- Un permiso creado en la instalación con el mismo código no se fusiona: quien lo tenga recibiría
+-- de golpe esta función. Conserva sus asignaciones con otro código.
+DO $do$
+DECLARE
+  p record;
+BEGIN
+  IF EXISTS (SELECT 1 FROM seguridad.permiso p JOIN tmp_permiso_agenda t USING (codigo, descripcion)
+              WHERE codigo = 'TUTORIA.CITAS.VER') THEN
+    RETURN;
+  END IF;
+  FOR p IN SELECT id_permiso, codigo FROM seguridad.permiso WHERE codigo IN (SELECT codigo FROM tmp_permiso_agenda) LOOP
+    UPDATE seguridad.permiso SET codigo = format('%s_PROPIO_%s', p.codigo, p.id_permiso) WHERE id_permiso = p.id_permiso;
+    RAISE WARNING 'Ya existía un permiso % en esta instalación: conserva sus asignaciones como %_PROPIO_%.', p.codigo, p.codigo, p.id_permiso;
+  END LOOP;
+END $do$;
+
 INSERT INTO seguridad.permiso (codigo, descripcion, modulo)
 SELECT codigo, descripcion, split_part(codigo, '.', 1) FROM tmp_permiso_agenda
 ON CONFLICT (codigo) DO UPDATE SET descripcion = EXCLUDED.descripcion, estado_registro = 'Activo';
@@ -63,5 +79,5 @@ INSERT INTO seguridad.rol_permiso (id_rol, id_permiso)
 SELECT r.id_rol, p.id_permiso
   FROM tmp_permiso_agenda t
   JOIN seguridad.permiso p ON p.codigo = t.codigo
-  JOIN seguridad.rol r ON r.codigo = ANY (t.roles)
+  JOIN seguridad.rol r ON r.codigo = ANY (t.roles) AND r.clase <> 'PERSONALIZADO'
 ON CONFLICT (id_rol, id_permiso) DO NOTHING;
