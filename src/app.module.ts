@@ -15,6 +15,7 @@ import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CajaModule } from './modules/caja/caja.module';
 import { CatalogosModule } from './modules/catalogos/catalogos.module';
+import { CobrosModule } from './modules/cobros/cobros.module';
 import { ContabilidadModule } from './modules/contabilidad/contabilidad.module';
 import { DeudaModule } from './modules/deuda/deuda.module';
 import { HealthModule } from './modules/health/health.module';
@@ -38,6 +39,8 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     ApiGatewayModule,
     HealthModule,
     AuthModule,
+    // Antes que Contabilidad: sus rutas comodín capturarían las de cobros.
+    CobrosModule,
     AdministracionModule,
     CajaModule,
     CatalogosModule,

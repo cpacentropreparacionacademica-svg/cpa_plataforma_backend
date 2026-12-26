@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { parseEnteroPositivoOpcional, toImporte } from './reportes-query.util';
 
@@ -16,7 +17,8 @@ export class ContabilidadPeriodosService {
   async listar() {
     const periodos = (await this.dataSource.query(
       `SELECT id_periodo, codigo, anio, mes, fecha_inicio, fecha_fin, estado,
-              fecha_cierre, id_usuario_cierre, motivo_reapertura, fecha_reapertura
+              fecha_cierre, id_usuario_cierre, motivo_reapertura, fecha_reapertura,
+              pendientes_al_cerrar, motivo_pendientes
          FROM contabilidad.periodo_contable
         WHERE LOWER(COALESCE(estado_registro, 'Activo')) = 'activo'
         ORDER BY anio DESC, mes DESC`,
@@ -33,6 +35,8 @@ export class ContabilidadPeriodosService {
         estado: periodo.estado,
         fechaCierre: periodo.fecha_cierre ?? null,
         motivoReapertura: periodo.motivo_reapertura ?? null,
+        pendientesAlCerrar: periodo.pendientes_al_cerrar ?? 0,
+        motivoPendientes: periodo.motivo_pendientes ?? null,
       })),
     };
   }
@@ -78,7 +82,8 @@ export class ContabilidadPeriodosService {
    * (trigger de la migración 037): espera a los asientos en curso y detiene a los nuevos.
    * Solo entonces se verifica, sobre datos que ya no pueden cambiar.
    */
-  async cerrar(idPeriodo: string, _body: Record<string, unknown>, authUserId?: string) {
+  async cerrar(idPeriodo: string, body: Record<string, unknown>, authUserId?: string) {
+    const motivo = leerMotivo(body?.motivo_pendientes);
     return this.enTransaccion(async (manager) => {
       const periodo = await this.bloquearPeriodo(manager, idPeriodo);
       if (periodo.estado === 'CERRADO') {
@@ -91,18 +96,20 @@ export class ContabilidadPeriodosService {
       }
 
       const verificacion = await this.verificar(manager, periodo);
+      await this.exigirCobrosRevisados(manager, periodo, motivo);
       const cerrado = primeraFila(
         await manager.query(
           `UPDATE contabilidad.periodo_contable
               SET estado = 'CERRADO',
                   fecha_cierre = now(),
                   id_usuario_cierre = $2,
+                  motivo_pendientes = $3,
                   fecha_modificacion = now(),
                   id_usuario_modificacion = $2,
                   version_registro = COALESCE(version_registro, 1) + 1
             WHERE id_periodo = $1
-            RETURNING id_periodo, codigo, estado, fecha_cierre`,
-          [periodo.id_periodo, authUserId || null],
+            RETURNING id_periodo, codigo, estado, fecha_cierre, pendientes_al_cerrar, motivo_pendientes`,
+          [periodo.id_periodo, authUserId || null, motivo],
         ),
       );
 
@@ -200,6 +207,38 @@ export class ContabilidadPeriodosService {
     return { totalDebe: debe, totalHaber: haber, cuadrado: true };
   }
 
+  /** La base exige lo mismo (077); aquí se responde con los números para que la pantalla los muestre. */
+  private async exigirCobrosRevisados(manager: EntityManager, periodo: Record<string, unknown>, motivo: string | null) {
+    const [datos] = (await manager.query(
+      `SELECT COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
+              COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int
+                + (SELECT COUNT(*)::int FROM contabilidad.v_clase_sin_declarar WHERE fecha BETWEEN $1::date AND $2::date) AS observadas,
+              COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno a
+                WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar,
+              (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno
+                WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND fecha_venta BETWEEN $1::date AND $2::date) AS paquetes_por_confirmar
+         FROM contabilidad.declaracion_cobro d WHERE fecha BETWEEN $1::date AND $2::date`,
+      [periodo.fecha_inicio, periodo.fecha_fin],
+    )) as Array<{
+      por_confirmar: number;
+      observadas: number;
+      rebajas_por_autorizar: number;
+      paquetes_por_confirmar: number;
+    }>;
+    if (!datos.observadas && ((!datos.por_confirmar && !datos.paquetes_por_confirmar) || motivo)) return;
+    const pendientes = [
+      `${datos.por_confirmar} cobro(s) por confirmar${datos.rebajas_por_autorizar ? `, ${datos.rebajas_por_autorizar} con una rebaja por autorizar` : ''}`,
+      ...(datos.paquetes_por_confirmar ? [`${datos.paquetes_por_confirmar} paquete(s) por confirmar`] : []),
+    ].join(' y ');
+    throw new ErrorNegocio(
+      HttpStatus.CONFLICT,
+      datos.observadas
+        ? `El periodo ${periodo.codigo} tiene ${datos.observadas} cobro(s) observado(s). El tutor debe corregirlos antes del cierre.`
+        : `El periodo ${periodo.codigo} tiene ${pendientes}. Confírmalos o escribe por qué se cierra sin ellos.`,
+      { code: 'DECLARACIONES_PENDIENTES', field: datos.observadas ? undefined : 'motivo_pendientes', datos },
+    );
+  }
+
   private async enTransaccion<T>(trabajo: (manager: EntityManager) => Promise<T>): Promise<T> {
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -229,6 +268,15 @@ export class ContabilidadPeriodosService {
     if (!periodo) throw new NotFoundException(`No existe el periodo contable ${id}.`);
     return periodo;
   }
+}
+
+function leerMotivo(valor: unknown): string | null {
+  if (valor === undefined || valor === null || valor === '') return null;
+  const motivo = typeof valor === 'string' ? valor.trim() : '';
+  if (motivo.length < 3 || motivo.length > 200) {
+    throw new BadRequestException('El motivo para cerrar con cobros por confirmar lleva entre 3 y 200 letras.');
+  }
+  return motivo;
 }
 
 /** TypeORM devuelve `[filas, cantidad]` en un UPDATE … RETURNING, no las filas. */

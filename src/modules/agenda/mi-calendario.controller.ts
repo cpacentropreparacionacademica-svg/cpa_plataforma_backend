@@ -16,6 +16,7 @@ import { cuerpo } from './dto/cuerpo.pipe';
 import { noEncontrado } from './agenda.errores';
 import { BorradorCierreDto, CerrarTutorDto, CorregirTutorDto, IniciarTutorDto } from './dto/dictado.dto';
 import { BloqueoTutorDto, DisponibilidadTutorDto } from './dto/disponibilidad.dto';
+import { DescuentoDto } from './dto/rebajas.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
 import { CambiarCitasService } from './servicios/cambiar-citas.service';
 import { CancelarCitasService } from './servicios/cancelar-citas.service';
@@ -24,6 +25,7 @@ import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
 import { OperacionesService } from './servicios/operaciones.service';
+import { RebajasService } from './servicios/rebajas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
 
@@ -43,6 +45,7 @@ export class MiCalendarioController {
     private readonly cancelaciones: CancelarCitasService,
     private readonly operaciones: OperacionesService,
     private readonly dictado: DictadoService,
+    private readonly rebajas: RebajasService,
     private readonly cierres: CierreService,
     private readonly disponibilidad: DisponibilidadService,
   ) {}
@@ -229,6 +232,18 @@ export class MiCalendarioController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.cierres.corregir(await this.sesiones.deTutor(user, alcance), id, datos, solicitud);
+  }
+
+  @Put('citas/:id/descuentos')
+  @SoloLoMio('TUTORIA.CITAS.DICTAR')
+  async acordarPrecio(
+    @Req() { user }: Request,
+    @Alcance() alcance: AlcanceTutor,
+    @Param('id') id: string,
+    @Body(cuerpo(DescuentoDto)) datos: Readonly<DescuentoDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.rebajas.acordar(await this.sesiones.deTutor(user, alcance), id, datos, solicitud);
   }
 
   @Get('disponibilidad')

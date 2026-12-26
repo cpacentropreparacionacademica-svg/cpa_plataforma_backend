@@ -38,7 +38,7 @@ describe('Clases en curso que nadie cerró', () => {
     expect((await tutor(cita, 'iniciar', { version: 1 })).status).toBe(200);
     return cita;
   };
-  const alumnos = () => [pago(s.alumnos[0])];
+  const alumnos = (efectivo = '105.00') => [pago(s.alumnos[0], { efectivo })];
 
   it('la olvidada ayer no impide iniciar la de hoy; dos de hoy, sí', async () => {
     const [hoy, despues] = [await s.crear({ fecha: MARTES }), await s.crear({ fecha: MARTES, hora_inicio: '16:30', hora_fin: '18:00' })]; // prettier-ignore
@@ -83,7 +83,7 @@ describe('Clases en curso que nadie cerró', () => {
     expect(await lista('agenda', s.coordinacion)).toEqual([]);
     expect((await tutor(siguiente, 'iniciar', { version: 1 })).codigo).toBe('OTRA_CLASE_EN_CURSO');
 
-    const { data } = await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos() });
+    const { data } = await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos('35.00') });
     expect(data).toMatchObject({ estado: 'POR_CONFIRMAR', hora_fin_real: `${MARTES}T00:10:00`, atraso: null });
     const [{ minutos }] = await s.e.sql(
       `SELECT minutos_real::float8 AS minutos FROM contabilidad.v_pendientes_pago_tutor WHERE id_tutor = $1`,
@@ -96,7 +96,7 @@ describe('Clases en curso que nadie cerró', () => {
   it('los minutos que pasaron la medianoche no se registran dos veces ni se agenda encima', async () => {
     const cita = await iniciada({ hora_inicio: '23:00', hora_fin: '23:45' }, `${LUNES}T23:30:00`);
     await s.reloj(`${MARTES}T00:40:00`);
-    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos() })).status).toBe(200);
+    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos('52.50') })).status).toBe(200);
     const suelta = (idTutor: string, desde: string, hasta: string) =>
       s.e.sql(
         `INSERT INTO servicios_educativos.clase_por_hora
@@ -158,8 +158,10 @@ describe('Clases en curso que nadie cerró', () => {
       `INSERT INTO contabilidad.periodo_contable (codigo, anio, mes, fecha_inicio, fecha_fin, estado)
        VALUES ('2027-03', 2027, 3, '2027-03-01', '2027-03-31', 'ABIERTO') RETURNING id_periodo`,
     );
+    // Una vez cerrada queda por confirmar: el mes se cierra dejando dicho por qué.
+    const pendientes = { motivo_pendientes: 'Se confirma el lunes' };
     const cerrarMes = () =>
-      s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, { usuario: s.contador });
+      s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, pendientes, { usuario: s.contador });
     expect((await cerrarMes()).status).toBe(409);
     const cierre = { version: 2, alumnos: alumnos(), hora_fin_real: `${LUNES}T16:30:00`, motivo_en_lugar: 'Olvidada' };
     expect((await coordinacion(cita, 'cerrar', cierre)).status).toBe(200);
@@ -182,9 +184,14 @@ describe('Clases en curso que nadie cerró', () => {
     const [{ id_periodo }] = await periodo('2027-04', null);
     await s.reloj('2027-05-01T00:50:00');
     const cerrarMes = () =>
-      s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, { usuario: s.contador });
+      s.e.llamar(
+        'post',
+        `contabilidad/reportes/periodos/${id_periodo}/cerrar`,
+        { motivo_pendientes: 'Se confirma el lunes' },
+        { usuario: s.contador },
+      );
     expect((await cerrarMes()).status).toBe(409);
-    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos() })).status).toBe(200);
+    expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos('70.00') })).status).toBe(200);
     expect((await cerrarMes()).status).toBeLessThan(300);
 
     // Con el mes ya cerrado no se inicia: después no habría cómo cerrarla.

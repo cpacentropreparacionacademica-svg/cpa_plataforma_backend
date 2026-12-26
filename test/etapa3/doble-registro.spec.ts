@@ -120,7 +120,7 @@ describe('Una clase se registra y se cobra una sola vez', () => {
     const cita = await s.crear({ hora_inicio: '11:00', hora_fin: '12:00', motivo_atraso: 'Se olvidó' });
     const registrar = (desde: string) =>
       comoCoord(`${cita.id_cita}/registrar-dictada`, {
-        ...{ version: 1, alumnos: [pago(s.alumnos[0])], ...lugar },
+        ...{ version: 1, alumnos: [pago(s.alumnos[0], { efectivo: '70.00' })], ...lugar },
         ...{ hora_inicio_real: `${LUNES}T${desde}`, hora_fin_real: `${LUNES}T12:00` },
       });
     expect((await registrar('10:15')).status).toBe(409);

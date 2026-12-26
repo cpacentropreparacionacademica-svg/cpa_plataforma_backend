@@ -52,7 +52,9 @@ describe('Leer la agenda, disponibilidad, bloqueos y feriados', () => {
     const acciones = async (usuario: number) => (await leer(`agenda/agenda?${SEMANA}`, usuario)).citas[0].acciones;
     expect(await acciones(s.contador)).toEqual([]);
     expect(await acciones(s.administracion)).toEqual(['EDITAR', 'REPROGRAMAR', 'CANCELAR', 'DESCONTAR']);
-    expect(await acciones(s.coordinacion)).toEqual(['EDITAR', 'REPROGRAMAR', 'CANCELAR', 'INICIAR', 'NADIE_VINO']);
+    expect(await acciones(s.coordinacion)).toEqual([
+      ...['EDITAR', 'REPROGRAMAR', 'CANCELAR', 'INICIAR', 'NADIE_VINO', 'DESCONTAR'],
+    ]);
     expect((await s.e.llamar('get', `agenda/agenda?${SEMANA}`, undefined, { usuario: s.ana })).status).toBe(403);
   });
 

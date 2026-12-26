@@ -8,7 +8,6 @@ import {
   CambiarCitaAgendaDto,
   CambiosCitaAgendaDto,
   CancelarCitaDto,
-  DescuentoDto,
   ReprogramarCitaAgendaDto,
   RevisarCitaAgendaDto,
 } from './dto/citas.dto';
@@ -21,6 +20,7 @@ import {
   NadieVinoAgendaDto,
   RegistrarDictadaDto,
 } from './dto/dictado.dto';
+import { DescuentoDto, ResolverRebajaDto } from './dto/rebajas.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
 import { CambiarCitasService } from './servicios/cambiar-citas.service';
 import { CancelarCitasService } from './servicios/cancelar-citas.service';
@@ -28,6 +28,7 @@ import { CierreService } from './servicios/cierre.service';
 import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { OperacionesService } from './servicios/operaciones.service';
+import { RebajasService } from './servicios/rebajas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
 
@@ -47,6 +48,7 @@ export class AgendaController {
     private readonly cancelaciones: CancelarCitasService,
     private readonly operaciones: OperacionesService,
     private readonly dictado: DictadoService,
+    private readonly rebajas: RebajasService,
     private readonly cierres: CierreService,
   ) {}
 
@@ -223,14 +225,28 @@ export class AgendaController {
     return this.cierres.registrarDictada(await this.sesiones.deAgenda(user), id, datos, solicitud);
   }
 
+  /** El precio que se acuerda al agendar. */
   @Put('citas/:id/descuentos')
-  @RequirePermission('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR')
+  @RequirePermission('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR')
   async descontar(
     @Req() { user }: Request,
     @Param('id') id: string,
     @Body(cuerpo(DescuentoDto)) datos: Readonly<DescuentoDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
-    return this.dictado.descontar(await this.sesiones.deAgenda(user), id, datos, solicitud);
+    return this.rebajas.acordar(await this.sesiones.deAgenda(user), id, datos, solicitud);
+  }
+
+  /** Lo que pasa del límite: aprobado es descuento; rechazado lo debe el alumno. */
+  @Post('citas/:id/rebajas/resolver')
+  @HttpCode(200)
+  @RequirePermission('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR')
+  async resolverRebaja(
+    @Req() { user }: Request,
+    @Param('id') id: string,
+    @Body(cuerpo(ResolverRebajaDto)) datos: Readonly<ResolverRebajaDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.rebajas.resolver(await this.sesiones.deAgenda(user), id, datos, solicitud);
   }
 }

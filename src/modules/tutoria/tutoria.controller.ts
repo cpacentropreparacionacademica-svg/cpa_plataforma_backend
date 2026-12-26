@@ -5,6 +5,7 @@ import type { AlcanceTutor } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { Alcance, SoloLoMio } from '../../common/propiedad/solo-lo-mio.decorator';
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { ReportesCobrosService } from '../cobros/reportes/reportes.service';
 import { RegistrarAsistenciaDto } from './dto';
 import { MIS_CLASES, MIS_CLASES_CURSO, MIS_ESTUDIANTES, MIS_HORARIOS, MIS_PAGOS } from './recursos-propios';
 import { TutoriaService } from './tutoria.service';
@@ -19,6 +20,7 @@ export class TutoriaController {
   constructor(
     private readonly propios: RecursoPropioService,
     private readonly tutoria: TutoriaService,
+    private readonly cobros: ReportesCobrosService,
   ) {}
 
   @Get('resumen')
@@ -102,6 +104,13 @@ export class TutoriaController {
   @SoloLoMio('TUTORIA.ESTUDIANTES.VER')
   estudiante(@Alcance() alcance: AlcanceTutor, @Param('id') id: string) {
     return this.propios.obtener(MIS_ESTUDIANTES, alcance, id);
+  }
+
+  /** Lo que cobró en efectivo y todavía no entregó, clase por clase. */
+  @Get('efectivo')
+  @SoloLoMio('TUTORIA.EFECTIVO.VER')
+  efectivo(@Alcance() alcance: AlcanceTutor) {
+    return this.cobros.rendicionDe(String(alcance.idTutor));
   }
 
   @Get('pagos')

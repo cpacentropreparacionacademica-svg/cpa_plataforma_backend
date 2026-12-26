@@ -120,3 +120,22 @@ export const ocupacionDe = async (e: Entorno, idCita: string): Promise<number> =
       )
     )[0].n,
   );
+
+/** El contador actúa sobre la última versión de lo declarado en esa clase. */
+export async function comoContador(
+  { e, contador }: Escenario,
+  idCita: string,
+  paso: 'observar' | 'confirmar' | 'devolver',
+  cuerpo: Fila,
+) {
+  const [{ id, version_fila }] = await e.sql(
+    `SELECT id_declaracion AS id, version_registro AS version_fila FROM contabilidad.declaracion_cobro WHERE id_cita = $1`,
+    [idCita],
+  );
+  return e.ok(
+    'post',
+    `contabilidad/declaraciones/${id}/${paso}`,
+    paso === 'devolver' ? cuerpo : { version_fila, ...cuerpo },
+    { usuario: contador, clave: clave() },
+  );
+}
