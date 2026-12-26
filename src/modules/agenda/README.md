@@ -46,3 +46,11 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 5. Lo cerrado antes de la etapa 4 tiene lo declarado en `cita_cierre.enviado`.
 
 El cuadre, el saldo de paquete y la referencia de QR repetida se validan en `registrar`. Aquí solo se comprueba la forma.
+
+## Una clase, un registro
+
+- Una clase por hora sin cita no se pone encima del calendario, ni una cita encima de ella (062 y 064).
+- La clase de una cita se cobra al confirmar su declaración; el parte no la vende.
+- Con venta vigente, una clase no cambia de horario, tutor ni alumno.
+- Quien escribe en `clase_por_hora` o `transaccion_venta` por una cita lo declara con `cpa.agenda_motor` en su transacción.
+- Orden de bloqueos: turno de la agenda, clases, alumno.
