@@ -60,9 +60,10 @@ BEGIN
     END IF;
   END IF;
 
+  -- Desde el día anterior: la otra pudo pasar la medianoche.
   SELECT c.hora_llegada, c.hora_salida INTO v_otra FROM servicios_educativos.clase_por_hora c
    WHERE c.id_tutor = NEW.id_tutor AND c.id_clase <> NEW.id_clase
-     AND c.hora_llegada >= NEW.hora_llegada::date AND c.hora_llegada < upper(v_real)
+     AND c.hora_llegada >= NEW.hora_llegada::date - 1 AND c.hora_llegada < upper(v_real)
      AND tsrange(c.hora_llegada, GREATEST(c.hora_salida, c.hora_llegada + interval '1 minute')) && v_real
      AND c.estado_operativo <> 'ANULADA' AND LOWER(COALESCE(c.estado_registro, 'activo')) = 'activo'
      AND (v_motor OR EXISTS (SELECT 1 FROM servicios_educativos.cita ci WHERE ci.id_clase = c.id_clase))

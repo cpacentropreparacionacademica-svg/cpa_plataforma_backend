@@ -31,7 +31,7 @@ export class DictadoService {
   iniciar(sesion: SesionAgenda, id: string, cuerpo: EnLugar<IniciarAgendaDto>, solicitud: SolicitudIdempotente) {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'iniciar', solicitud, { id, ...cuerpo }, async (turno) => {
-      const { manager, ahora } = turno;
+      const { manager, ahora, hoy } = turno;
       const mensaje = 'Esta clase ya se inició o ya no está programada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
       const { minutos_antes_iniciar: antes } = await this.reglas.vigente(manager, cita.inicio.slice(0, 10));
@@ -45,7 +45,8 @@ export class DictadoService {
       if (ahora >= cita.fin) {
         throw conflicto('FECHA_PASADA', 'La hora de esta clase ya terminó. Coordinación la registra como dictada.');
       }
-      await this.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
+      // El día en que empieza de verdad: puede ser el anterior si la clase es a medianoche.
+      await this.exigirPeriodoAbierto(turno, hoy);
       const abiertas = (await manager.query(
         // La que nadie cerró otro día queda por regularizar: no deja sin trabajar al tutor.
         `SELECT 1 FROM servicios_educativos.clase_por_hora
