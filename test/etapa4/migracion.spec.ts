@@ -94,6 +94,8 @@ describe('Sobre una base con cobros y clases anteriores', () => {
                     (SELECT json_agg(n ORDER BY id_transaccion) FROM contabilidad.asiento_numero n) AS numeros,
                     (SELECT json_agg(c ORDER BY codigo) FROM contabilidad.configuracion_cuenta_operativa c) AS cuentas`);
     const antes = await foto();
+    // La 101 le agrega una columna: la 073 no puede recortarla, así que se rehace desde el principio.
+    await e.sql(`DROP VIEW contabilidad.v_pendientes_pago_tutor`);
     await e.sql(`DELETE FROM infraestructura.schema_migrations WHERE filename >= '070'`);
     const { status, stdout, stderr } = spawnSync('node', ['scripts/migrate-prod.js'], {
       ...{ cwd: path.resolve(__dirname, '../..'), env: process.env, encoding: 'utf8' },

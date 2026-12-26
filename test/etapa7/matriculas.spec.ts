@@ -353,4 +353,24 @@ describe('Meses y años cerrados', () => {
     expect((await s.reg('matricula', nueva)).status).toBe(201);
     expect((await s.confirmar(dc, { fecha_contable: '2027-06-02' })).status).toBe(200);
   });
+
+  it('con el año cerrado no se matricula, ni se confirma ni se anula lo de ese año', async () => {
+    const largo = await s.curso({ id_tutor: null, fecha_inicio: '2027-06-01', fecha_fin: '2027-08-31' });
+    const [una, otra] = [await s.matricular(largo, await alumno()), await s.matricular(largo, await alumno())];
+    expect((await s.confirmar(await s.dc(una.id_inscripcion))).status).toBe(200);
+    const [porConfirmar, mayor] = [await s.dc(otra.id_inscripcion), await s.saldo(INGRESO)];
+    await s.e.db.transaction(async (manager) => {
+      await manager.query(`SET LOCAL session_replication_role = replica`);
+      await manager.query(
+        `INSERT INTO contabilidad.gestion_contable (fecha_inicio, fecha_fin, estado) VALUES ('2027-01-01', '2027-12-31', 'CERRADA')`,
+      );
+    });
+    await cerrarMes(s, '2027-06-01');
+    const nueva = { ...conCobro(await alumno(), { efectivo: '400' }), id_curso_version: largo };
+    expect((await s.reg('matricula', nueva)).status).toBe(409);
+    expect((await s.confirmar(porConfirmar)).status).toBe(409);
+    const { id } = await s.dc(una.id_inscripcion);
+    expect((await s.conta(`declaraciones/${id}/anular-matricula`, { motivo: 'Se equivocó' })).status).toBe(409);
+    expect(await s.saldo(INGRESO)).toBe(mayor);
+  });
 });
