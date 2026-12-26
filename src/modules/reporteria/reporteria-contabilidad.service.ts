@@ -130,8 +130,11 @@ export class ReporteriaContabilidadService {
           saldo_deudor,
           saldo_natural,
           naturaleza_saldo
-         FROM contabilidad.v_powerbi_contable_movimiento
+         FROM contabilidad.v_powerbi_contable_movimiento v
         WHERE fecha_transaccion <= $1::date
+          -- El tablero suma por año: con los asientos de cierre, un año cerrado saldría en cero.
+          AND NOT EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion a
+                           WHERE a.id_transaccion = v.id_transaccion AND a.id_cierre IS NOT NULL)
         ORDER BY fecha_transaccion ASC, id_transaccion ASC, id_movimiento ASC`,
       [fechaCorte],
     ) as Promise<Record<string, unknown>[]>;

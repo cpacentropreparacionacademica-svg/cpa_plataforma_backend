@@ -43,6 +43,13 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['CONTABILIDAD.DEUDA_ALUMNO.COBRAR', 'Cobrar la deuda de un alumno'],
   ['CONTABILIDAD.DEUDA_ALUMNO.READ', 'Ver las deudas y el estado de cuenta de los alumnos'],
   ['CONTABILIDAD.ESTADO_RESULTADOS.READ', 'Ver el estado de resultados'],
+  ['CONTABILIDAD.GESTION.CERRAR', 'Cerrar una gestión contable y abrir la siguiente'],
+  [
+    'CONTABILIDAD.GESTION.GESTIONAR',
+    'Crear la gestión, corregir la apertura, registrar ajustes y confirmar la lista de control',
+  ],
+  ['CONTABILIDAD.GESTION.READ', 'Ver la gestión contable, su apertura y su cierre'],
+  ['CONTABILIDAD.GESTION.REABRIR', 'Autorizar la reapertura de una gestión cerrada (solo dirección)'],
   ['CONTABILIDAD.LIBRO_DIARIO.READ', 'Ver el libro diario'],
   ['CONTABILIDAD.LIBRO_MAYOR.READ', 'Ver el libro mayor'],
   ['CONTABILIDAD.LIQUIDACION.GESTIONAR', 'Preparar, aprobar y pagar la liquidación de un tutor'],

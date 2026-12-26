@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { conGestion, inicioDeGestion, pideCierre, sinCierre } from './gestion-reporte.util';
 import {
   construirPaginacion,
   parseEnteroPositivoOpcional,
@@ -22,8 +23,13 @@ export class ContabilidadLibrosService {
   constructor(private readonly dataSource: DataSource) {}
 
   /** Libro diario: asientos del periodo con sus totales, paginado por asiento. */
-  async getLibroDiario(query: Record<string, unknown>) {
+  async getLibroDiario(consulta: Record<string, unknown>) {
+    const query = await conGestion(this.dataSource, consulta);
     const rango = parseRangoFechas(query);
+    // Son asientos del año como los demás: se muestran, y se pueden apartar.
+    const filtro = pideCierre(query, true)
+      ? 'TRUE'
+      : `(clase IS NULL OR clase NOT IN ('CIERRE_RESULTADOS', 'CIERRE_BALANCE', 'APERTURA', 'TRASLADO'))`;
     const paginacion = parsePaginacion(query);
     const orden = ORDEN_DIARIO[String(query.orderBy ?? 'fecha')] ?? ORDEN_DIARIO.fecha;
 
@@ -31,20 +37,20 @@ export class ContabilidadLibrosService {
       `SELECT COUNT(DISTINCT id_transaccion)::bigint AS total_asientos,
               COALESCE(SUM(debe), 0)  AS total_debe,
               COALESCE(SUM(haber), 0) AS total_haber
-         FROM contabilidad.v_movimiento_contable
-        WHERE fecha_transaccion BETWEEN $1::date AND $2::date`,
+         FROM contabilidad.v_movimiento_libro
+        WHERE fecha_transaccion BETWEEN $1::date AND $2::date AND ${filtro}`,
       [rango.desde, rango.hasta],
     )) as Array<Record<string, unknown>>;
 
     const asientos = (await this.dataSource.query(
       `WITH asiento_pagina AS (
          SELECT id_transaccion, fecha_transaccion, tipo_transaccion, sub_tipo_transaccion,
-                glosa, es_reversion, id_transaccion_revertida,
+                glosa, es_reversion, id_transaccion_revertida, numero, clase,
                 SUM(debe) AS total_debe, SUM(haber) AS total_haber, COUNT(*)::int AS lineas
-           FROM contabilidad.v_movimiento_contable
-          WHERE fecha_transaccion BETWEEN $1::date AND $2::date
+           FROM contabilidad.v_movimiento_libro
+          WHERE fecha_transaccion BETWEEN $1::date AND $2::date AND ${filtro}
           GROUP BY id_transaccion, fecha_transaccion, tipo_transaccion, sub_tipo_transaccion,
-                   glosa, es_reversion, id_transaccion_revertida
+                   glosa, es_reversion, id_transaccion_revertida, numero, clase
           ORDER BY ${orden} ASC, id_transaccion ASC
           LIMIT $3 OFFSET $4
        )
@@ -63,13 +69,14 @@ export class ContabilidadLibrosService {
                 '[]'::json
               ) AS movimientos
          FROM asiento_pagina
-         LEFT JOIN contabilidad.v_movimiento_contable AS movimiento
+         LEFT JOIN contabilidad.v_movimiento_libro AS movimiento
                 ON movimiento.id_transaccion = asiento_pagina.id_transaccion
         GROUP BY asiento_pagina.id_transaccion, asiento_pagina.fecha_transaccion,
                  asiento_pagina.tipo_transaccion, asiento_pagina.sub_tipo_transaccion,
                  asiento_pagina.glosa, asiento_pagina.es_reversion,
                  asiento_pagina.id_transaccion_revertida, asiento_pagina.total_debe,
-                 asiento_pagina.total_haber, asiento_pagina.lineas
+                 asiento_pagina.total_haber, asiento_pagina.lineas,
+                 asiento_pagina.numero, asiento_pagina.clase
         ORDER BY ${orden} ASC, asiento_pagina.id_transaccion ASC`,
       [rango.desde, rango.hasta, paginacion.pageSize, paginacion.offset],
     )) as Array<Record<string, unknown>>;
@@ -77,6 +84,8 @@ export class ContabilidadLibrosService {
     return {
       items: asientos.map((asiento) => ({
         idTransaccion: Number(asiento.id_transaccion),
+        numero: asiento.numero ?? null,
+        clase: asiento.clase ?? null,
         fecha: asiento.fecha_transaccion,
         tipo: asiento.tipo_transaccion,
         subTipo: asiento.sub_tipo_transaccion,
@@ -102,7 +111,8 @@ export class ContabilidadLibrosService {
    * Libro mayor de una cuenta: saldo inicial anterior al rango, movimientos del rango
    * y saldo final. El saldo se reconstruye siempre desde los movimientos.
    */
-  async getLibroMayor(query: Record<string, unknown>) {
+  async getLibroMayor(consulta: Record<string, unknown>) {
+    const query = await conGestion(this.dataSource, consulta);
     const rango = parseRangoFechas(query);
     const paginacion = parsePaginacion(query);
     const idCuenta = parseEnteroPositivoOpcional(query.idCuenta ?? query.id_cuenta, 'idCuenta');
@@ -121,35 +131,43 @@ export class ContabilidadLibrosService {
 
     if (!cuenta) throw new NotFoundException(`No existe la cuenta ${idCuenta}.`);
 
+    const incluirCierre = pideCierre(query, false);
+    const inicio = await inicioDeGestion(this.dataSource, rango.hasta);
+    const filtro = (numero: number) =>
+      incluirCierre ? `$${numero}::date IS NOT DISTINCT FROM $${numero}::date` : sinCierre(`$${numero}`);
+    // Ingresos y gastos empiezan de cero cada gestión, esté cerrada o no la anterior.
+    const desdeCero = !incluirCierre && cuenta.tipo_reporte === 'RESULTADOS';
+
     const [inicial] = (await this.dataSource.query(
       `SELECT COALESCE(SUM(debe), 0)  AS debe,
               COALESCE(SUM(haber), 0) AS haber
-         FROM contabilidad.v_movimiento_contable
-        WHERE id_cuenta = $1 AND fecha_transaccion < $2::date`,
-      [idCuenta, rango.desde],
+         FROM contabilidad.v_movimiento_libro
+        WHERE id_cuenta = $1 AND fecha_transaccion < $2::date AND ${filtro(3)}
+          AND ($4::date IS NULL OR fecha_transaccion >= $4::date)`,
+      [idCuenta, rango.desde, inicio, desdeCero ? await inicioDeGestion(this.dataSource, rango.desde) : null],
     )) as Array<Record<string, unknown>>;
 
     const [periodo] = (await this.dataSource.query(
       `SELECT COUNT(*)::bigint         AS total_items,
               COALESCE(SUM(debe), 0)   AS debe,
               COALESCE(SUM(haber), 0)  AS haber
-         FROM contabilidad.v_movimiento_contable
-        WHERE id_cuenta = $1 AND fecha_transaccion BETWEEN $2::date AND $3::date`,
-      [idCuenta, rango.desde, rango.hasta],
+         FROM contabilidad.v_movimiento_libro
+        WHERE id_cuenta = $1 AND fecha_transaccion BETWEEN $2::date AND $3::date AND ${filtro(4)}`,
+      [idCuenta, rango.desde, rango.hasta, inicio],
     )) as Array<Record<string, unknown>>;
 
     const movimientos = (await this.dataSource.query(
       `SELECT id_movimiento, id_transaccion, fecha_transaccion, tipo_transaccion,
-              glosa, debe, haber, es_reversion,
+              glosa, debe, haber, es_reversion, numero, clase,
               SUM(debe - haber) OVER (
                 ORDER BY fecha_transaccion, id_transaccion, id_movimiento
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
               ) AS saldo_acumulado_periodo
-         FROM contabilidad.v_movimiento_contable
-        WHERE id_cuenta = $1 AND fecha_transaccion BETWEEN $2::date AND $3::date
+         FROM contabilidad.v_movimiento_libro
+        WHERE id_cuenta = $1 AND fecha_transaccion BETWEEN $2::date AND $3::date AND ${filtro(6)}
         ORDER BY fecha_transaccion ASC, id_transaccion ASC, id_movimiento ASC
         LIMIT $4 OFFSET $5`,
-      [idCuenta, rango.desde, rango.hasta, paginacion.pageSize, paginacion.offset],
+      [idCuenta, rango.desde, rango.hasta, paginacion.pageSize, paginacion.offset, inicio],
     )) as Array<Record<string, unknown>>;
 
     const saldoInicial = Number(inicial?.debe ?? 0) - Number(inicial?.haber ?? 0);
@@ -168,6 +186,8 @@ export class ContabilidadLibrosService {
       items: movimientos.map((movimiento) => ({
         idMovimiento: Number(movimiento.id_movimiento),
         idTransaccion: Number(movimiento.id_transaccion),
+        numero: movimiento.numero ?? null,
+        clase: movimiento.clase ?? null,
         fecha: movimiento.fecha_transaccion,
         tipo: movimiento.tipo_transaccion,
         glosa: movimiento.glosa,
@@ -185,62 +205,6 @@ export class ContabilidadLibrosService {
         saldoFinal: toImporte(saldoFinal),
         // El saldo se expresa también en la naturaleza de la cuenta, para lectura contable.
         saldoFinalNatural: toImporte(esDeudora ? saldoFinal : -saldoFinal),
-      },
-    };
-  }
-
-  /** Balance de comprobación de sumas y saldos, agregado y paginado en base de datos. */
-  async getBalanceComprobacion(query: Record<string, unknown>) {
-    const rango = parseRangoFechas(query);
-    const paginacion = parsePaginacion(query);
-
-    const [totales] = (await this.dataSource.query(
-      `SELECT COUNT(DISTINCT id_cuenta)::bigint AS total_items,
-              COALESCE(SUM(debe), 0)  AS total_debe,
-              COALESCE(SUM(haber), 0) AS total_haber
-         FROM contabilidad.v_movimiento_contable
-        WHERE fecha_transaccion BETWEEN $1::date AND $2::date`,
-      [rango.desde, rango.hasta],
-    )) as Array<Record<string, unknown>>;
-
-    const cuentas = (await this.dataSource.query(
-      `SELECT id_cuenta, codigo_cuenta, nombre_cuenta, tipo_reporte, sub_tipo, naturaleza_saldo,
-              COALESCE(SUM(debe), 0)  AS debe,
-              COALESCE(SUM(haber), 0) AS haber,
-              COALESCE(SUM(debe), 0) - COALESCE(SUM(haber), 0) AS saldo
-         FROM contabilidad.v_movimiento_contable
-        WHERE fecha_transaccion BETWEEN $1::date AND $2::date
-        GROUP BY id_cuenta, codigo_cuenta, nombre_cuenta, tipo_reporte, sub_tipo, naturaleza_saldo
-        ORDER BY codigo_cuenta ASC
-        LIMIT $3 OFFSET $4`,
-      [rango.desde, rango.hasta, paginacion.pageSize, paginacion.offset],
-    )) as Array<Record<string, unknown>>;
-
-    const totalDebe = toImporte(totales?.total_debe);
-    const totalHaber = toImporte(totales?.total_haber);
-
-    return {
-      items: cuentas.map((cuenta) => {
-        const saldo = Number(cuenta.saldo ?? 0);
-        return {
-          idCuenta: Number(cuenta.id_cuenta),
-          codigo: cuenta.codigo_cuenta,
-          nombre: cuenta.nombre_cuenta,
-          tipoReporte: cuenta.tipo_reporte,
-          subTipo: cuenta.sub_tipo,
-          naturaleza: cuenta.naturaleza_saldo,
-          debe: toImporte(cuenta.debe),
-          haber: toImporte(cuenta.haber),
-          saldoDeudor: toImporte(saldo > 0 ? saldo : 0),
-          saldoAcreedor: toImporte(saldo < 0 ? -saldo : 0),
-        };
-      }),
-      pagination: construirPaginacion(paginacion, Number(totales?.total_items ?? 0)),
-      resumen: {
-        rango,
-        totalDebe,
-        totalHaber,
-        cuadrado: totalDebe === totalHaber,
       },
     };
   }

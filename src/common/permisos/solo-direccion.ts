@@ -3,7 +3,7 @@
  * alguien los agregue a otro rol o se los dé directamente a una persona, no surten efecto.
  * Lo aplican todas las consultas de permisos: `permission.service`, la sesión y el otorgamiento.
  */
-export const SOLO_DIRECCION = ['CAJA.CIERRES.REABRIR', 'CONTABILIDAD.PERIODO.REABRIR'];
+export const SOLO_DIRECCION = ['CAJA.CIERRES.REABRIR', 'CONTABILIDAD.GESTION.REABRIR', 'CONTABILIDAD.PERIODO.REABRIR'];
 export const ROLES_DIRECCION = ['DIRECCION'];
 
 /**

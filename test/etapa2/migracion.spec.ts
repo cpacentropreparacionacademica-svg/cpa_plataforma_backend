@@ -165,6 +165,10 @@ it('repetir las migraciones no cambia nada', async () => {
     '064_una_clase_un_registro.sql',
     // La 055 y la 065 no: sus vistas las ampliaron después la 071 y la 073, y volver atrás las recortaría.
     '076_permisos_de_cobros.sql',
+    '080_gestion_contable.sql',
+    '081_numeracion_y_calculo_del_cierre.sql',
+    '082_control_del_cierre.sql',
+    '083_permisos_de_la_gestion.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));
