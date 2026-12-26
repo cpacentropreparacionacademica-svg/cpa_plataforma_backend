@@ -58,6 +58,8 @@ export class CierreService {
           ultimo.id,
         ]);
       }
+      // Ni antes de la primera gestión, ni una clase que quedaría abierta: todo lo que sigue ya no cambia.
+      await manager.query(`SELECT pg_advisory_xact_lock(3704, 1)`);
       const control = await this.control.revisar(manager, gestion);
       this.exigirControl(control, aceptadas);
       const calculo = await this.calculos.calcular(manager, gestion);

@@ -93,11 +93,14 @@ export class BalancesService {
     };
   }
 
+  /** Solo lo de la gestión, igual que el estado de resultados. Lo anterior se traslada, pero no es de este año. */
   async resultados(manager: EntityManager, gestion: Gestion): Promise<{ ingresos: string; gastos: string }> {
     const [fila] = (await manager.query(
-      `SELECT COALESCE(-SUM(saldo) FILTER (WHERE sub_tipo = 'INGRESO'), 0)::numeric(18,2)::text AS ingresos,
-              COALESCE(SUM(saldo) FILTER (WHERE sub_tipo <> 'INGRESO'), 0)::numeric(18,2)::text AS gastos
-         FROM contabilidad.fn_saldos_de_gestion($1, $2) WHERE tipo = 'RESULTADOS'`,
+      `SELECT COALESCE(SUM(haber - debe) FILTER (WHERE sub_tipo = 'INGRESO'), 0)::numeric(18,2)::text AS ingresos,
+              COALESCE(SUM(debe - haber) FILTER (WHERE sub_tipo <> 'INGRESO'), 0)::numeric(18,2)::text AS gastos
+         FROM contabilidad.v_movimiento_libro
+        WHERE tipo_reporte = 'RESULTADOS' AND fecha_transaccion BETWEEN $1::date AND $2::date
+          AND clase IS DISTINCT FROM 'CIERRE_RESULTADOS'`,
       [gestion.fecha_inicio, gestion.fecha_fin],
     )) as Array<{ ingresos: string; gastos: string }>;
     return fila;

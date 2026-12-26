@@ -6,6 +6,9 @@
 --
 -- Datos: agrega dos filas a «Cuentas operativas» si las cuentas existen y están activas. Idempotente.
 
+SELECT infraestructura.fn_bloquear_para_migrar(
+  ARRAY['persona.persona', 'contabilidad.configuracion_cuenta_operativa'], 'SHARE ROW EXCLUSIVE');
+
 CREATE TABLE IF NOT EXISTS contabilidad.gestion_control (
   codigo       varchar(30) PRIMARY KEY CHECK (codigo ~ '^[A-Z_]{3,30}$'),
   titulo       varchar(120) NOT NULL,

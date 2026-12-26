@@ -15,4 +15,6 @@ Crear el año, corregir la primera apertura, cerrarlo y reabrirlo. Las reglas qu
 - Los asientos del paquete no tocan las partidas abiertas: cada deuda conserva su documento y su fecha al cambiar de año.
   `scripts/migrate-prod.js` ajusta esos disparadores al final, sin importar el orden en que se instalen las migraciones.
 - Con una clase abierta dentro de la gestión no se cierra: lo comprueban la lista de control y la base.
+  Con la gestión cerrada tampoco se abre una clase de esas fechas.
+- Lo anterior a la primera gestión no cuenta en el resultado del año: se avisa y se traslada a acumulados. Con esa gestión cerrada ya no entra.
 - Las cuentas de resultado se eligen en «Cuentas operativas» (`RESULTADO_GESTION`, `RESULTADO_ACUMULADO`), no en el código.

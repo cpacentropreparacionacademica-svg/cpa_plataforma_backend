@@ -14,8 +14,9 @@
 --
 -- Convive en cualquier orden con las migraciones 060-079. No modifica datos. Idempotente.
 
-SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['contabilidad.transaccion', 'contabilidad.periodo_contable'],
-  'SHARE ROW EXCLUSIVE');
+-- En el mismo orden en que las toca la API, y todas de una vez: así no se traba con una operación a medias.
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona', 'servicios_educativos.clase_por_hora',
+  'contabilidad.transaccion', 'contabilidad.periodo_contable'], 'SHARE ROW EXCLUSIVE');
 
 CREATE TABLE IF NOT EXISTS contabilidad.gestion_contable (
   id_gestion    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -92,12 +93,15 @@ BEGIN
   PERFORM set_config('cpa.motor_gestion', format('%s:%s', pg_current_xact_id(), NULLIF(p_modo, 'NINGUNO')), true);
 END $fn$;
 
--- El mismo cuerpo de la 037 más la excepción del paquete.
+-- El mismo cuerpo de la 037 más la excepción del paquete y lo anterior a la primera gestión: esas
+-- fechas pueden no tener un mes creado, y su saldo forma parte del balance ya cerrado.
+-- El turno (3704, 1) lo toma en exclusiva quien cierra la gestión.
 CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_periodo_abierto(p_fecha date)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'contabilidad' AS $fn$
 DECLARE
   v_estado text;
+  v_primera date;
 BEGIN
   IF p_fecha IS NULL THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock_shared(3701, (EXTRACT(year FROM p_fecha) * 100 + EXTRACT(month FROM p_fecha))::int);
@@ -108,6 +112,15 @@ BEGIN
       ERRCODE = '55000', CONSTRAINT = 'ck_periodo_abierto',
       MESSAGE = format('El periodo contable del %s está en estado %s y no admite movimientos. '
         || 'Registra el asiento en un periodo abierto o pide a dirección que lo reabra.', p_fecha, v_estado);
+  END IF;
+  SELECT MIN(fecha_inicio) INTO v_primera FROM contabilidad.gestion_contable;
+  IF p_fecha < v_primera THEN
+    PERFORM pg_advisory_xact_lock_shared(3704, 1);
+    IF EXISTS (SELECT 1 FROM contabilidad.gestion_contable WHERE estado = 'CERRADA') THEN
+      RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_periodo_abierto',
+        MESSAGE = format('El %s es anterior a la primera gestión contable, que ya está cerrada, y no admite movimientos. '
+          || 'Registra el asiento en un periodo abierto.', to_char(p_fecha, 'DD/MM/YYYY'));
+    END IF;
   END IF;
 END $fn$;
 
@@ -236,6 +249,7 @@ BEGIN
         MESSAGE = format('La gestión %s no puede pasar de %s a %s.', OLD.anio, OLD.estado, NEW.estado);
     END IF;
     IF NEW.estado = 'CERRADA' AND OLD.estado <> 'CERRADA' THEN
+      PERFORM pg_advisory_xact_lock(3704, 1);
       IF EXISTS (SELECT 1 FROM contabilidad.gestion_contable WHERE fecha_fin < NEW.fecha_inicio AND estado <> 'CERRADA') THEN
         RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_anterior', MESSAGE = 'Primero hay que cerrar la gestión anterior.';
       END IF;
@@ -263,6 +277,28 @@ END $fn$;
 CREATE OR REPLACE TRIGGER trg_gestion_transicion BEFORE INSERT OR UPDATE OR DELETE ON contabilidad.gestion_contable
   FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_gestion_transicion();
 
+-- Con la gestión cerrada tampoco puede quedar abierta una clase suya. Se mira al confirmar: una clase
+-- atrasada se registra ya terminada. El turno evita que entre mientras se cierra.
+CREATE OR REPLACE FUNCTION contabilidad.fn_clase_en_gestion_cerrada()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(3704, 1);
+  IF EXISTS (SELECT 1 FROM servicios_educativos.clase_por_hora c
+               JOIN contabilidad.gestion_contable g ON c.hora_llegada >= g.fecha_inicio AND c.hora_llegada < g.fecha_fin + 1
+              WHERE c.id_clase = NEW.id_clase AND c.estado_operativo = 'ABIERTA' AND g.estado = 'CERRADA'
+                AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo') THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_cerrada', COLUMN = 'hora_llegada',
+      MESSAGE = format('El %s es de una gestión contable cerrada: una clase de ese día no puede quedar abierta.',
+        to_char(NEW.hora_llegada, 'DD/MM/YYYY'));
+  END IF;
+  RETURN NULL;
+END $fn$;
+DROP TRIGGER IF EXISTS trg_clase_en_gestion_cerrada ON servicios_educativos.clase_por_hora;
+CREATE CONSTRAINT TRIGGER trg_clase_en_gestion_cerrada
+  AFTER INSERT OR UPDATE OF hora_llegada, estado_operativo, estado_registro ON servicios_educativos.clase_por_hora
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.estado_operativo = 'ABIERTA')
+  EXECUTE FUNCTION contabilidad.fn_clase_en_gestion_cerrada();
+
 -- Al confirmar: cerrada si y solo si tiene un paquete vigente, y el paquete completo o revertido completo.
 CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_paquete_completo()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -274,7 +310,14 @@ BEGIN
     INTO v_cerrada, v_vigente FROM contabilidad.gestion_contable g WHERE g.id_gestion = NEW.id_gestion;
   IF v_cerrada <> v_vigente OR EXISTS (
        SELECT 1 FROM contabilidad.cierre_gestion c JOIN contabilidad.asiento_de_gestion a USING (id_cierre)
-        WHERE c.id_gestion = NEW.id_gestion AND c.estado = 'REVERTIDO' AND a.vigente) THEN
+        WHERE c.id_gestion = NEW.id_gestion AND c.estado = 'REVERTIDO' AND a.vigente)
+     OR EXISTS (
+       SELECT 1 FROM contabilidad.cierre_gestion c
+         LEFT JOIN contabilidad.asiento_de_gestion a ON a.id_cierre = c.id_cierre AND a.vigente
+        WHERE c.id_gestion = NEW.id_gestion AND c.estado = 'VIGENTE' GROUP BY c.id_cierre
+       HAVING COUNT(*) FILTER (WHERE a.clase = 'CIERRE_BALANCE') <> COUNT(*) FILTER (WHERE a.clase = 'APERTURA')
+           OR (c.trasladado <> 0) <> (COUNT(*) FILTER (WHERE a.clase = 'TRASLADO') = 1)
+           OR ((c.ingresos, c.gastos) <> (0, 0) AND COUNT(*) FILTER (WHERE a.clase = 'CIERRE_RESULTADOS') = 0)) THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_estado',
       MESSAGE = 'El cierre de la gestión quedaría incompleto. No se guardó nada.';
   END IF;
@@ -286,6 +329,22 @@ CREATE CONSTRAINT TRIGGER trg_paquete_completo AFTER INSERT OR UPDATE ON contabi
 DROP TRIGGER IF EXISTS trg_paquete_completo ON contabilidad.cierre_gestion;
 CREATE CONSTRAINT TRIGGER trg_paquete_completo AFTER INSERT OR UPDATE ON contabilidad.cierre_gestion
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_exigir_paquete_completo();
+
+-- Un asiento de apertura o traslado es de la gestión siguiente: se comprueba la de su paquete.
+CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_paquete_del_asiento()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  IF EXISTS (SELECT 1 FROM contabilidad.cierre_gestion WHERE id_cierre = NEW.id_cierre AND estado = 'VIGENTE')
+     AND NOT EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion WHERE id_transaccion = NEW.id_transaccion AND vigente) THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_estado',
+      MESSAGE = 'El cierre de la gestión quedaría incompleto. No se guardó nada.';
+  END IF;
+  RETURN NULL;
+END $fn$;
+DROP TRIGGER IF EXISTS trg_paquete_completo ON contabilidad.asiento_de_gestion;
+CREATE CONSTRAINT TRIGGER trg_paquete_completo AFTER UPDATE ON contabilidad.asiento_de_gestion
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.id_cierre IS NOT NULL)
+  EXECUTE FUNCTION contabilidad.fn_exigir_paquete_del_asiento();
 
 -- Un cierre y sus asientos no se editan: lo único que cambia es que se revierten, una vez.
 CREATE OR REPLACE FUNCTION contabilidad.fn_proteger_cierre_gestion()

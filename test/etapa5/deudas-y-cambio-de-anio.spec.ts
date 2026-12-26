@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import path from 'path';
 import { Client } from 'pg';
 import { crearEscuela, crearEstudiante } from '../etapa1/datos';
@@ -132,3 +132,18 @@ conPartidas.each(['070 antes que 080', '080 antes que 070', '080, se cierra el a
     expect(await partidas()).toEqual(despues);
   },
 );
+
+/** La 081 lleva su propia copia de `fn_partidas_reconstruir`: solo puede diferir en la excepción del cierre. */
+(existsSync(PARTIDAS) ? it : it.skip)('la copia de la 081 sigue al día con la última de los cobros', () => {
+  const carpeta = path.dirname(PARTIDAS);
+  const cuerpo = (archivo: string) =>
+    /CREATE OR REPLACE FUNCTION contabilidad\.fn_partidas_reconstruir[\s\S]*?END \$fn\$;/.exec(
+      readFileSync(path.join(carpeta, archivo), 'utf8'),
+    )?.[0];
+  const originales = readdirSync(carpeta).sort().filter((a) => a < '080' && cuerpo(a)); // prettier-ignore
+  const copia = cuerpo('081_numeracion_y_calculo_del_cierre.sql') ?? '';
+  const excepcion = /AND NOT EXISTS \(SELECT 1 FROM contabilidad\.asiento_de_gestion g\s+WHERE [^)]*\)/;
+  expect(copia).toMatch(excepcion);
+  const limpio = (texto = '') => texto.replace(excepcion, '').replace(/\s+/g, ' ');
+  expect(limpio(copia)).toBe(limpio(cuerpo(originales[originales.length - 1])));
+});
