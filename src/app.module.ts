@@ -24,6 +24,7 @@ import { ReporteriaModule } from './modules/reporteria/reporteria.module';
 import { SeguridadModule } from './modules/seguridad/seguridad.module';
 import { ServiciosEducativosModule } from './modules/servicios_educativos/servicios_educativos.module';
 import { SocietarioModule } from './modules/societario/societario.module';
+import { AgendaModule } from './modules/agenda/agenda.module';
 import { TutoriaModule } from './modules/tutoria/tutoria.module';
 
 @Module({
@@ -45,6 +46,7 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     ServiciosEducativosModule,
     SocietarioModule,
     ReporteriaModule,
+    AgendaModule,
     TutoriaModule,
     AuditoriaModule,
   ],

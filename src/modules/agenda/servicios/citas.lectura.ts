@@ -1,0 +1,180 @@
+import { Injectable } from '@nestjs/common';
+import type { EstadoCita } from '../dominio/tipos';
+import { UnionCobro } from '../union-cobro';
+import { noEncontrado } from '../agenda.errores';
+import type { Db, SesionAgenda } from './sesion-agenda.service';
+
+export interface Referencia {
+  id: string;
+  nombre: string;
+}
+export interface Fila {
+  id_cita: string;
+  version: number;
+  estado: EstadoCita;
+  id_tutor: string;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string;
+  tutor: Referencia;
+  aula: Referencia;
+  materia: Referencia;
+  motivo: string;
+  alumnos: Array<Referencia & { precio: string; precio_si_falta: string; cargo: string | null; falta: boolean }>;
+  hora_inicio_real: string | null;
+  hora_fin_real: string | null;
+  numero_clase: string | null;
+  observacion: string | null;
+  fin_sin_confirmar: boolean;
+  pago_tutor_cargo: string | null;
+  serie: object | null;
+  cancelacion: object | null;
+  atraso: object | null;
+  inicio_por: object | null;
+  cierre_por: object | null;
+  reprogramacion: object | null;
+  ya_termino: boolean;
+}
+
+const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
+const hora = (sql: string) => `to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
+const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+const enLugar = (persona: string, motivo: string) =>
+  `CASE WHEN ${motivo} IS NOT NULL THEN json_build_object('nombre', ${nombre(persona)}, 'motivo', ${motivo}) END`;
+
+export const AHORA = 'servicios_educativos.fn_agenda_ahora()';
+export const AHORA_INSTANTE = instante(`(${AHORA} AT TIME ZONE 'America/La_Paz')`);
+
+/**
+ * La cita tal como sale de la API. `condicion` elige cuáles; `$1` son los valores.
+ * Una sola consulta: 300 citas con sus alumnos y totales de serie.
+ */
+const consulta = (condicion: string) => `
+WITH ahora AS MATERIALIZED (SELECT ${AHORA} AS t),
+elegidas AS MATERIALIZED (
+  SELECT c.* FROM servicios_educativos.cita c WHERE c.estado_registro = 'Activo' AND ${condicion}),
+en_serie AS (
+  SELECT s.id_cita,
+         COUNT(*) FILTER (WHERE s.pendiente) OVER (PARTITION BY s.id_serie) AS total,
+         COUNT(*) FILTER (WHERE s.pendiente) OVER (PARTITION BY s.id_serie ORDER BY s.inicio DESC, s.id_cita DESC) AS desde_esta
+    FROM (SELECT m.id_cita, m.id_serie, m.inicio, m.estado = 'PROGRAMADA' AND m.inicio > ahora.t AS pendiente
+            FROM servicios_educativos.cita m, ahora
+           WHERE m.id_serie IN (SELECT id_serie FROM elegidas WHERE id_serie IS NOT NULL)
+             AND m.estado_registro = 'Activo') s),
+alumnos AS (
+  SELECT e.id_cita, json_agg(json_build_object(
+           'id', e.id_estudiante::text, 'nombre', ${nombre('p')},
+           'precio', e.precio::text, 'precio_si_falta', e.precio_si_falta::text, 'cargo', e.cargo::text,
+           'descuento', CASE WHEN e.descuento_monto IS NOT NULL THEN json_build_object(
+             'monto', e.descuento_monto::text, 'motivo', e.descuento_motivo, 'autorizado_por', ${nombre('a')}) END,
+           'falta', e.estado = 'FALTO') ORDER BY e.id_cita_estudiante) AS lista
+    FROM servicios_educativos.cita_estudiante e
+    JOIN persona.persona p ON p.id_persona = e.id_estudiante
+    LEFT JOIN persona.persona a ON a.id_persona = e.descuento_por
+   WHERE e.id_cita IN (SELECT id_cita FROM elegidas) AND e.estado <> 'RETIRADO'
+   GROUP BY e.id_cita)
+SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::text,
+       to_char(c.inicio, 'YYYY-MM-DD') AS fecha, to_char(c.inicio, 'HH24:MI') AS hora_inicio, to_char(c.fin, 'HH24:MI') AS hora_fin,
+       json_build_object('id', c.id_tutor::text, 'nombre', ${nombre('pt')}) AS tutor,
+       json_build_object('id', c.id_aula::text, 'nombre', aula.nombre) AS aula,
+       json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre) AS materia,
+       c.motivo,
+       CASE WHEN es.total - (c.estado = 'PROGRAMADA' AND c.inicio > ahora.t)::int > 0 THEN json_build_object(
+         'id_serie', s.id_serie::text, 'dias', s.dias, 'hasta', s.hasta,
+         'programadas_desde_esta', es.desde_esta + (c.estado = 'PROGRAMADA' AND c.inicio <= ahora.t)::int,
+         'programadas_total', es.total + (c.estado = 'PROGRAMADA' AND c.inicio <= ahora.t)::int) END AS serie,
+       COALESCE(alumnos.lista, '[]') AS alumnos,
+       ${hora('cph.hora_llegada')} AS hora_inicio_real, ${hora('cph.hora_salida')} AS hora_fin_real,
+       c.numero AS numero_clase,
+       CASE WHEN c.cancelacion_motivo IS NOT NULL THEN json_build_object('motivo', c.cancelacion_motivo,
+         'detalle', c.cancelacion_detalle, 'fuera_de_plazo', c.cancelacion_fuera_de_plazo) END AS cancelacion,
+       CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo,
+         'por', ${nombre('pa')}, 'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
+       ${enLugar('pi', 'c.iniciada_motivo')} AS inicio_por, ${enLugar('pc', 'c.cerrada_motivo')} AS cierre_por,
+       c.observacion, c.fin_sin_confirmar, c.pago_tutor_cargo::text,
+       CASE WHEN c.id_cita_anterior IS NOT NULL OR c.reprogramacion_motivo IS NOT NULL THEN json_build_object(
+         'motivo', c.reprogramacion_motivo, 'id_cita_anterior', c.id_cita_anterior::text,
+         'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n
+                            WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
+       c.fin <= ahora.t AS ya_termino
+  FROM elegidas c CROSS JOIN ahora
+  JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
+  JOIN persona.persona pt ON pt.id_persona = t.id_persona
+  JOIN infraestructura.espacio aula ON aula.id_espacio = c.id_aula
+  JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
+  LEFT JOIN alumnos ON alumnos.id_cita = c.id_cita
+  LEFT JOIN servicios_educativos.cita_serie s ON s.id_serie = c.id_serie
+  LEFT JOIN en_serie es ON es.id_cita = c.id_cita
+  LEFT JOIN servicios_educativos.clase_por_hora cph ON cph.id_clase = c.id_clase
+  LEFT JOIN persona.persona pa ON pa.id_persona = c.atraso_por
+  LEFT JOIN persona.persona pi ON pi.id_persona = c.iniciada_por
+  LEFT JOIN persona.persona pc ON pc.id_persona = c.cerrada_por
+ ORDER BY c.inicio, c.fin, c.id_cita`;
+
+const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
+
+/** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
+export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino'>): string[] {
+  const mia = cita.id_tutor === sesion.idTutor;
+  const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
+  const edita = puede('TUTORIA.CITAS.EDITAR', `${CITA}.UPDATE`);
+  const cancela = puede('TUTORIA.CITAS.CANCELAR', `${CITA}.CANCEL`);
+  const dicta = puede('TUTORIA.CITAS.DICTAR', `${CITA}.DICTAR_POR_TUTOR`);
+  const enLugarDelTutor = sesion.puede(`${CITA}.DICTAR_POR_TUTOR`);
+  const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR');
+  const { estado } = cita;
+  const programada = estado === 'PROGRAMADA';
+  return (
+    [
+      ['EDITAR', programada && edita],
+      ['REPROGRAMAR', programada && edita],
+      ['CANCELAR', programada && cancela],
+      ['INICIAR', programada && dicta],
+      ['NADIE_VINO', programada && dicta],
+      ['REGISTRAR', programada && enLugarDelTutor && cita.ya_termino],
+      ['CERRAR', estado === 'EN_CURSO' && dicta],
+      ['CORREGIR', estado === 'OBSERVADA' && dicta],
+      ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
+    ] as Array<[string, boolean]>
+  )
+    .filter(([, si]) => si)
+    .map(([accion]) => accion);
+}
+
+@Injectable()
+export class CitasLectura {
+  constructor(private readonly union: UnionCobro) {}
+
+  /** `condicion` usa `c` y parámetros desde `$1`. La propiedad se añade aquí, no en quien llama. */
+  async leer(db: Db, sesion: SesionAgenda, condicion: string, valores: unknown[]) {
+    const mia = sesion.soloLoMio ? ` AND c.id_tutor = $${valores.length + 1}` : '';
+    const filas = (await db.query(
+      consulta(`(${condicion})${mia}`),
+      sesion.soloLoMio ? [...valores, sesion.idTutor] : valores,
+    )) as Fila[];
+    const estudiantes = [...new Set(filas.flatMap(({ alumnos }) => alumnos.map(({ id }) => id)))];
+    const [declaraciones, saldos] = await Promise.all([
+      this.union.leer(
+        db,
+        filas.map(({ id_cita }) => id_cita),
+      ),
+      this.union.saldos(db, estudiantes),
+    ]);
+    return filas.map(({ id_tutor, ya_termino, ...cita }) => ({
+      ...cita,
+      acciones: accionesDe(sesion, { id_tutor, ya_termino, estado: cita.estado }),
+      precio_alumno: cita.alumnos[0]?.precio ?? '0.00',
+      alumnos: cita.alumnos.map((alumno) => ({ ...alumno, saldo_paquete_minutos: saldos.get(alumno.id) ?? 0 })),
+      declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,
+      numero_asiento: declaraciones.get(cita.id_cita)?.numero_asiento ?? null,
+    }));
+  }
+
+  async una(db: Db, sesion: SesionAgenda, id: string) {
+    const [cita] = /^[1-9]\d{0,17}$/.test(id) ? await this.leer(db, sesion, 'c.id_cita = $1', [id]) : [];
+    if (!cita) throw noEncontrado();
+    return cita;
+  }
+}
+
+export type CitaVista = Awaited<ReturnType<CitasLectura['una']>>;

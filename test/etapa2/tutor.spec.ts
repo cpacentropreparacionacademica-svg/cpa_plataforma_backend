@@ -142,11 +142,13 @@ describe('Solo lo mío', () => {
   it('del estudiante salen el nombre, las materias, el precio y el saldo; nada más', async () => {
     const { data } = (await leer(`estudiantes/${ana.alumno}`, ana.usuario)).body;
     expect(Object.keys(data).sort()).toEqual([
+      'id',
       'id_estudiante',
       'materias',
       'nombre',
       'precio_ultima_clase',
       'saldo_paquete',
+      'saldo_paquete_minutos',
     ]);
     expect([Number(data.precio_ultima_clase), Number(data.saldo_paquete), data.materias.length]).toEqual([80, 0, 1]);
   });

@@ -1,0 +1,60 @@
+import { aMinutos, aMomento, diaDeSemana } from '../dominio/fechas';
+import type { Plan } from '../dominio/tipos';
+import type { AlumnoFila, CitaFila } from './citas.repository';
+import type { PrecioAlumno } from './precios.service';
+import type { SesionAgenda } from './sesion-agenda.service';
+
+/** Los alumnos que siguen en la cita. */
+export const presentes = (cita: Pick<CitaFila, 'alumnos'>) =>
+  cita.alumnos.filter(({ estado }) => estado !== 'RETIRADO').map(({ id_estudiante }) => id_estudiante);
+
+export const planDe = (cita: CitaFila): Plan => ({
+  fecha: cita.inicio.slice(0, 10),
+  inicio: aMinutos(cita.inicio.slice(11)),
+  fin: aMinutos(cita.fin.slice(11)),
+  idTutor: cita.id_tutor,
+  idAula: cita.id_aula,
+  idMateria: cita.id_materia_tree,
+  alumnos: presentes(cita),
+});
+
+export const alumnoNuevo = (id_estudiante: string, precio: PrecioAlumno): AlumnoFila => ({
+  id_estudiante,
+  estado: 'PROGRAMADO',
+  ...precio,
+  cargo: null,
+  descuento_monto: null,
+  descuento_motivo: null,
+  descuento_por: null,
+});
+
+/** Columnas que solo se llenan si pasa algo fuera de lo normal. */
+export const SIN_NOVEDAD = {
+  atraso_motivo: null,
+  atraso_por: null,
+  atraso_registrado: null,
+  cancelacion_motivo: null,
+  cancelacion_detalle: null,
+  cancelacion_fuera_de_plazo: null,
+  pago_tutor_cargo: null,
+  id_cita_anterior: null,
+  reprogramacion_motivo: null,
+};
+
+export const columnasDe = (plan: Plan) => ({
+  id_tutor: plan.idTutor,
+  id_aula: plan.idAula,
+  id_materia_tree: plan.idMateria,
+  inicio: aMomento(plan.fecha, plan.inicio),
+  fin: aMomento(plan.fecha, plan.fin),
+});
+
+/** La primera clase siempre cuenta, así que su día es parte de la serie. */
+export const conSuDia = (dias: number[], plan: Pick<Plan, 'fecha'>) =>
+  [...new Set([...dias, diaDeSemana(plan.fecha)])].sort((a, b) => a - b);
+
+export const DICTAR_POR_TUTOR = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
+
+/** Solo coordinación registra una clase que ya pasó, y de una en una. */
+export const permitePasado = (sesion: SesionAgenda, clases: number) =>
+  !sesion.soloLoMio && clases === 1 && sesion.puede(DICTAR_POR_TUTOR);
