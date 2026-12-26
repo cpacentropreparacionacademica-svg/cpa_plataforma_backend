@@ -766,6 +766,7 @@ docs/endpoints/reporteria-contable-powerbi.md
 | --- | --- | --- |
 | `GET /api/caja/cierres/dia?fecha=` | `CAJA.MIS_VENTAS.VER` | Lo esperado y lo ya cerrado de un día, por tienda |
 | `POST /api/caja/cierres` | `CAJA.MI_CIERRE.CERRAR` | Cerrar: `efectivo_contado`, y si hace falta `fondo_cambio`, `fecha`, `id_tienda`, `motivo_diferencia` |
+| `GET /api/caja/paquetes`, `/:id` | `CAJA.MIS_VENTAS.VER` | Los paquetes de horas que vendí y en qué van |
 | `GET /api/caja/cierres`, `/:id` | `CAJA.MIS_VENTAS.VER` | Mis cierres |
 | `GET /api/cierres-caja`, `/:id` | `CAJA.CIERRES.VER` | Los de todos |
 | `GET /api/cierres-caja/sin-cerrar` | `CAJA.CIERRES.VER` | Cajas con movimientos y sin cerrar, por día |
@@ -803,12 +804,36 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | Ruta | Uso |
 | --- | --- |
 | `GET configuracion`, `GET agenda`, `GET agenda/cambios` | Catálogos y reglas, calendario por rango y novedades desde un cursor |
-| `GET por-regularizar` | Clases en curso de un día anterior que nadie cerró: las cierra coordinación, con motivo |
+| `GET por-regularizar` | Clases en curso de un día anterior que nadie cerró (las cierra coordinación, con motivo) y las cerradas antes de activar los cobros (se reenvían con `corregir`) |
 | `GET citas/:id`, `GET citas/:id/historial`, `GET estudiantes` | Detalle, historial y búsqueda |
 | `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
 | `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
 | `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
 | `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
-| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `PUT citas/:id/descuentos`, `feriados`, `GET choques-previos` | Coordinación y administración |
+| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
+
+## Cobros
+
+Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. Detalle en `src/modules/cobros/README.md`.
+
+| Ruta | Uso |
+| --- | --- |
+| `GET declaraciones`, `GET declaraciones/:id`, `GET declaraciones/:id/historial` | Bandeja «Por confirmar», con el asiento propuesto |
+| `PUT declaraciones/:id/recibido`, `POST declaraciones/:id/confirmar`, `/observar`, `/devolver`, `POST declaraciones/confirmar` | Contar, confirmar una o hasta 50, observar y deshacer |
+| `POST declaraciones/:id/saldo-a-favor` | Pagar con lo que el alumno tenía a favor lo que quedó debiendo de esa clase |
+| `GET pagos-qr`, `GET pagos-qr/:referencia`, `PUT pagos-qr/:referencia` | Un pago por QR con todo lo que se paga con él; corregir su total |
+| `GET` y `POST paquetes`, `GET paquetes/catalogo`, `GET paquetes/:id`, `POST paquetes/:id/corregir`, `/retirar` | Vender paquetes por horas y corregir o retirar la venta antes de que se confirme |
+| `POST paquetes/:id/confirmar`, `/observar`, `/prorrogar`, `/anular`, `POST paquetes/vencer` | Confirmar ese dinero, y lo demás que solo hace contabilidad |
+| `GET deudas`, `GET deudas/:id`, `POST deudas/:id/cobros` | Deudas por antigüedad, estado de cuenta con el saldo a favor, y pagos parciales |
+| `GET rendicion`, `GET rendicion/:id`, `POST rendicion/:id/cobros` | Efectivo en manos de cada tutor y faltantes |
+| `GET recibos/:id`, `POST recibos/:id/anular` | Recibos de cobro |
+| `POST deudas/:id/devoluciones`, `GET devoluciones/:id`, `POST devoluciones/:id/anular` | Devolver en efectivo el saldo a favor de un alumno, y anularlo |
+| `GET` y `POST liquidaciones`, `POST liquidaciones/previa`, `POST liquidaciones/:id/aprobar`, `/pagar`, `/anular` | Pago a tutores |
+| `GET rebajas` | Rebajas por tutor: cuánto, quién, por qué y lo que falta autorizar |
+| `GET cobranza`, `GET cuadre` | Resumen y auxiliares contra el mayor |
+
+`PUT /api/{agenda,tutor}/citas/:id/descuentos`: precio acordado con un alumno antes de cerrar; hasta el límite rige ya y lo que pasa lo autoriza otra persona; al cerrar, `total_acordado` por alumno. Motivos en `/api/servicios_educativos/motivo-rebaja`.
+
+`GET /api/tutor/efectivo`: lo que el tutor tiene por rendir.

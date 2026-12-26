@@ -23,6 +23,7 @@ const recurso = (tabla: string, llave: string, permisosDe = tabla): ResourceConf
 export const RECURSOS_AGENDA: ResourceConfig[] = [
   recurso('agenda_regla', 'id_agenda_regla'),
   recurso('motivo_cancelacion', 'id_motivo_cancelacion'),
+  recurso('motivo_rebaja', 'id_motivo_rebaja'),
   recurso('tarifa_clase', 'id_tarifa_clase'),
   // Quien fija lo que se cobra por hora fija también lo que se paga.
   recurso('pago_tutor_general', 'id_pago_tutor_general', 'tarifa_clase'),

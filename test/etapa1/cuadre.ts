@@ -44,10 +44,15 @@ const REGLAS: Record<string, string> = {
       FROM contabilidad.cuenta c
       JOIN contabilidad.cuenta_asignacion a ON a.id_cuenta = c.id_cuenta AND a.entidad_tipo = 'ESTUDIANTE_CXC'
       CROSS JOIN LATERAL (SELECT COALESCE(sum(debe - haber), 0) AS valor
-                            FROM contabilidad.v_movimiento_contable WHERE id_cuenta = c.id_cuenta) saldo
+                            FROM contabilidad.v_movimiento_contable m WHERE m.id_cuenta = c.id_cuenta
+                             AND COALESCE(m.id_transaccion_revertida, m.id_transaccion) IN (SELECT id_transaccion FROM contabilidad.transaccion_venta)) saldo
       LEFT JOIN LATERAL (SELECT sum(monto_cxc) AS valor FROM contabilidad.transaccion_venta
                           WHERE id_cliente = a.id_persona_estudiante AND estado_documento = 'CONTABILIZADO') v ON true
      WHERE saldo.valor <> COALESCE(v.valor, 0)`,
+  'los auxiliares de alumnos y tutores suman lo mismo que el mayor': `
+    SELECT entidad_tipo, codigo, mayor, auxiliar, diferencia FROM contabilidad.v_cuadre_auxiliares
+     WHERE diferencia <> 0 AND entidad_tipo <> 'SIN_TITULAR'`,
+  'ningún documento de cobro contradice a otro': 'SELECT * FROM contabilidad.v_incidencias_cobros',
 };
 
 /** `{ regla: filas que la incumplen }`; vacío cuando todo cuadra. */

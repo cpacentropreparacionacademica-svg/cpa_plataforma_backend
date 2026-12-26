@@ -1,0 +1,101 @@
+import type { EntityManager } from 'typeorm';
+import { regla } from '../../agenda/agenda.errores';
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+import { AlumnoDeCita, llaveDeSaldo } from '../../agenda/union-cobro';
+import type { Db } from '../cobros.comun';
+
+/**
+ * Saldo a favor de un alumno: dinero que pagó de más y todavía no usó. Está en su cuenta de pasivo; lo
+ * que dejó un asiento manual, en su cuenta por cobrar. Para quien cobra es uno solo.
+ * Nunca se usa solo: quien cobra lo elige. Al declararlo en una clase queda apartado; se gasta al
+ * confirmar, y anular el asiento lo devuelve.
+ */
+export async function saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {
+  if (!alumnos.length) return new Map();
+  const filas = (await db.query(
+    `SELECT x.cita, x.alumno, contabilidad.fn_saldo_a_favor(x.alumno::bigint, x.fecha, x.cita::bigint)::text AS saldo
+       FROM unnest($1::text[], $2::text[], $3::date[]) AS x(cita, alumno, fecha)`,
+    [alumnos.map((a) => a.idCita), alumnos.map((a) => a.idEstudiante), alumnos.map((a) => a.fecha)],
+  )) as Array<{ cita: string; alumno: string; saldo: string }>;
+  return new Map(filas.map(({ cita, alumno, saldo }) => [llaveDeSaldo(cita, alumno), saldo]));
+}
+
+/** Requiere al alumno bloqueado: así dos cobros a la vez no cuentan con el mismo dinero. */
+export async function exigirSaldoAFavor(
+  db: Db,
+  { idEstudiante, fecha, idCita = null }: { idEstudiante: string; fecha: string; idCita?: string | null },
+  centavos: number,
+  index?: number,
+): Promise<void> {
+  if (!centavos) return;
+  const [{ saldo }] = (await db.query(
+    `SELECT contabilidad.fn_saldo_a_favor($1::bigint, $2::date, $3::bigint)::text AS saldo`,
+    [idEstudiante, fecha, idCita],
+  )) as Array<{ saldo: string }>;
+  if (centavos > aCentavos(saldo)) throw insuficiente(aCentavos(saldo), centavos, index);
+}
+
+export interface SaldoElegido {
+  /** Partidas de su cuenta de pasivo. */
+  cobradas: Record<string, string>;
+  /** Partidas negativas de su cuenta por cobrar, y cuánto suman en centavos. */
+  aFavor: Record<string, string>;
+  enDeuda: number;
+}
+
+/** De qué partidas sale. Lo decide la base, igual que para el asiento propuesto. */
+export async function elegirSaldoAFavor(
+  db: Db,
+  idEstudiante: string,
+  fecha: string,
+  centavos: number,
+): Promise<SaldoElegido> {
+  const elegido: SaldoElegido = { cobradas: {}, aFavor: {}, enDeuda: 0 };
+  if (!centavos) return elegido;
+  const partidas = (await db.query(
+    `SELECT id_partida::text AS id, importe::text, en_deuda FROM contabilidad.fn_elegir_saldo_a_favor($1, $2::date, $3::numeric)`,
+    [idEstudiante, fecha, aImporte(centavos)],
+  )) as Array<{ id: string; importe: string; en_deuda: boolean }>;
+  let falta = centavos;
+  for (const { id, importe, en_deuda } of partidas) {
+    elegido[en_deuda ? 'aFavor' : 'cobradas'][id] = importe;
+    if (en_deuda) elegido.enDeuda += aCentavos(importe);
+    falta -= aCentavos(importe);
+  }
+  if (falta) throw insuficiente(centavos - falta, centavos);
+  return elegido;
+}
+
+export function juntarSaldos(elegidos: Iterable<SaldoElegido>): Pick<SaldoElegido, 'cobradas' | 'aFavor'> {
+  const todos = { cobradas: {}, aFavor: {} };
+  for (const { cobradas, aFavor } of elegidos) {
+    Object.assign(todos.cobradas, cobradas);
+    Object.assign(todos.aFavor, aFavor);
+  }
+  return todos;
+}
+
+/** El asiento que se cree dentro cancela esas partidas y gasta ese saldo a favor, y no otros. */
+export async function conPartidas<T>(
+  manager: EntityManager,
+  { cobradas = {}, aFavor = {} }: { cobradas?: Record<string, string>; aFavor?: Record<string, string> },
+  trabajo: () => Promise<T>,
+): Promise<T> {
+  const fijar = (unas: string, otras: string) =>
+    manager.query(`SELECT set_config('cpa.partidas', $1, true), set_config('cpa.partidas_a_favor', $2, true)`, [
+      unas,
+      otras,
+    ]);
+  await fijar(JSON.stringify(cobradas), JSON.stringify(aFavor));
+  const hecho = await trabajo();
+  await fijar('', '');
+  return hecho;
+}
+
+const insuficiente = (hay: number, pedido: number, index?: number) =>
+  regla(
+    'SALDO_A_FAVOR_INSUFICIENTE',
+    'saldo_a_favor',
+    `Al alumno le quedan Bs ${aImporte(hay)} a favor para esta fecha y pusiste Bs ${aImporte(pedido)}.`,
+    index,
+  );

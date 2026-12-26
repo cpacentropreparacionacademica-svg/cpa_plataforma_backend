@@ -8,8 +8,8 @@ import { etiquetaOpcion } from '../../catalogos/opciones-etiquetas';
 import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { parametro } from '../agenda.errores';
 import { diasEntre } from '../dominio/fechas';
-import { UnionCobro } from '../union-cobro';
-import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR } from './citas.lectura';
+import { llaveDeSaldo, UnionCobro } from '../union-cobro';
+import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR, SIN_DECLARAR } from './citas.lectura';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
@@ -37,7 +37,7 @@ export class AgendaConsultaService {
   ) {}
 
   async configuracion(sesion: SesionAgenda) {
-    const [tutores, aulas, materias, cancelacion, [hoy]] = (await Promise.all([
+    const [tutores, aulas, materias, cancelacion, rebaja, [hoy]] = (await Promise.all([
       this.dataSource.query(
         `SELECT t.id_tutor::text AS id, ${PERSONA('p')} AS nombre, COALESCE(k.color, 0) AS color
            FROM persona.persona_tutor t JOIN persona.persona p USING (id_persona)
@@ -60,6 +60,10 @@ export class AgendaConsultaService {
           WHERE ${ACTIVO('m')} ORDER BY orden, codigo`,
       ),
       this.dataSource.query(
+        `SELECT codigo AS valor, etiqueta, pide_detalle FROM servicios_educativos.motivo_rebaja m
+          WHERE ${ACTIVO('m')} ORDER BY orden, codigo`,
+      ),
+      this.dataSource.query(
         `SELECT ${AHORA_INSTANTE} AS ahora, ${AHORA}::date::text AS fecha,
                 (SELECT precio_hora::text FROM servicios_educativos.fn_tarifa_clase(NULL, NULL, NULL, ${AHORA}::date)) AS tarifa,
                 (SELECT json_build_object('monto', pago_hora::text, 'origen', origen)
@@ -67,6 +71,7 @@ export class AgendaConsultaService {
         [sesion.soloLoMio ? sesion.idTutor : null],
       ),
     ])) as [
+      Fila[],
       Fila[],
       Fila[],
       Fila[],
@@ -81,6 +86,7 @@ export class AgendaConsultaService {
       materias,
       motivos: MOTIVOS_CLASE.map((valor) => ({ valor, etiqueta: etiquetaOpcion(valor) })),
       motivos_cancelacion: cancelacion,
+      motivos_rebaja: rebaja,
       tarifa_hora: hoy.tarifa,
       pago_hora: hoy.pago,
       reglas: await this.reglas.vigente(this.dataSource, hoy.fecha),
@@ -123,7 +129,8 @@ export class AgendaConsultaService {
 
   /** En curso desde otro día sin que nadie las cerrara. No dependen del rango que se esté viendo. */
   porRegularizar(sesion: SesionAgenda) {
-    return this.citas.leer(this.dataSource, sesion, `c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}`, []);
+    const condicion = `(c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}) OR (c.estado = 'OBSERVADA' AND ${SIN_DECLARAR('c')})`;
+    return this.citas.leer(this.dataSource, sesion, condicion, []);
   }
 
   async cambios(sesion: SesionAgenda, query: Consulta) {
@@ -182,11 +189,15 @@ export class AgendaConsultaService {
         ORDER BY 2, 1 LIMIT ${limite}`,
       [sesion.soloLoMio ? sesion.idTutor : null, texto],
     )) as Array<{ id: string; nombre: string }>;
+    // Todavía no hay cita: lo que podría usar hoy.
+    const [{ fecha }] = (await this.dataSource.query(`SELECT ${AHORA}::date::text AS fecha`)) as Array<{
+      fecha: string;
+    }>;
     const saldos = await this.union.saldos(
       this.dataSource,
-      filas.map(({ id }) => id),
+      filas.map(({ id }) => ({ idCita: '0', idEstudiante: id, fecha })),
     );
-    return filas.map((fila) => ({ ...fila, saldo_paquete_minutos: saldos.get(fila.id) ?? 0 }));
+    return filas.map((fila) => ({ ...fila, saldo_paquete_minutos: saldos.get(llaveDeSaldo('0', fila.id)) ?? 0 }));
   }
 
   /** El tutor ve sus bloqueos y los de las aulas, que también le impiden agendar. */

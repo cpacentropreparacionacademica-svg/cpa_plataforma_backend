@@ -107,12 +107,15 @@ export class TutoriaService {
   async pago(alcance: AlcanceTutor, id: string): Promise<Fila> {
     const pago = await this.propios.obtener(MIS_PAGOS, alcance, id);
     const clases = (await this.dataSource.query(
-      `SELECT d.id_clase, to_char(c.hora_llegada, 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_llegada, m.nombre AS materia,
-              d.horas_pasadas AS horas, d.tarifa_hora_aplicada AS tarifa_hora
+      `SELECT d.id_clase, ci.numero AS numero_clase, d.concepto,
+              to_char(COALESCE(c.hora_llegada, ci.inicio), 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_llegada,
+              to_char(c.hora_salida, 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_salida, m.nombre AS materia,
+              d.horas_pasadas AS horas, d.segundos, d.tarifa_hora_aplicada AS tarifa_hora, d.importe
          FROM contabilidad.pago_tutor_detalle d
-         JOIN servicios_educativos.clase_por_hora c ON c.id_clase = d.id_clase AND c.id_tutor = $2
-         JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
-        WHERE d.id_pago_tutor = $1 ORDER BY c.hora_llegada, d.id_clase`,
+         LEFT JOIN servicios_educativos.clase_por_hora c ON c.id_clase = d.id_clase
+         LEFT JOIN servicios_educativos.cita ci ON ci.id_cita = d.id_cita
+         JOIN servicios_educativos.materia_tree m ON m.id_tree = COALESCE(ci.id_materia_tree, c.id_materia_tree)
+        WHERE d.id_pago_tutor = $1 AND COALESCE(ci.id_tutor, c.id_tutor) = $2 ORDER BY 4, d.id_pago_tutor_detalle`,
       [id, alcance.idTutor],
     )) as Fila[];
     return { ...pago, clases };

@@ -18,15 +18,30 @@ export const planDe = (cita: CitaFila): Plan => ({
   alumnos: presentes(cita),
 });
 
+export type Rebaja = Pick<AlumnoFila, Extract<keyof AlumnoFila, `descuento_${string}`>>;
+export const SIN_REBAJA: Rebaja = {
+  descuento_monto: null,
+  descuento_motivo: null,
+  descuento_por: null,
+  descuento_motivo_codigo: null,
+  descuento_autorizado: null,
+  descuento_rechazado: null,
+  descuento_resuelto_por: null,
+  descuento_resuelto_motivo: null,
+};
+const CAMPOS_REBAJA = Object.keys(SIN_REBAJA) as Array<keyof Rebaja>;
+
 export const alumnoNuevo = (id_estudiante: string, precio: PrecioAlumno): AlumnoFila => ({
   id_estudiante,
   estado: 'PROGRAMADO',
   ...precio,
   cargo: null,
-  descuento_monto: null,
-  descuento_motivo: null,
-  descuento_por: null,
+  ...SIN_REBAJA,
 });
+
+/** La rebaja acordada con ese alumno: sigue siendo la misma si la clase se mueve. */
+export const rebajaDe = (alumno: Rebaja | undefined): Rebaja =>
+  alumno ? (Object.fromEntries(CAMPOS_REBAJA.map((campo) => [campo, alumno[campo]])) as unknown as Rebaja) : SIN_REBAJA;
 
 /** Columnas que solo se llenan si pasa algo fuera de lo normal. */
 export const SIN_NOVEDAD = {

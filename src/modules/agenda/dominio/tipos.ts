@@ -61,4 +61,8 @@ export interface Reglas {
   serie_max_clases: number;
   serie_max_dias: number;
   minutos_para_deshacer: number;
+  /** 0: los paquetes no vencen, salvo que su catálogo diga otra cosa. */
+  vigencia_paquete_dias: number;
+  /** Hasta cuánto del precio de lista se rebaja sin autorización. */
+  rebaja_maxima_porcentaje: number;
 }

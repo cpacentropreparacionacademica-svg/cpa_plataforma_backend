@@ -92,7 +92,7 @@ it('50 operaciones mezcladas: ningún 500, ningún interbloqueo y ningún regist
           e.llamar(
             'post',
             `tutor/citas/${enCurso.id_cita}/cerrar`,
-            { version: 2, alumnos: [pago(s.alumnos[1])] },
+            { version: 2, alumnos: [pago(s.alumnos[1], { efectivo: '70.00' })] },
             como(s.beto),
           ),
         () =>
@@ -137,7 +137,13 @@ it('50 operaciones mezcladas: ningún 500, ningún interbloqueo y ningún regist
           e.llamar('patch', `seguridad/usuario-rol/${otro}/${id_rol}`, { estado_registro: 'Activo' }, como(direccion)),
         () => e.llamar('post', 'seguridad/usuario-rol', { id_persona: otro, id_rol }, como(direccion)),
         () => e.llamar('patch', `personas/tutor/${s.tutorAna}`, { pago_por_hora: 45 + ronda }, como(s.administracion)),
-        () => e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, como(s.contador)),
+        () =>
+          e.llamar(
+            'post',
+            `contabilidad/reportes/periodos/${id_periodo}/cerrar`,
+            { motivo_pendientes: 'Se revisan luego' },
+            como(s.contador),
+          ),
         () => e.llamar('get', `agenda/agenda?desde=${dia}&hasta=${dia}`, undefined, { usuario: s.coordinacion }),
       ];
       const respuestas = await Promise.all(
@@ -147,7 +153,7 @@ it('50 operaciones mezcladas: ningún 500, ningún interbloqueo y ningún regist
       const iniciada = respuestas.find(({ r }) => r.status === 200 && r.body.data?.estado === 'EN_CURSO')?.r.body.data;
       if (iniciada) {
         await s.reloj(`${dia}T16:00:00`);
-        const cierre = { version: iniciada.version, alumnos: [pago(s.alumnos[0])] };
+        const cierre = { version: iniciada.version, alumnos: [pago(s.alumnos[0], { efectivo: '70.00' })] };
         await e.ok('post', `tutor/citas/${iniciada.id_cita}/cerrar`, cierre, como(s.ana));
       }
       await e.sql(

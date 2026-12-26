@@ -105,7 +105,7 @@ export class OperacionesService {
         throw conocido ? no(`No se puede deshacer: ${conocido.message}`) : error;
       }
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
-      await this.union.retirar(manager, ids);
+      await this.union.retirar(manager, ids, sesion.idPersona);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
                         VALUES ('DESHACER', $2, $3) RETURNING id_operacion)
