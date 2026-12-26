@@ -359,7 +359,7 @@ describe('Iniciar, cerrar y registrar', () => {
       version: 2,
       alumnos: [{ precio: '105.00', descuento: { monto: '10.00', motivo: 'Hermanos' } }],
     });
-    expect((await descontar({ version: 2, monto: '0' })).body.data.alumnos[0].descuento).toBeNull();
+    expect((await descontar({ version: 2, monto: '0.00', motivo: '' })).body.data.alumnos[0].descuento).toBeNull();
   });
 
   it('la clase de una cita solo se cambia desde el calendario', async () => {

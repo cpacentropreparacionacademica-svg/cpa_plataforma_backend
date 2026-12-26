@@ -120,7 +120,7 @@ export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | '
   const edita = puede('TUTORIA.CITAS.EDITAR', `${CITA}.UPDATE`);
   const cancela = puede('TUTORIA.CITAS.CANCELAR', `${CITA}.CANCEL`);
   const dicta = puede('TUTORIA.CITAS.DICTAR', `${CITA}.DICTAR_POR_TUTOR`);
-  const enLugarDelTutor = sesion.puede(`${CITA}.DICTAR_POR_TUTOR`);
+  const registraPasada = sesion.puede(`${CITA}.REGISTRAR_PASADA`);
   const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR');
   const { estado } = cita;
   const programada = estado === 'PROGRAMADA';
@@ -131,7 +131,7 @@ export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | '
       ['CANCELAR', programada && cancela],
       ['INICIAR', programada && dicta],
       ['NADIE_VINO', programada && dicta],
-      ['REGISTRAR', programada && enLugarDelTutor && cita.ya_termino],
+      ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta],
       ['CORREGIR', estado === 'OBSERVADA' && dicta],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],

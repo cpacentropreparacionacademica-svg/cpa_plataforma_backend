@@ -766,7 +766,7 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
 | `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
 | `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
-| `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `POST bloqueos/:id/quitar` | Horario semanal y bloqueos |
+| `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
 | Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `PUT citas/:id/descuentos`, `feriados`, `GET choques-previos` | Coordinación y administración |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.

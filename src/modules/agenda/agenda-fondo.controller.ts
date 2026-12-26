@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -55,8 +55,8 @@ export class AgendaFondoController {
     return this.disponibilidad.bloquear(await this.sesiones.deAgenda(user), datos, solicitud);
   }
 
-  @Post('bloqueos/:id/quitar')
-  @HttpCode(200)
+  @Delete('bloqueos/:id')
+  @HttpCode(204)
   @RequirePermission('SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE')
   async quitarBloqueo(
     @Req() { user }: Request,
@@ -94,8 +94,8 @@ export class AgendaFondoController {
     return this.disponibilidad.registrarFeriado(await this.sesiones.deAgenda(user), datos, solicitud);
   }
 
-  @Post('feriados/:id/quitar')
-  @HttpCode(200)
+  @Delete('feriados/:id')
+  @HttpCode(204)
   @RequirePermission('SERVICIOS_EDUCATIVOS.FERIADO.UPDATE')
   async quitarFeriado(
     @Req() { user }: Request,

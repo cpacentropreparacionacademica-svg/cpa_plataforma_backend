@@ -18,6 +18,7 @@ describe('Leer la agenda, disponibilidad, bloqueos y feriados', () => {
   });
 
   const leer = (ruta: string, usuario: number) => s.e.ok('get', ruta, undefined, { usuario });
+  const quitar = (ruta: string, usuario: number) => s.e.llamar('delete', ruta, undefined, { usuario });
   const post = (ruta: string, cuerpo: Fila | undefined, usuario: number) =>
     s.e.llamar('post', ruta, cuerpo, { usuario });
 
@@ -105,7 +106,7 @@ describe('Leer la agenda, disponibilidad, bloqueos y feriados', () => {
     });
     await s.crear();
     const [feriado] = (await leer('agenda/feriados?anio=2027', s.contador)) as unknown as Fila[];
-    expect((await post(`agenda/feriados/${feriado.id}/quitar`, undefined, s.coordinacion)).status).toBe(200);
+    expect((await quitar(`agenda/feriados/${feriado.id}`, s.coordinacion)).status).toBe(204);
     expect(await leer('agenda/feriados', s.contador)).toEqual([]);
   });
 
@@ -133,10 +134,12 @@ describe('Leer la agenda, disponibilidad, bloqueos y feriados', () => {
     const cita = await s.crear();
     const { body, status } = await post(
       'tutor/bloqueos',
-      { desde: `${LUNES}T14:00`, hasta: '2027-03-02T12:00', motivo: 'Viaje' },
+      { tipo: 'TUTOR', id_recurso: s.tutorAna, desde: `${LUNES}T14:00`, hasta: '2027-03-02T12:00', motivo: 'Viaje' },
       s.ana,
     );
     expect([status, body.data.clases_afectadas]).toEqual([201, 1]);
+    const deOtro = { id_recurso: s.tutorBeto, desde: `${LUNES}T14:00`, hasta: `${LUNES}T15:00`, motivo: 'Viaje' };
+    expect((await post('tutor/bloqueos', deOtro, s.ana)).status).toBe(404);
     const encima = await post(
       'agenda/citas',
       s.cita({ fecha: '2027-03-02', hora_inicio: '11:00', hora_fin: '12:30' }),
@@ -155,8 +158,8 @@ describe('Leer la agenda, disponibilidad, bloqueos y feriados', () => {
         [cita.id_cita],
       ),
     ).rejects.toThrow(/bloqueado/);
-    expect((await post(`tutor/bloqueos/${body.data.bloqueo.id}/quitar`, undefined, s.beto)).status).toBe(404);
-    expect((await post(`tutor/bloqueos/${body.data.bloqueo.id}/quitar`, undefined, s.ana)).status).toBe(200);
+    expect((await quitar(`tutor/bloqueos/${body.data.bloqueo.id}`, s.beto)).status).toBe(404);
+    expect((await quitar(`tutor/bloqueos/${body.data.bloqueo.id}`, s.ana)).status).toBe(204);
     expect((await editar(2, { hora_inicio: '17:00', hora_fin: '18:00' })).status).toBe(200);
   });
 

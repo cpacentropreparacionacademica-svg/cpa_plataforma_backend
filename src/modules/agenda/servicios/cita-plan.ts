@@ -53,8 +53,8 @@ export const columnasDe = (plan: Plan) => ({
 export const conSuDia = (dias: number[], plan: Pick<Plan, 'fecha'>) =>
   [...new Set([...dias, diaDeSemana(plan.fecha)])].sort((a, b) => a - b);
 
-export const DICTAR_POR_TUTOR = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
+export const REGISTRAR_PASADA = 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA';
 
 /** Solo coordinación registra una clase que ya pasó, y de una en una. */
 export const permitePasado = (sesion: SesionAgenda, clases: number) =>
-  !sesion.soloLoMio && clases === 1 && sesion.puede(DICTAR_POR_TUTOR);
+  !sesion.soloLoMio && clases === 1 && sesion.puede(REGISTRAR_PASADA);

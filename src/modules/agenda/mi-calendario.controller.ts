@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { Idempotente } from '../../common/idempotencia/idempotencia.decorator';
@@ -13,6 +13,7 @@ import {
   RevisarCitaTutorDto,
 } from './dto/citas.dto';
 import { cuerpo } from './dto/cuerpo.pipe';
+import { noEncontrado } from './agenda.errores';
 import { BorradorCierreDto, CerrarTutorDto, CorregirTutorDto, IniciarTutorDto } from './dto/dictado.dto';
 import { BloqueoTutorDto, DisponibilidadTutorDto } from './dto/disponibilidad.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
@@ -253,12 +254,14 @@ export class MiCalendarioController {
     @Body(cuerpo(BloqueoTutorDto)) datos: Readonly<BloqueoTutorDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
+    if (datos.id_recurso && datos.id_recurso !== alcance.idTutor)
+      throw noEncontrado('Solo puedes bloquear tu propio tiempo.');
     const mio = { ...datos, tipo: 'TUTOR' as const, id_recurso: alcance.idTutor };
     return this.disponibilidad.bloquear(await this.sesiones.deTutor(user, alcance), mio, solicitud);
   }
 
-  @Post('bloqueos/:id/quitar')
-  @HttpCode(200)
+  @Delete('bloqueos/:id')
+  @HttpCode(204)
   @SoloLoMio('TUTORIA.DISPONIBILIDAD.EDITAR')
   async quitarBloqueo(
     @Req() { user }: Request,

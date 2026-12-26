@@ -52,11 +52,9 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['REPORTERIA.CONTABILIDAD.READ', 'Exportar los movimientos contables'],
   ['SERVICIOS_EDUCATIVOS.CITA.CANCEL', 'Cancelar citas de cualquier tutor'],
   ['SERVICIOS_EDUCATIVOS.CITA.CREATE', 'Agendar citas de cualquier tutor'],
-  [
-    'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR',
-    'Iniciar, cerrar o registrar una clase en lugar del tutor, con motivo',
-  ],
+  ['SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR', 'Iniciar o cerrar una clase en lugar del tutor, con motivo'],
   ['SERVICIOS_EDUCATIVOS.CITA.READ', 'Ver el calendario de todos'],
+  ['SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA', 'Registrar una clase que ya pasó, con motivo'],
   ['SERVICIOS_EDUCATIVOS.CITA.UPDATE', 'Mover y editar citas de cualquier tutor'],
   ['SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR', 'Autorizar el descuento de un alumno en una clase'],
   ['SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE', 'Editar disponibilidad y bloqueos de tutores y aulas'],
@@ -85,11 +83,12 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
 ];
 
 /**
- * «Solo coordinación» dicta en lugar del tutor. Administración puede nombrar a quien coordina,
+ * «Solo coordinación» dicta en lugar del tutor y registra lo que ya pasó. Administración puede nombrar a quien coordina,
  * aunque no tenga esa función.
  */
 const LO_OTORGA: Record<string, string> = {
   'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR': 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
+  'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA': 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
 };
 
 /** Los de seguridad no siguen el patrón MODULO.TABLA.ACCION. */

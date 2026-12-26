@@ -76,6 +76,7 @@ const CONDICIONES = crud(
   'SERVICIOS_EDUCATIVOS.TARIFA_CLASE',
 );
 const DICTAR_POR_TUTOR = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
+const REGISTRAR_PASADA = 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA';
 
 const GESTION_ACADEMICA = unir(
   sin(modulo('VCE', 'SERVICIOS_EDUCATIVOS'), ...CONDICIONES),
@@ -87,8 +88,8 @@ const GESTION_ACADEMICA = unir(
   ['PERSONAS.ESTUDIANTE.REGISTRAR', 'PERSONAS.SELECTOR.READ'],
 );
 
-/** Lo único que coordinación hace y administración no: dictar en lugar del tutor. */
-const COORDINACION = unir(GESTION_ACADEMICA, [DICTAR_POR_TUTOR]);
+/** Lo único que coordinación hace y administración no: dictar en lugar del tutor y registrar clases pasadas. */
+const COORDINACION = unir(GESTION_ACADEMICA, [DICTAR_POR_TUTOR, REGISTRAR_PASADA]);
 
 const TUTOR = unir(
   [...PERMISOS.keys()].filter((codigo) => codigo.startsWith('TUTORIA.')),
@@ -259,7 +260,7 @@ export const FUNCIONES_INCOMPATIBLES: ReadonlyArray<{ una: string[]; otra: strin
     aviso: 'La misma persona podría dar accesos y registrar asientos.',
   },
   {
-    una: ['TUTORIA.CLASES.CERRAR', 'TUTORIA.CITAS.DICTAR', DICTAR_POR_TUTOR],
+    una: ['TUTORIA.CLASES.CERRAR', 'TUTORIA.CITAS.DICTAR', DICTAR_POR_TUTOR, REGISTRAR_PASADA],
     otra: ['CONTABILIDAD.VENTA_CLASE.REGISTRAR', 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS'],
     aviso: 'La misma persona podría dictar la clase y confirmar su cobro.',
   },

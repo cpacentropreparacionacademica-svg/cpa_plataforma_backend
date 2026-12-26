@@ -204,7 +204,7 @@ export class AgendaController {
 
   @Post('citas/:id/registrar-dictada')
   @HttpCode(200)
-  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR')
+  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA')
   async registrarDictada(
     @Req() { user }: Request,
     @Param('id') id: string,

@@ -53,7 +53,13 @@ it('toda ruta está clasificada', () => {
       .map(nombre)
       .sort(),
   ).toEqual(SOLO_SESION);
-  expect(rutas.filter((r) => r.metodo === 'delete').map(nombre)).toEqual([]);
+  // Nada se borra de verdad: estas tres dan de baja y dejan rastro.
+  expect(
+    rutas
+      .filter((r) => r.metodo === 'delete')
+      .map(nombre)
+      .sort(),
+  ).toEqual(['delete agenda/bloqueos/:id', 'delete agenda/feriados/:id', 'delete tutor/bloqueos/:id']);
   expect(rutas.length).toBeGreaterThan(700);
 });
 

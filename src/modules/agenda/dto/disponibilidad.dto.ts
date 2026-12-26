@@ -1,5 +1,6 @@
+import { OmitType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, Matches, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, Matches, Max, Min, ValidateNested } from 'class-validator';
 import { EsFecha, EsHora, EsId, EsMomento, EsMotivo } from './cuerpo.pipe';
 
 export class TramoDto {
@@ -39,8 +40,17 @@ export class BloqueoTutorDto {
 
   @EsMotivo('Escribe el motivo del bloqueo (de 3 a 200 letras).')
   motivo!: string;
+
+  /** Se admiten para que las dos puertas reciban lo mismo; solo valen los propios. */
+  @IsOptional()
+  @IsIn(['TUTOR'], { message: 'Solo puedes bloquear tu propio tiempo.' })
+  tipo?: 'TUTOR' | 'AULA';
+
+  @IsOptional()
+  @EsId('Solo puedes bloquear tu propio tiempo.')
+  id_recurso?: string;
 }
-export class BloqueoAgendaDto extends BloqueoTutorDto {
+export class BloqueoAgendaDto extends OmitType(BloqueoTutorDto, ['tipo', 'id_recurso'] as const) {
   @IsIn(['TUTOR', 'AULA'], { message: 'El bloqueo es de un TUTOR o de un AULA.' })
   tipo!: 'TUTOR' | 'AULA';
 

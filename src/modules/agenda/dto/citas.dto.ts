@@ -187,6 +187,8 @@ export class DescuentoDto {
   @EsImporte('El descuento debe ser un importe con hasta dos decimales.')
   monto!: string;
 
+  /** Vacío al quitar un descuento. El servicio lo exige si el monto es mayor que cero. */
+  @ValidateIf((_, valor) => typeof valor !== 'string' || valor.trim() !== '')
   @IsOptional()
   @EsMotivo('Escribe el motivo del descuento (de 3 a 200 letras).')
   motivo?: string | null;
