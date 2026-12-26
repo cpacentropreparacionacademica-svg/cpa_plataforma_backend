@@ -45,9 +45,10 @@ export class VentaClaseService {
 
   async registrar(payload: VentaClaseBody, solicitud?: SolicitudIdempotente) {
     const [item] = this.normalizer.normalize(payload, false);
-    const data = await this.idempotencia.ejecutar('venta-clase.registrar', solicitud, payload, (manager) =>
-      this.procesar(manager, item, 1, solicitud?.idUsuario),
-    );
+    const data = await this.idempotencia.ejecutar('venta-clase.registrar', solicitud, payload, async (manager) => {
+      await this.cuentas.prepararLote(manager, [item]);
+      return this.procesar(manager, item, 1, solicitud?.idUsuario);
+    });
     return { success: true, message: 'Venta de clase registrada correctamente con detalle y asiento contable.', data };
   }
 

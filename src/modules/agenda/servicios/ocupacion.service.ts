@@ -75,10 +75,12 @@ export class OcupacionService {
       `SELECT tipo, id_recurso::text AS "idRecurso", to_char(lower(periodo), 'YYYY-MM-DD') AS fecha,
               floor(EXTRACT(EPOCH FROM lower(periodo)::time) / 60)::int AS inicio,
               ceil(EXTRACT(EPOCH FROM upper(periodo) - lower(periodo)::date) / 60)::int AS fin, false AS bloqueo
-         FROM servicios_educativos.agenda_ocupacion
-        WHERE lower(periodo)::date = ANY ($1::date[])
-          AND NOT (origen = 'CITA' AND id_origen = ANY ($4::bigint[]))
-          AND (tipo = 'AULA' OR (tipo = 'TUTOR' AND id_recurso = ANY ($2::bigint[]))
+         FROM (SELECT tipo, id_recurso, periodo FROM servicios_educativos.agenda_ocupacion
+                WHERE lower(periodo)::date = ANY ($1::date[]) AND NOT (origen = 'CITA' AND id_origen = ANY ($4::bigint[]))
+               UNION ALL
+               SELECT x.tipo, x.id_recurso, x.periodo FROM unnest($1::date[]) d
+                CROSS JOIN LATERAL servicios_educativos.fn_ocupacion_externa(d, d + interval '1 day') x) o
+        WHERE (tipo = 'AULA' OR (tipo = 'TUTOR' AND id_recurso = ANY ($2::bigint[]))
                OR (tipo = 'ALUMNO' AND id_recurso = ANY ($3::bigint[])))`,
       [fechas, tutores, alumnos, ignorar],
     )) as Ocupado[];

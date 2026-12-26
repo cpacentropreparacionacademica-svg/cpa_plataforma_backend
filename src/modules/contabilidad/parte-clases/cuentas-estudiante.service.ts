@@ -46,11 +46,12 @@ export class CuentasEstudianteService {
   }
 
   /**
-   * Bloquea lo que un lote va a compartir con otros, siempre en el mismo orden: primero las
-   * clases, después los alumnos. Sin esto, dos lotes con las mismas filas en distinto orden
-   * se esperan mutuamente.
+   * Bloquea lo que un lote va a compartir con otros, siempre en el mismo orden: primero el
+   * turno de la agenda, después las clases y al final los alumnos. Sin esto, dos lotes con las
+   * mismas filas en distinto orden se esperan mutuamente.
    */
   async prepararLote(manager: EntityManager, filas: VentaClaseItem[]): Promise<void> {
+    await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
     const numeros = (valores: Array<number | undefined>) => [
       ...new Set(valores.filter((v): v is number => Boolean(v))),
     ];
