@@ -29,7 +29,7 @@ export class AsientoService {
 
     return {
       success: true,
-      message: 'Transacción registrada correctamente con movimientos de cuenta en batch.',
+      message: 'Asiento registrado con sus movimientos.',
       data,
     };
   }
@@ -61,11 +61,11 @@ export class AsientoService {
 
   private normalizarCabecera(payload: unknown): Fila {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      throw new BadRequestException('El campo transaccion debe ser un objeto JSON.');
+      throw new BadRequestException('Los datos del asiento no tienen un formato válido.');
     }
     const origen = payload as Fila;
     if (!origen.tipo_transaccion) {
-      throw new BadRequestException('transaccion.tipo_transaccion es obligatorio.');
+      throw new BadRequestException('El tipo de asiento es obligatorio.');
     }
 
     const cabecera: Fila = {};
@@ -99,14 +99,14 @@ export class AsientoService {
 
   private normalizarMovimiento(movimiento: Fila, index: number): AsientoMovimiento {
     if (!movimiento || typeof movimiento !== 'object' || Array.isArray(movimiento)) {
-      throw new BadRequestException(`El movimiento ${index + 1} debe ser un objeto JSON.`);
+      throw new BadRequestException(`El movimiento ${index + 1} no tiene un formato válido.`);
     }
     const idCuenta = Number(movimiento.id_cuenta);
     const debe = toMoneyNumber(movimiento.debe);
     const haber = toMoneyNumber(movimiento.haber);
 
     if (!Number.isSafeInteger(idCuenta) || idCuenta <= 0) {
-      throw new BadRequestException(`movimientos[${index}].id_cuenta debe ser un entero positivo.`);
+      throw new BadRequestException(`Elige la cuenta del movimiento ${index + 1}.`);
     }
     if (debe < 0 || haber < 0) {
       throw new BadRequestException(`movimientos[${index}] no puede tener debe/haber negativos.`);

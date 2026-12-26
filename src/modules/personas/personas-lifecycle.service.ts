@@ -95,7 +95,7 @@ export class PersonasLifecycleService {
   private async assertPermission(authUserId: string | undefined, permissionCode: string): Promise<void> {
     if (!authUserId) return;
     const allowed = await this.permissions.hasPermission(String(authUserId), permissionCode);
-    if (!allowed) throw new ForbiddenException(`No tienes permiso para ejecutar ${permissionCode}.`);
+    if (!allowed) throw new ForbiddenException('No tienes permiso para hacer esto.');
   }
 
   private extractPersonaPayload(payload: Record<string, unknown>): Record<string, unknown> {
@@ -150,10 +150,10 @@ export class PersonasLifecycleService {
     const anioIngreso = this.optionalPositiveInt(payload.anio_ingreso);
 
     if (tipo === 'COLEGIAL' && (!nivel || !curso || !turno)) {
-      throw new BadRequestException('estudiante COLEGIAL requiere nivel_actual, curso_actual y turno_actual.');
+      throw new BadRequestException('Un estudiante colegial necesita nivel, curso y turno.');
     }
     if (tipo === 'UNIVERSITARIO' && (!carrera || !anioIngreso)) {
-      throw new BadRequestException('estudiante UNIVERSITARIO requiere carrera y anio_ingreso.');
+      throw new BadRequestException('Un estudiante universitario necesita carrera y año de ingreso.');
     }
 
     // codigo_estudiante no se envía: lo asigna el trigger trg_persona_estudiante_codigo
@@ -204,7 +204,7 @@ export class PersonasLifecycleService {
     const nivelEspecialidad = this.optionalString(payload.nivel_estudiante_especialidad)?.toUpperCase();
 
     if (tipoEspecialidad === 'COLEGIAL' && !nivelEspecialidad) {
-      throw new BadRequestException('tutor COLEGIAL requiere nivel_estudiante_especialidad.');
+      throw new BadRequestException('Un tutor de colegiales necesita el nivel de especialidad.');
     }
 
     const rows = await manager.query(
@@ -292,7 +292,7 @@ export class PersonasLifecycleService {
 
     const groupRows = await manager.query(`SELECT id_grupo_cuenta FROM contabilidad.grupo_cuenta WHERE codigo = $1 LIMIT 1`, [codigoGrupo]) as Array<{ id_grupo_cuenta: unknown }>;
     const idGrupo = this.optionalPositiveInt(groupRows[0]?.id_grupo_cuenta);
-    if (!idGrupo) throw new BadRequestException(`No existe grupo contable ${codigoGrupo}.`);
+    if (!idGrupo) throw new BadRequestException(`Falta el grupo contable ${codigoGrupo}. Avisa a contabilidad.`);
 
     const rows = await manager.query(
       `INSERT INTO contabilidad.cuenta (codigo, nombre_cuenta, id_grupo_cuenta, estado_registro, id_usuario_creador)

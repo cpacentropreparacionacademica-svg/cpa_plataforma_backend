@@ -23,7 +23,7 @@ export class CrudService {
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
     const resource = getResourceConfig(moduleName, resourcePath);
     if (!resource) {
-      throw new NotFoundException(`Recurso no encontrado: ${moduleName}/${resourcePath}.`);
+      throw new NotFoundException('Ese tipo de registro no existe.');
     }
     return resource;
   }
@@ -173,7 +173,7 @@ export class CrudService {
     );
     return {
       success: true,
-      message: `Validación de importación para ${resource.entity} completada.`,
+      message: 'Archivo revisado. Todavía no se guardó nada.',
       data: validation,
       ...validation,
     };
@@ -206,7 +206,7 @@ export class CrudService {
       const data = await this.updateBatch(moduleName, resourcePath, { items: rows }, authUserId);
       return {
         ...data,
-        message: `Importación de actualización procesada para ${resource.entity}.`,
+        message: 'Importación completada: registros actualizados.',
         validation,
       };
     }
@@ -235,7 +235,7 @@ export class CrudService {
         : [];
       return {
         success: true,
-        message: `Importación crear/actualizar procesada para ${resource.entity}.`,
+        message: 'Importación completada: registros creados y actualizados.',
         data: { created, updated },
         count: created.length + updated.length,
         validation,
@@ -245,43 +245,35 @@ export class CrudService {
     const data = await this.createBatch(moduleName, resourcePath, { items: rows }, authUserId);
     return {
       ...data,
-      message: `Importación de creación procesada para ${resource.entity}.`,
+      message: 'Importación completada: registros creados.',
       validation,
     };
   }
 
   private assertNoFragmentedCreate(resource: ResourceConfig): void {
     const key = `${resource.routeModule}/${resource.routePath}`;
-    const lifecycleEndpoints: Record<string, string> = {
-      'personas/persona':
-        '/api/personas/estudiante/registrar, /api/personas/tutor/registrar, /api/personas/usuario/registrar o /api/administracion/empleado/registrar',
-      'personas/estudiante': '/api/personas/estudiante/registrar',
+    const altaCompleta: Record<string, string> = {
+      'personas/persona': 'Registra a la persona como estudiante, tutor, padre, usuario o empleado.',
+      'personas/estudiante': 'Usa «Registrar estudiante», que también crea sus cuentas.',
       // Un padre sin persona base no tiene nombre ni contacto: nace inservible.
-      'personas/padre': '/api/personas/padre/registrar',
-      'personas/tutor': '/api/personas/tutor/registrar',
-      'personas/usuario': '/api/personas/usuario/registrar',
-      'administracion/empleado': '/api/administracion/empleado/registrar',
-      'contabilidad/venta-clase-registro': '/api/contabilidad/venta-clase/registrar-batch',
-      'contabilidad/transaccion-venta':
-        '/api/contabilidad/venta-clase/registrar-batch o un endpoint transaccional de venta específico',
-      'contabilidad/transaccion-detalle-venta':
-        '/api/contabilidad/venta-clase/registrar-batch o un endpoint transaccional de venta específico',
+      'personas/padre': 'Usa «Registrar padre», con su nombre y contacto.',
+      'personas/tutor': 'Usa «Registrar tutor», que también crea su cuenta por pagar.',
+      'personas/usuario': 'Usa «Registrar usuario», con su persona y su clave.',
+      'administracion/empleado': 'Usa «Registrar empleado», con su persona y su ficha.',
+      'contabilidad/venta-clase-registro': 'Usa el parte de clases.',
+      'contabilidad/transaccion-venta': 'Usa el parte de clases o la caja de la tienda.',
+      'contabilidad/transaccion-detalle-venta': 'Usa el parte de clases o la caja de la tienda.',
       // El asiento contable solo puede nacer completo. Creando cabecera y movimientos por
       // separado se podía escribir en el libro mayor sin pasar por las reglas de partida
       // doble del servicio contable: bastaba un lote de movimientos que netease a cero.
-      'contabilidad/transaccion': '/api/contabilidad/transaccion/con-movimientos',
-      'contabilidad/transaccion-movimiento-cuenta': '/api/contabilidad/transaccion/con-movimientos',
+      'contabilidad/transaccion': 'Registra el asiento completo, con sus movimientos.',
+      'contabilidad/transaccion-movimiento-cuenta': 'Registra el asiento completo, con sus movimientos.',
       // Un pago sin asiento no aparece en los libros.
-      'administracion/empleado-registro-pago': '/api/administracion/empleado-registro-pago/registrar',
+      'administracion/empleado-registro-pago': 'Usa «Registrar pago», que también crea su asiento.',
     };
 
-    const endpoint = lifecycleEndpoints[key];
-    if (!endpoint) return;
-
-    throw new BadRequestException(
-      `Creación fragmentada no permitida para ${key}. Usa el endpoint transaccional ${endpoint}. ` +
-        'La lectura y actualización del recurso siguen disponibles para edición controlada.',
-    );
+    const alternativa = altaCompleta[key];
+    if (alternativa) throw new BadRequestException(`Este registro no se crea por separado. ${alternativa}`);
   }
 
   private extractImportRows(payload: {
@@ -304,13 +296,13 @@ export class CrudService {
           return this.cleanImportRows((parsed as { items: Record<string, unknown>[] }).items);
         }
       } catch {
-        throw new BadRequestException('El campo items/rows/data no contiene JSON válido.');
+        throw new BadRequestException('No se pudieron leer las filas de la importación.');
       }
     }
 
     if (Array.isArray(candidate)) return this.cleanImportRows(candidate as Record<string, unknown>[]);
     if (Array.isArray(body)) return this.cleanImportRows(body as Record<string, unknown>[]);
-    throw new BadRequestException('La importación debe enviarse como archivo Excel/CSV o como JSON { items: [...] }.');
+    throw new BadRequestException('Elige un archivo Excel o CSV con las filas que vas a importar.');
   }
 
   private cleanImportRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
@@ -421,12 +413,12 @@ export class CrudService {
     const candidate = Array.isArray(payload) ? payload : (payload as { items?: unknown })?.items;
 
     if (!Array.isArray(candidate) || candidate.length === 0) {
-      throw new BadRequestException('El batch de creación debe enviarse como arreglo o como { items: [...] }.');
+      throw new BadRequestException('Envía al menos un registro para crear.');
     }
 
     return candidate.map((item, index) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new BadRequestException(`El item ${index + 1} del batch debe ser un objeto JSON.`);
+        throw new BadRequestException(`El registro ${index + 1} no tiene un formato válido.`);
       }
       return item as Record<string, unknown>;
     });
@@ -439,12 +431,12 @@ export class CrudService {
     const candidate = Array.isArray(payload) ? payload : (payload as { items?: unknown })?.items;
 
     if (!Array.isArray(candidate) || candidate.length === 0) {
-      throw new BadRequestException('El batch de actualización debe enviarse como arreglo o como { items: [...] }.');
+      throw new BadRequestException('Envía al menos un registro para actualizar.');
     }
 
     return candidate.map((item, index) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new BadRequestException(`El item ${index + 1} del batch debe ser un objeto JSON.`);
+        throw new BadRequestException(`El registro ${index + 1} no tiene un formato válido.`);
       }
 
       const source = item as Record<string, unknown>;
@@ -482,9 +474,7 @@ export class CrudService {
     if (resource.schema === 'seguridad' && resource.tableName === 'usuario_permiso') {
       const targetUserId = this.toOptionalString(ids.id_persona ?? payload.id_persona);
       if (targetUserId === String(authUserId) && this.isFalseish(payload.permitido)) {
-        throw new ForbiddenException(
-          'No puedes negarte permisos a ti mismo desde usuario_permiso. Usa otro administrador para cambios críticos.',
-        );
+        throw new ForbiddenException('No puedes quitarte permisos a ti mismo. Pídelo a otro administrador.');
       }
     }
 
@@ -729,9 +719,7 @@ export class CrudService {
 
   private mapIds(resource: ResourceConfig, ids: string[]): Record<string, string> {
     if (ids.length !== resource.primaryKeys.length) {
-      throw new BadRequestException(
-        `El recurso ${resource.entity} requiere ${resource.primaryKeys.length} identificador(es).`,
-      );
+      throw new BadRequestException('Falta indicar qué registro es.');
     }
 
     return resource.primaryKeys.reduce<Record<string, string>>((acc, primaryKey, index) => {

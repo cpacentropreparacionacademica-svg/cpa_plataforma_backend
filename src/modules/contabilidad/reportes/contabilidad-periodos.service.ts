@@ -200,7 +200,7 @@ export class ContabilidadPeriodosService {
   private async bloquearPeriodo(manager: EntityManager, idPeriodo: string): Promise<Record<string, unknown>> {
     const id = Number(idPeriodo);
     if (!Number.isSafeInteger(id) || id <= 0) {
-      throw new BadRequestException('id_periodo debe ser un entero positivo.');
+      throw new BadRequestException('El periodo indicado no es válido.');
     }
     const [periodo] = (await manager.query(
       `SELECT id_periodo, codigo, estado, fecha_inicio, fecha_fin

@@ -61,6 +61,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (status === 413) return 'El contenido enviado supera el tamaño permitido.';
     if (isExposedClientError(exception)) return 'La solicitud no pudo ser procesada.';
     if (!(exception instanceof HttpException)) return 'Error interno del servidor.';
+    // Nest responde «Cannot GET /api/…» cuando la ruta no existe.
+    if (/^Cannot [A-Z]+ \//.test(exception.message)) return 'Esta función no está disponible.';
     const payload = exception.getResponse();
     if (typeof payload === 'string') return payload;
     if (!payload || typeof payload !== 'object' || !('message' in payload)) {

@@ -68,7 +68,7 @@ export class VentaProductoRepository {
 
     for (const idBien of idsBien) {
       const bien = bienes.get(idBien);
-      if (!bien) throw new BadRequestException(`No existe el producto id_bien=${idBien}.`);
+      if (!bien) throw new BadRequestException(`El producto ${idBien} no existe.`);
       if (!bien.esProductoTienda) {
         throw new BadRequestException(
           `${bien.nombre} (SKU ${bien.sku}) no está marcado como producto de tienda y no puede venderse en caja.`,
@@ -126,7 +126,7 @@ export class VentaProductoRepository {
     throw new BadRequestException(
       rows.length === 0
         ? 'No hay ninguna tienda activa registrada. Crea una en Infraestructura > Tienda para poder vender en caja.'
-        : 'Hay varias tiendas activas: envía id_tienda para indicar en cuál se hizo la venta.',
+        : 'Hay varias tiendas activas: elige en cuál se hizo la venta.',
     );
   }
 

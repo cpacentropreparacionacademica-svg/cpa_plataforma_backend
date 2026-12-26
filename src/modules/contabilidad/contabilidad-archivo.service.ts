@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { DataSource, EntityManager } from 'typeorm';
 
 type ArchivoPayload = Record<string, unknown>;
@@ -50,7 +51,7 @@ export class ContabilidadArchivoService {
   private async insertArchivo(manager: EntityManager, payload: ArchivoPayload, authUserId?: string): Promise<Record<string, unknown>> {
     const urlArchivo = this.toOptionalText(payload.url_archivo ?? payload.link_archivo ?? payload.link_achivo ?? payload.url);
     if (!urlArchivo) {
-      throw new BadRequestException('url_archivo o link_archivo es obligatorio para crear un archivo.');
+      throw new BadRequestException('Falta la dirección o el enlace del archivo.');
     }
 
     const metadataJson = this.normalizeJson(payload.metadata_json ?? payload.metadata);
@@ -103,7 +104,7 @@ export class ContabilidadArchivoService {
     } catch (error) {
       const code = (error as { code?: string }).code;
       if (code === '23505') {
-        throw new BadRequestException('El archivo ya está asociado a esa transacción con el mismo tipo_asociacion.');
+        throw new BadRequestException('El archivo ya está asociado a esa transacción con el mismo uso.');
       }
       throw error;
     }
@@ -140,11 +141,11 @@ export class ContabilidadArchivoService {
         const parsed = JSON.parse(value) as unknown;
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
       } catch {
-        throw new BadRequestException('metadata_json debe ser un objeto JSON válido.');
+        throw new BadRequestException('Los datos adicionales del archivo no son válidos.');
       }
     }
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
-    throw new BadRequestException('metadata_json debe ser un objeto JSON.');
+    throw new BadRequestException('Los datos adicionales del archivo no son válidos.');
   }
 
   private toOptionalText(value: unknown): string | undefined {
@@ -163,7 +164,7 @@ export class ContabilidadArchivoService {
   private toPositiveInt(value: unknown, field: string): number {
     const numeric = Number(value);
     if (!Number.isInteger(numeric) || numeric <= 0) {
-      throw new BadRequestException(`${field} debe ser un entero positivo.`);
+      throw new BadRequestException(`Falta elegir ${etiquetaCampo(field)}.`);
     }
     return numeric;
   }
