@@ -19,6 +19,7 @@ export interface ArchivoLeido {
 const MAX_FILAS = 20_000;
 const MAX_COLUMNAS = 40;
 const MAX_ABIERTO = 60 * 1024 * 1024;
+const MAX_HOJAS = 30;
 const MAX_TEXTO = 500;
 
 const rechazar = (message: string, code = 'ARCHIVO_NO_VALIDO') =>
@@ -51,13 +52,18 @@ export function leerArchivo(contenido: Buffer): ArchivoLeido {
 
 const demasiadas = () =>
   rechazar(`El archivo tiene más de ${MAX_FILAS} filas. Descarga un periodo más corto.`, 'ARCHIVO_MUY_GRANDE');
+const muchasHojas = () => rechazar(`El archivo tiene más de ${MAX_HOJAS} hojas: deja solo la del extracto.`);
 const muyAncho = () => rechazar(`El archivo tiene más de ${MAX_COLUMNAS} columnas: no parece un extracto.`);
 
 function leerLibro(contenido: Buffer): Matriz {
   let libro: XLSX.WorkBook;
   try {
+    // Primero solo los nombres: abrir cientos de hojas para usar una cuesta segundos.
+    const { SheetNames: nombres } = XLSX.read(contenido, { type: 'buffer', bookSheets: true });
+    if (nombres.length > MAX_HOJAS) throw muchasHojas();
     libro = XLSX.read(contenido, { type: 'buffer', cellNF: true, cellFormula: true, sheetRows: MAX_FILAS + 1 });
-  } catch {
+  } catch (error) {
+    if (error instanceof ErrorNegocio) throw error;
     throw rechazar('No se pudo abrir el archivo. Si tiene clave, quítasela y guárdalo de nuevo como Excel.');
   }
   // La primera hoja visible con datos: algunos bancos ponen una portada.
@@ -66,12 +72,18 @@ function leerLibro(contenido: Buffer): Matriz {
   if (!hoja) throw rechazar('El archivo no tiene datos.');
   if (alto(hoja) > MAX_FILAS) throw demasiadas();
   const rango = XLSX.utils.decode_range(hoja['!ref'] as string);
-  if (rango.e.c - rango.s.c >= MAX_COLUMNAS * 10) throw muyAncho();
+  // El rango lo declara el archivo y puede mentir: se recorre solo hasta la última columna con datos.
+  let ultima = rango.s.c;
+  for (const [donde, celda] of Object.entries(hoja)) {
+    const conDatos = donde[0] !== '!' && String((celda as XLSX.CellObject).v ?? '').trim();
+    if (conDatos) ultima = Math.max(ultima, XLSX.utils.decode_cell(donde).c);
+  }
+  if (ultima - rango.s.c >= MAX_COLUMNAS) throw muyAncho();
   const de1904 = Boolean(libro.Workbook?.WBProps?.date1904);
   const filas: Matriz = [];
   for (let f = rango.s.r; f <= rango.e.r; f += 1) {
     const fila: Celda[] = [];
-    for (let c = rango.s.c; c <= rango.e.c; c += 1) {
+    for (let c = rango.s.c; c <= ultima; c += 1) {
       const celda = hoja[XLSX.utils.encode_cell({ r: f, c })] as XLSX.CellObject | undefined;
       fila.push(celda ? deExcel(celda, de1904) : { texto: '' });
     }

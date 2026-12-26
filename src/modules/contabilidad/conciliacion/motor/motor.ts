@@ -116,12 +116,14 @@ class Motor {
         continue;
       }
       if (!fechasCercanas(grupo, this.calendario, DIAS_CON_REFERENCIA)) continue;
+      // Varias líneas y varios cobros con el mismo número: el banco lo reutiliza. Se miran de a uno.
+      if (banco.length > 1 && libro.length > 1) continue;
       const declarado = libro.some(({ clase }) => clase === 'DECLARACION');
       // Mezcla de cobros confirmados y por confirmar: primero hay que confirmar los que faltan.
       const repetida = libro.some((item) => this.referencias.yaUsadas(item).length);
       const cerca = fechasCercanas(grupo, this.calendario, ventana);
       const dudoso = dudosos.has(grupo);
-      const seguro = !declarado && !repetida && !dudoso && cerca && grupo.fiable;
+      const seguro = !declarado && !repetida && !dudoso && cerca && grupo.fiable && banco.length === 1;
       this.tablero.proponer({
         nivel: seguro ? 'SEGURO' : 'PROBABLE',
         puntaje: seguro ? 100 : 80,

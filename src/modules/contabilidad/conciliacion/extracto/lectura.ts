@@ -1,7 +1,7 @@
 import { hoyLaPaz } from '../../../../common/utils/fecha-negocio.util';
 import { limpiar, normalizar } from '../texto';
 import { Matriz } from './celdas';
-import { Formato, importeDe, papelDe, PAPELES } from './formato';
+import { esResumen, Formato, importeDe, papelDe, PAPELES } from './formato';
 import { leerFecha, leerImporte, partesDeFecha } from './valores';
 
 export interface Movimiento {
@@ -40,14 +40,13 @@ export interface Lectura {
 const ES_TOTAL = /\b(total(es)?|subtotal|suma|sumas|saldo (inicial|final|anterior|actual|al)|transporte|van|vienen)\b/;
 
 /** Convierte las filas del archivo en movimientos. Lo que no se entiende se informa; nunca se adivina. */
-export function interpretar(filas: Matriz, formato: Formato): Lectura {
+export function interpretar(filas: Matriz, formato: Formato, hoy = hoyLaPaz()): Lectura {
   const { columnas, decimal, orden_fecha: orden } = formato;
   const movimientos: Movimiento[] = [];
   const errores: FilaConError[] = [];
   const cargosPorSigno: Record<string, FilaConError[]> = { '1': [], '-1': [] };
   let omitidas = 0;
   let anterior: number | null = null;
-  const hoy = hoyLaPaz();
   const usadas = [...PAPELES.flatMap((papel) => columnas[papel] ?? []), ...columnas.detalle];
   const columnaFecha = columnas.fecha ?? 0;
 
@@ -68,7 +67,7 @@ export function interpretar(filas: Matriz, formato: Formato): Lectura {
     const palabras = normalizar(texto);
     const esTitulo = celdas.filter((celda) => papelDe(normalizar(celda.texto))).length >= 3 && !fecha;
 
-    if (!importe && importe !== undefined && ES_TOTAL.test(palabras)) {
+    if (esResumen(celdas) || (!importe && importe !== undefined && ES_TOTAL.test(palabras))) {
       // «Saldo anterior» antes del primer movimiento es el saldo de partida.
       if (saldo != null && !movimientos.length && /saldo (inicial|anterior)/.test(palabras)) anterior = saldo;
       omitidas += 1;

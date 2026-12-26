@@ -70,6 +70,9 @@ export class Nombres {
   private readonly palabrasDe = new Map<string, Escrito>();
   private readonly aprendidas = new Map<string, Map<string, number>>();
   private readonly fuertes = new Map<string, Set<string>>();
+  private readonly directas = new Map<string, Set<string>>();
+  /** Palabras que trae buena parte del extracto: son del formato del banco, no de quien paga. */
+  private readonly delFormato = new Set<string>();
 
   constructor(alias: Alias[], pagadores: ReglaPagador[], lineas: LineaBanco[]) {
     for (const uno of alias) {
@@ -95,6 +98,10 @@ export class Nombres {
       reglasPor.set(primera, [...(reglasPor.get(primera) ?? []), regla]);
     }
     for (const linea of lineas) this.leer(linea, reglasPor);
+    const veces = new Map<string, number>();
+    for (const { enOrden } of this.palabrasDe.values())
+      for (const palabra of new Set(enOrden)) veces.set(palabra, (veces.get(palabra) ?? 0) + 1);
+    for (const [palabra, n] of veces) if (n >= 4 && n > lineas.length * 0.25) this.delFormato.add(palabra);
   }
 
   private leer(linea: LineaBanco, reglasPor: Map<string, ReglaPagador[]>): void {
@@ -128,6 +135,7 @@ export class Nombres {
       }
     }
     this.aprendidas.set(linea.id, reglas);
+    this.directas.set(linea.id, new Set(personas));
     for (const id of reglas.keys()) personas.add(id);
     this.fuertes.set(linea.id, personas);
   }
@@ -160,6 +168,21 @@ export class Nombres {
   /** Personas a las que la línea nombra con claridad, o por quienes ya pagó ese mismo nombre. */
   nombradas(idLinea: string): ReadonlySet<string> {
     return this.fuertes.get(idLinea) ?? new Set();
+  }
+
+  /** Como `nombradas`, sin contar lo aprendido una sola vez: pudo ser un error del que confirmó. */
+  confirmadas(idLinea: string): ReadonlySet<string> {
+    const repetidas = [...(this.aprendidas.get(idLinea) ?? [])].filter(([, veces]) => veces > 1).map(([id]) => id);
+    return new Set([...(this.directas.get(idLinea) ?? []), ...repetidas]);
+  }
+
+  /** ¿Trae el nombre de alguien que no comparte ni una palabra con estas personas ni con su familia? */
+  nombraAOtro(idLinea: string, personas: string[]): boolean {
+    const escrito = this.palabrasDe.get(idLinea);
+    const suyas = personas.flatMap((id) => this.porPersona.get(id) ?? []);
+    if (!escrito || !suyas.length) return false;
+    if (escrito.enOrden.filter((palabra) => !this.delFormato.has(palabra)).length < 2) return false;
+    return !suyas.some(({ nombres, apellidos }) => [...nombres, ...apellidos].some((p) => escrito.conocidas.has(p)));
   }
 
   /** ¿La línea no dice de quién es? */

@@ -48,6 +48,12 @@ const NOMBRES: Array<[Papel | 'detalle' | 'ninguno', RegExp]> = [
 export const papelDe = (titulo: string) =>
   titulo && titulo.length <= 60 ? NOMBRES.find(([, patron]) => patron.test(titulo))?.[0] : undefined;
 
+const RESUMEN =
+  /^(sub ?total(es)?|total(es)?|sumas?|saldo (anterior|inicial|final|actual|al))( (de|del|al|la|el|y|por|dia|diario|fecha|mes|pagina|hoja|periodo|general|parcial|acumulado|movimientos?|debitos?|creditos?|debe|haber|cargos?|abonos?|depositos?|retiros?|bs|\d+))*$/;
+/** «Total del día», «Saldo anterior»: una celda que solo dice eso. Aunque traiga fecha e importe, no es un movimiento. */
+export const esResumen = (fila: Celda[]): boolean =>
+  fila.some((celda) => celda.numero === undefined && celda.texto.length < 80 && RESUMEN.test(normalizar(celda.texto)));
+
 const titulosDe = (fila: Celda[]) => fila.map((celda) => (celda.numero === undefined ? normalizar(celda.texto) : ''));
 
 /** ¿Estas columnas cumplen saldo = saldo anterior + abono − cargo? Prueba los dos órdenes del archivo. */
@@ -90,11 +96,14 @@ export function reconocer(filas: Matriz): Reconocido {
   const con = (papel: string) => papeles.flatMap((p, columna) => (p === papel ? [columna] : []));
 
   const cuerpo = filas.slice(filaTitulos + 1);
-  const fechas = (columna: number) => cuerpo.filter((f) => leerFecha(f[columna], orden(columna).orden)).length;
   const candidatas = con('fecha').length ? con('fecha') : Array.from({ length: ancho }, (_, c) => c);
-  const fecha = candidatas.length ? candidatas.reduce((a, b) => (fechas(b) > fechas(a) ? b : a)) : 0;
+  const fechas = candidatas.map((columna) => {
+    const suyo = orden(columna).orden;
+    return cuerpo.filter((f) => leerFecha(f[columna], suyo)).length;
+  });
+  const fecha = candidatas[fechas.indexOf(Math.max(...fechas))] ?? 0;
   const { orden: ordenFecha, seguro: ordenSeguro } = ancho ? orden(fecha) : { orden: 'DMA' as const, seguro: false };
-  const datos = cuerpo.filter((f) => leerFecha(f[fecha], ordenFecha)).slice(0, MUESTRA);
+  const datos = cuerpo.filter((f) => leerFecha(f[fecha], ordenFecha) && !esResumen(f)).slice(0, MUESTRA);
 
   const numericas = Array.from({ length: ancho }, (_, c) => c).filter((c) => c !== fecha && esNumerica(datos, c));
   const { decimal, seguro: decimalSeguro } = detectarDecimal(

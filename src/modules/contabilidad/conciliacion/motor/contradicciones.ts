@@ -6,7 +6,7 @@ import { LineaBanco } from './tipos';
 /**
  * Grupos con la misma referencia que otra prueba desmiente. Una cifra mal copiada en CPA puede dar
  * justo la referencia de otro pago del mismo monto; se nota porque:
- *   - el banco nombra a otra persona conocida;
+ *   - el banco nombra a otra persona, la conozca CPA o no;
  *   - hay otro abono igual a nombre de quien aparece en CPA; o
  *   - queda suelto un movimiento igual cuya referencia casi coincide.
  */
@@ -39,8 +39,10 @@ export function contradichos(
   for (const grupo of grupos) {
     const personas = personasDe(grupo);
     const nombradas = grupo.banco.flatMap(({ id }) => [...nombres.nombradas(id)]);
-    if (nombradas.some((persona) => personas.has(persona))) continue;
-    if (nombradas.length) dudosos.add(grupo);
+    const confirmadas = grupo.banco.flatMap(({ id }) => [...nombres.confirmadas(id)]);
+    if (confirmadas.some((persona) => personas.has(persona))) continue;
+    if (nombradas.some((persona) => !personas.has(persona))) dudosos.add(grupo);
+    if (grupo.banco.some(({ id }) => nombres.nombraAOtro(id, [...personas]))) dudosos.add(grupo);
     for (const item of grupo.libro) {
       const rival = item.personas
         .flatMap((persona) => lineasDe.get(persona) ?? [])

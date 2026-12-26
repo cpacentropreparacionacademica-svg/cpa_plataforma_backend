@@ -1,3 +1,4 @@
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { unico } from '../../etapa1/datos';
 import { crearEntorno, Entorno } from '../../etapa1/entorno';
 import { crearPersonas, fijarHoy } from '../comun';
@@ -20,10 +21,16 @@ afterAll(async () => {
 
 const medir = async <T>(nombre: string, limite: number, trabajo: () => Promise<T>): Promise<T> => {
   const inicio = performance.now();
+  const pausa = monitorEventLoopDelay({ resolution: 10 });
+  pausa.enable();
   const resultado = await trabajo();
   const segundos = (performance.now() - inicio) / 1000;
-  if (process.env.MEDIR) console.log(nombre, segundos.toFixed(2), 's');
+  pausa.disable();
+  const ocupada = pausa.max / 1e9;
+  if (process.env.MEDIR) console.log(nombre, segundos.toFixed(2), 's; sin atender a otros', ocupada.toFixed(2), 's');
   expect(segundos).toBeLessThan(limite);
+  // Lo pesado va en otro hilo: los demás siguen trabajando.
+  expect(ocupada).toBeLessThan(2);
   return resultado;
 };
 

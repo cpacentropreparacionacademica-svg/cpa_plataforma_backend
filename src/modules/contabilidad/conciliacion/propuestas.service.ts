@@ -3,10 +3,10 @@ import { createHash } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { Fila, invalido } from '../gestion/gestion.comun';
 import { construirPaginacion, parsePaginacion } from '../reportes/reportes-query.util';
+import { conciliarAparte } from './aparte';
 import { limpiar } from './texto';
 import { aTexto, CuentaBancaria, leerCuenta } from './conciliacion.comun';
 import { cargarEntrada } from './fuentes';
-import { conciliar } from './motor/motor';
 import { Entrada, Propuesta, Resultado } from './motor/tipos';
 
 export interface Calculo {
@@ -27,7 +27,7 @@ export class PropuestasService {
 
   async calcular(manager: EntityManager, cuenta: CuentaBancaria): Promise<Calculo> {
     const entrada = await cargarEntrada(manager, cuenta);
-    const resultado = conciliar(entrada);
+    const resultado = await conciliarAparte(entrada);
     const seguras = resultado.propuestas.filter(({ nivel }) => nivel === 'SEGURO');
     const huella = createHash('sha256')
       .update(

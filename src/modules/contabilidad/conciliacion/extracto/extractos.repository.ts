@@ -17,6 +17,13 @@ export interface ExtractoNuevo {
   usuario: string;
 }
 
+interface Primero {
+  desde: string;
+  saldo_inicial: number | null;
+  anulado_antes: number;
+  conciliado_antes: boolean;
+}
+
 @Injectable()
 export class ExtractosRepository {
   async guardados(manager: EntityManager, idCuenta: string, desde: string, hasta: string): Promise<Guardado[]> {
@@ -80,6 +87,21 @@ export class ExtractosRepository {
         WHERE e.id_cuenta_bancaria = $1 ORDER BY e.id_extracto DESC LIMIT 500`,
       [idCuenta],
     )) as Fila[];
+  }
+
+  /** El extracto vigente más antiguo, y qué dejaría atrás empezar en él después de anular otro. */
+  async primero(manager: EntityManager, idCuenta: string, anulado: string): Promise<Primero | null> {
+    const [fila] = (await manager.query(
+      `SELECT e.desde::text, ${CENTIMOS('e.saldo_inicial')} AS saldo_inicial,
+              (SELECT COALESCE(${CENTIMOS('SUM(m.importe)')}, 0) FROM contabilidad.movimiento_banco m
+                WHERE m.id_extracto = $2 AND m.fecha < e.desde) AS anulado_antes,
+              EXISTS (SELECT 1 FROM contabilidad.v_libro_banco v WHERE v.id_cuenta_bancaria = $1 AND v.id_grupo IS NOT NULL
+                         AND v.fecha < e.desde AND NOT v.inicial_pendiente) AS conciliado_antes
+         FROM contabilidad.extracto_bancario e WHERE e.id_cuenta_bancaria = $1 AND e.estado = 'VIGENTE' AND e.id_extracto <> $2
+        ORDER BY e.desde, e.id_extracto LIMIT 1`,
+      [idCuenta, anulado],
+    )) as Primero[];
+    return fila ?? null;
   }
 
   async repetido(manager: EntityManager, idCuenta: string, huella: string): Promise<string | null> {

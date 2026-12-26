@@ -3,28 +3,22 @@ import { createHash } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { SolicitudIdempotente } from '../../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../../common/idempotencia/idempotencia.service';
+import { hoyLaPaz } from '../../../../common/utils/fecha-negocio.util';
 import { conflicto, exigirSolicitud, Fila, invalido, leerId, leerMotivo } from '../../gestion/gestion.comun';
+import { leerAparte } from '../aparte';
 import { aTexto, aTextoONulo, CuentaBancaria, leerBs, leerCuenta } from '../conciliacion.comun';
-import { ArchivoLeido, leerArchivo, Matriz } from './celdas';
 import { ExtractosRepository } from './extractos.repository';
 import { decidir, leerRango } from './decision';
-import { aplicarGuardado, Formato, Reconocido, reconocer } from './formato';
-import { interpretar, Lectura } from './lectura';
-import { contarEstados, explicarDudas, huellaDePrevia, leerFormato, muestraDeColumnas } from './previa';
+import { ExtractoLeido } from './leer';
+import { contarEstados, huellaDePrevia } from './previa';
 import { Comparado, compararConGuardados } from './repetidos';
 
 const FILAS_EN_PANTALLA = 200;
 const REVISAR_EN_PANTALLA = 1000;
 
-interface Leido {
+interface Leido extends ExtractoLeido {
   cuenta: CuentaBancaria;
   huellaArchivo: string;
-  tipo: ArchivoLeido['tipo'];
-  matriz: Matriz;
-  formato: Formato;
-  origen: 'ELEGIDO' | 'GUARDADO' | 'RECONOCIDO';
-  reconocido: Reconocido;
-  lectura: Lectura;
 }
 
 /** Subir un extracto: se lee, se muestra y solo se guarda lo que la persona vio. */
@@ -44,8 +38,8 @@ export class ExtractosService {
   /** No guarda nada. */
   async previa(idCuenta: string, archivos: Express.Multer.File[] | undefined, body: Fila) {
     const { manager } = this.dataSource;
-    const leido = this.leer(await leerCuenta(manager, idCuenta), this.archivo(archivos), this.datos(body));
-    const { lectura, formato, reconocido, matriz, cuenta } = leido;
+    const leido = await this.leer(await leerCuenta(manager, idCuenta), this.archivo(archivos), this.datos(body));
+    const { lectura, formato, cuenta } = leido;
     const { filas } = await this.comparar(manager, leido);
     const mostrar = (fila: Comparado) => ({
       fila: fila.fila,
@@ -64,9 +58,9 @@ export class ExtractosService {
         tipo: leido.tipo,
         formato,
         origen_formato: leido.origen,
-        columnas: muestraDeColumnas(matriz, formato),
-        comprobado_con_saldo: reconocido.verificado === null ? null : reconocido.verificado >= 0.9,
-        dudas: leido.origen === 'RECONOCIDO' ? explicarDudas(reconocido.dudas) : [],
+        columnas: leido.columnas,
+        comprobado_con_saldo: leido.comprobado,
+        dudas: leido.dudas,
         ya_subido: await this.repository.repetido(manager, cuenta.id, leido.huellaArchivo),
         resumen: {
           ...contarEstados(filas, lectura),
@@ -105,7 +99,7 @@ export class ExtractosService {
       solicitud,
       { id, huellaArchivo, datos },
       async (manager) => {
-        const leido = this.leer(await leerCuenta(manager, id, true), contenido, datos);
+        const leido = await this.leer(await leerCuenta(manager, id, true), contenido, datos);
         const { filas, guardados } = await this.comparar(manager, leido);
         if (datos.huella !== huellaDePrevia(huellaArchivo, leido.formato, filas, leido.lectura.errores)) {
           throw conflicto(
@@ -157,12 +151,10 @@ export class ExtractosService {
       const [estado] = (await manager.query(
         `SELECT e.estado, (SELECT o.numero FROM contabilidad.extracto_bancario o WHERE o.id_cuenta_bancaria = e.id_cuenta_bancaria
                   AND o.estado = 'VIGENTE' AND o.id_extracto > e.id_extracto AND o.desde <= e.hasta AND o.hasta >= e.desde
-                ORDER BY o.id_extracto DESC LIMIT 1) AS posterior,
-                NOT EXISTS (SELECT 1 FROM contabilidad.extracto_bancario o WHERE o.id_cuenta_bancaria = e.id_cuenta_bancaria
-                  AND o.estado = 'VIGENTE' AND o.id_extracto <> e.id_extracto) AS unico
+                ORDER BY o.id_extracto DESC LIMIT 1) AS posterior
            FROM contabilidad.extracto_bancario e WHERE e.id_extracto = $1`,
         [id],
-      )) as Array<{ estado: string; posterior: string | null; unico: boolean }>;
+      )) as Array<{ estado: string; posterior: string | null }>;
       if (estado.estado !== 'VIGENTE') throw conflicto('YA_ANULADO', 'Ese extracto ya está anulado.');
       if (estado.posterior) {
         throw conflicto(
@@ -176,8 +168,7 @@ export class ExtractosService {
           WHERE id_extracto = $1 RETURNING id_extracto::text, numero, estado`,
         [id, usuario, motivo],
       )) as [Fila[], number];
-      // Sin extractos, el próximo vuelve a decir desde cuándo y con qué saldo se empieza.
-      if (estado.unico) await this.actualizarPartida(manager, cuenta.id, null, null);
+      await this.devolverPartida(manager, cuenta, id);
       return { success: true, message: `Extracto ${extracto.numero} anulado.`, data: extracto };
     });
   }
@@ -201,16 +192,10 @@ export class ExtractosService {
     throw invalido('datos', 'Los datos del extracto no son válidos.');
   }
 
-  private leer(cuenta: CuentaBancaria, contenido: Buffer, datos: Fila): Leido {
+  private async leer(cuenta: CuentaBancaria, contenido: Buffer, datos: Fila): Promise<Leido> {
     const huellaArchivo = createHash('sha256').update(contenido).digest('hex');
-    const { tipo, filas: matriz } = leerArchivo(contenido);
-    const reconocido = reconocer(matriz);
-    const guardado = cuenta.formato && aplicarGuardado(matriz, cuenta.formato);
-    // La vez pasada no traía saldo y ahora sí: se aprovecha para comprobar.
-    if (guardado && guardado.columnas.saldo === undefined) guardado.columnas.saldo = reconocido.formato.columnas.saldo;
-    const formato = datos.formato ? leerFormato(datos.formato, matriz) : (guardado ?? reconocido.formato);
-    const origen = datos.formato ? 'ELEGIDO' : guardado ? 'GUARDADO' : 'RECONOCIDO';
-    return { cuenta, huellaArchivo, tipo, matriz, formato, origen, reconocido, lectura: interpretar(matriz, formato) };
+    const pedido = { contenido, elegido: datos.formato, guardado: cuenta.formato, hoy: hoyLaPaz() };
+    return { cuenta, huellaArchivo, ...(await leerAparte(pedido)) };
   }
 
   private async comparar(manager: EntityManager, { cuenta, lectura }: Leido) {
@@ -246,6 +231,21 @@ export class ExtractosService {
       const antes = nuevas.filter(({ fecha }) => fecha < limite).reduce((suma, { importe }) => suma + importe, 0);
       await this.actualizarPartida(manager, cuenta.id, desde, cuenta.saldo_inicial - antes);
     }
+  }
+
+  /** Al anular el extracto más antiguo se vuelve a empezar en el que le sigue. Sin ninguno, lo dirá el próximo. */
+  private async devolverPartida(manager: EntityManager, cuenta: CuentaBancaria, anulado: string): Promise<void> {
+    const siguiente = await this.repository.primero(manager, cuenta.id, anulado);
+    if (!siguiente) return this.actualizarPartida(manager, cuenta.id, null, null);
+    if (cuenta.desde === null || siguiente.desde <= cuenta.desde) return;
+    if (siguiente.conciliado_antes) {
+      throw conflicto(
+        'EXTRACTO_EN_USO',
+        `Hay cobros o pagos anteriores al ${siguiente.desde.split('-').reverse().join('/')} ya conciliados. Deshaz primero esos emparejamientos.`,
+      );
+    }
+    const saldo = siguiente.saldo_inicial ?? (cuenta.saldo_inicial as number) + siguiente.anulado_antes;
+    await this.actualizarPartida(manager, cuenta.id, siguiente.desde, saldo);
   }
 
   private async actualizarPartida(
