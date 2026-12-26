@@ -56,6 +56,8 @@ describe('Sobre una base con clases, horarios y choques anteriores', () => {
       preparar: async (cliente) => {
         await migrarHastaAntesDe(cliente, '060');
         await cliente.query(DATOS);
+        // La misma zona que usa la API: la fecha se compara como texto.
+        await cliente.query(`SET TIME ZONE 'America/La_Paz'`);
         antes = (await cliente.query(LEER)).rows;
       },
     });
