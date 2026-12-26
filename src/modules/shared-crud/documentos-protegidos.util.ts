@@ -1,11 +1,14 @@
 import { HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
+import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { ResourceConfig } from '../resource-registry';
 
-const REVERTIR = 'POST /api/contabilidad/transaccion/:id/revert';
-const ANULAR_VENTA = 'POST /api/contabilidad/venta/:id/anular';
+const REVERTIR =
+  'Un asiento contabilizado no se edita ni se elimina. Reviértelo con la opción «Anular» y registra uno nuevo.';
+const ANULAR_VENTA =
+  'Una venta contabilizada no se edita ni se elimina. Anúlala con la opción «Anular» y registra una nueva.';
 
-/** Tablas que solo escribe un proceso contable: nunca se editan por el CRUD genérico. */
+/** Tablas que solo escribe un proceso contable, y qué hacer en lugar de editarlas. */
 const DOCUMENTOS: Record<string, string> = {
   'contabilidad.transaccion': REVERTIR,
   'contabilidad.transaccion_movimiento_cuenta': REVERTIR,
@@ -35,13 +38,9 @@ const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
  */
 export function assertDocumentoEditable(resource: ResourceConfig): void {
   assertNoEsLiquidacion(resource);
-  const alternativa = DOCUMENTOS[`${resource.schema}.${resource.tableName}`];
-  if (!alternativa) return;
-  throw new ErrorNegocio(
-    HttpStatus.CONFLICT,
-    `Los documentos contabilizados no se editan. Para corregir ${resource.entity} usa ${alternativa} y registra uno nuevo.`,
-    { code: 'DOCUMENTO_CONTABILIZADO' },
-  );
+  const mensaje = DOCUMENTOS[`${resource.schema}.${resource.tableName}`];
+  if (!mensaje) return;
+  throw new ErrorNegocio(HttpStatus.CONFLICT, mensaje, { code: 'DOCUMENTO_CONTABILIZADO' });
 }
 
 /**
@@ -69,10 +68,14 @@ export function assertSinCamposDelSistema(
       if (payload && campo in payload) delete payload[campo];
       continue;
     }
-    throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, `El campo ${campo} lo asigna el sistema y no se envía.`, {
-      code: 'REGLA_NO_CUMPLIDA',
-      field: campo,
-    });
+    throw new ErrorNegocio(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      `El sistema asigna ${etiquetaCampo(campo)}: no se escribe a mano.`,
+      {
+        code: 'REGLA_NO_CUMPLIDA',
+        field: campo,
+      },
+    );
   }
 }
 

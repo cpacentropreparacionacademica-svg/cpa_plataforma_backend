@@ -20,7 +20,7 @@ export class VentaProductoNormalizer {
     const rawItems = Array.isArray(source.items) ? source.items : [];
 
     if (rawItems.length === 0) {
-      throw new BadRequestException('La venta debe incluir al menos un producto en items.');
+      throw new BadRequestException('La venta debe incluir al menos un producto.');
     }
     if (rawItems.length > 100) {
       throw new BadRequestException('Una venta no puede superar 100 líneas de producto.');
@@ -56,7 +56,7 @@ export class VentaProductoNormalizer {
 
     const idBien = toOptionalPositiveInt(item.id_bien ?? item.id_producto_tienda ?? item.id_producto);
     if (!idBien) {
-      throw new BadRequestException(`La línea ${numeroLinea} debe indicar id_bien del producto vendido.`);
+      throw new BadRequestException(`La línea ${numeroLinea} debe indicar el producto vendido.`);
     }
 
     const recibida = item.cantidad ?? 1;

@@ -55,13 +55,13 @@ export function prepararPayload(
   modo: 'crear' | 'actualizar',
 ): Record<string, unknown> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new BadRequestException('El cuerpo de la solicitud debe ser un objeto JSON válido.');
+    throw new BadRequestException('Los datos enviados no tienen un formato válido.');
   }
 
   // Estas columnas no figuran en `columnas`; se rechazan para no ignorar el intento en silencio.
   for (const campo of SENSITIVE_FIELDS) {
     if (!payload[campo]) continue;
-    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El campo ${campo} no se puede modificar desde aquí.`, {
+    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Ese dato no se puede modificar desde aquí.', {
       code: 'DATO_INVALIDO',
       field: campo,
     });

@@ -69,6 +69,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_agenda_externa: { code: 'CHOQUE_DE_AGENDA', status: 409 },
   ck_clase_en_agenda: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'hora_llegada' },
   ck_clase_minutos_repetidos: { code: 'CHOQUE_DE_AGENDA', status: 409, field: 'hora_llegada' },
+  ck_clase_cobrada_cambio: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
   ck_venta_clase_de_cita: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'id_clase_por_hora' },
   ck_agenda_regla_primera: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'vigente_desde' },
   ck_cita_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
@@ -96,6 +97,11 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   },
   ck_tarifa_clase_precio: { message: 'El precio por hora no puede ser negativo.', field: 'precio_hora' },
   ck_tarifa_clase_vigencia: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  ux_venta_vigente_por_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_ingreso' },
+  ck_clase_cobrada_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
+  ck_clase_repetida: { code: 'CLASE_YA_REGISTRADA', status: 409, field: 'hora_llegada' },
+  ck_clase_vigente: { code: 'CONFLICTO', status: 409, field: 'id_clase_por_hora' },
+  ck_clase_en_aula: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_aula' },
 
   // Clases
   clase_por_hora_motivo_check: { message: 'El motivo de la clase no está en la lista permitida.', field: 'motivo' },
@@ -132,6 +138,10 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     message: 'Las fechas del lote no tienen sentido: fabricación, compra y vencimiento deben ir en ese orden.',
     fields: ['fecha_fabricacion', 'fecha_compra', 'fecha_vencimiento'],
   },
+  ck_traspaso_espacios_distintos: {
+    message: 'Un traspaso va de un espacio a otro: elige espacios distintos de salida y de entrada.',
+    fields: ['id_espacio_entrada', 'id_espacio_salida'],
+  },
   ck_cantidad_pos: { message: 'La cantidad debe ser mayor que cero.', field: 'cantidad' },
 
   // Deuda, espacios y personas
@@ -167,6 +177,10 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   empleado_id_persona_key: { message: 'Esa persona ya está registrada como empleado.', field: 'id_persona' },
 
   // Contabilidad
+  ux_cuenta_asignacion_entidad_cuenta: {
+    message: 'Esa cuenta ya está asignada a esta persona para el mismo uso.',
+    field: 'id_cuenta',
+  },
   ck_sub_tipo_por_tipo: {
     message:
       'El subtipo no corresponde al tipo: BALANCE admite ACTIVO, PASIVO o PATRIMONIO; RESULTADOS admite INGRESO o GASTO.',
@@ -200,7 +214,19 @@ const ETIQUETAS_CAMPO: Record<string, string> = {
   tipo_calculo_cuotas: 'cálculo de cuotas',
   vida_util_meses: 'vida útil en meses',
   haber_basico_pagado: 'haber básico',
+  entidad_tipo: 'uso de la cuenta',
+  id_persona_estudiante: 'alumno',
+  id_persona_tutor: 'tutor',
+  hora_ingreso: 'hora de ingreso',
+  hora_salida: 'hora de salida',
+  hora_llegada: 'hora de llegada',
+  motivo_clase: 'motivo de la clase',
 };
+
+/** `['persona', 'cuenta', 'tipo']` → `persona, cuenta y tipo`. */
+export function enumerar(nombres: string[]): string {
+  return nombres.length < 2 ? (nombres[0] ?? '') : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
 
 export function etiquetaCampo(campo: string): string {
   return ETIQUETAS_CAMPO[campo] ?? campo.replace(/^id_/, '').replace(/_/g, ' ');

@@ -110,6 +110,7 @@ END $fn$;
 CREATE OR REPLACE FUNCTION contabilidad.fn_pago_tutor_transicion_estado()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
+  NEW.version_registro := OLD.version_registro + 1;
   IF NEW.estado_pago IS NOT DISTINCT FROM OLD.estado_pago THEN
     IF (OLD.estado_pago IN ('PAGADO', 'ANULADO') OR (OLD.estado_pago = 'APROBADO' AND OLD.numero IS NOT NULL))
        AND (NEW.subtotal, NEW.ajustes, NEW.total) IS DISTINCT FROM (OLD.subtotal, OLD.ajustes, OLD.total) THEN

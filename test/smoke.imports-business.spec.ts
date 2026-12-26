@@ -252,7 +252,7 @@ describe('CPA Plataforma - smoke importaciones masivas y errores de negocio', ()
         items: [{ estudiante_texto: 'SMOKE ERROR SIN ID', materia: 'Matemáticas', cxc: 50 }],
       });
     expect(cxcSinEstudiante.status).toBe(400);
-    expect(String(cxcSinEstudiante.body?.message || '').toLowerCase()).toContain('id_estudiante');
+    expect(String(cxcSinEstudiante.body?.message || '').toLowerCase()).toContain('elige al alumno');
 
     const descuadre = await agent
       .post('/api/contabilidad/venta-clase/registrar-batch')
@@ -262,7 +262,7 @@ describe('CPA Plataforma - smoke importaciones masivas y errores de negocio', ()
         items: [{ estudiante_texto: 'SMOKE ERROR DESCUADRE', materia: 'Matemáticas', efectivo: 10, precio_unitario: 20, cantidad: 1 }],
       });
     expect(descuadre.status).toBe(400);
-    expect(String(descuadre.body?.message || '').toLowerCase()).toContain('faltan datos obligatorios');
+    expect(String(descuadre.body?.message || '').toLowerCase()).toContain('faltan datos de la clase');
 
     const fiscal = await agent
       .post('/api/contabilidad/venta-clase/registrar-batch')
@@ -272,7 +272,7 @@ describe('CPA Plataforma - smoke importaciones masivas y errores de negocio', ()
         items: [{ estudiante_texto: 'SMOKE ERROR FISCAL', materia: 'Matemáticas', efectivo: 100, precio_unitario: 100, cantidad: 1, porcentaje_impuesto: 13 }],
       });
     expect(fiscal.status).toBe(400);
-    expect(String(fiscal.body?.message || '').toLowerCase()).toContain('no usa iva');
+    expect(String(fiscal.body?.message || '').toLowerCase()).toContain('no registra impuestos');
 
     const negativo = await agent
       .post('/api/contabilidad/venta-clase/registrar-batch')

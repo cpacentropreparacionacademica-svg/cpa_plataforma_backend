@@ -68,11 +68,11 @@ export class CrudRepository {
 
   async createMany(resource: ResourceConfig, payloads: Record<string, unknown>[], authUserId?: string): Promise<Record<string, unknown>[]> {
     if (!Array.isArray(payloads) || payloads.length === 0) {
-      throw new BadRequestException('El batch debe contener un arreglo items con al menos un registro.');
+      throw new BadRequestException('Envía al menos un registro.');
     }
 
     if (payloads.length > 200) {
-      throw new BadRequestException('El batch no puede superar 200 registros por solicitud.');
+      throw new BadRequestException('No se pueden enviar más de 200 registros a la vez.');
     }
 
     try {
@@ -112,11 +112,11 @@ export class CrudRepository {
     authUserId?: string,
   ): Promise<Record<string, unknown>[]> {
     if (!Array.isArray(items) || items.length === 0) {
-      throw new BadRequestException('El batch debe contener un arreglo items con al menos un registro.');
+      throw new BadRequestException('Envía al menos un registro.');
     }
 
     if (items.length > 200) {
-      throw new BadRequestException('El batch no puede superar 200 registros por solicitud.');
+      throw new BadRequestException('No se pueden enviar más de 200 registros a la vez.');
     }
 
     try {
@@ -144,13 +144,13 @@ export class CrudRepository {
         `SELECT c.*, ${this.personaSelectColumns()} FROM ${table} c ${this.personaJoinClause(resource)} WHERE ${where.sql} LIMIT 1`,
         where.values,
       ));
-      if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
+      if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
       return rows[0];
     }
 
     const where = this.buildWhereSql(resource, idValues, 1);
     const rows = toRows(await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
-    if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
+    if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
     return rows[0];
   }
 
@@ -275,7 +275,7 @@ export class CrudRepository {
       [...values, ...where.values],
     ));
 
-    if (!rows[0]) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
+    if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
     return rows[0];
   }
 
@@ -338,7 +338,7 @@ export class CrudRepository {
       childRow = rows[0];
     }
 
-    if (!childRow) throw new NotFoundException(`No se encontró el registro de ${resource.entity}.`);
+    if (!childRow) throw new NotFoundException('No se encontró el registro.');
 
     const idPersona = childRow[resource.personaJoin!.personaFkColumn];
     const personaTable = quoteTable(PERSONA_JOIN_SCHEMA, PERSONA_JOIN_TABLE);

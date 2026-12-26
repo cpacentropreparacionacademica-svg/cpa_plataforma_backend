@@ -1,0 +1,208 @@
+import type { Response } from 'supertest';
+import type { Fila } from '../etapa1/entorno';
+import { clave } from '../etapa3/agenda';
+import { Cobros, crearCobros } from './cobros';
+
+jest.setTimeout(900000);
+
+/** Azar repetible: si falla, la semilla reproduce la misma secuencia. */
+function azar(semilla: number) {
+  let n = semilla;
+  const siguiente = () => {
+    n = (n * 1103515245 + 12345) % 2147483648;
+    return n / 2147483648;
+  };
+  return {
+    entero: (minimo: number, maximo: number) => minimo + Math.floor(siguiente() * (maximo - minimo + 1)),
+    uno: <T>(lista: T[]): T => lista[Math.floor(siguiente() * lista.length)],
+  };
+}
+const bs = (centavos: number) => (centavos / 100).toFixed(2);
+
+describe.each([11, 2027, 90210])('Semilla %i', (semilla) => {
+  let s: Cobros;
+  beforeAll(async () => {
+    s = await crearCobros(`propiedades_${semilla}`);
+  });
+  afterAll(() => s?.e.cerrar());
+
+  it('tras cientos de operaciones, debe = haber y cada auxiliar = su cuenta', async () => {
+    const { entero, uno } = azar(semilla);
+    const conteo: Record<string, number> = {};
+    let referencia = 0;
+    let turno = 0;
+    let fecha = '2027-03-01';
+
+    const anotar = (nombre: string, { status, body }: Response) => {
+      if (status >= 500) throw new Error(`${nombre} respondió ${status}: ${JSON.stringify(body)}`);
+      const resultado = `${nombre} ${status < 300 ? 'ok' : body.error?.code}`;
+      conteo[resultado] = (conteo[resultado] ?? 0) + 1;
+      return body.data as Fila;
+    };
+    const alguna = async (consulta: string) => {
+      const filas = await s.e.sql(consulta);
+      return filas.length ? uno(filas) : null;
+    };
+    /** Reparte Bs 105,00 (90 minutos) al azar, a veces mal a propósito. */
+    const reparto = (id: string): Fila => {
+      if (entero(1, 10) === 1) return { id, falta: true, debe: '52.50' };
+      const minutos = uno([0, 0, 30, 37, 60, 90]);
+      const falta = 10500 - Math.round((10500 * minutos) / 90) + (entero(1, 25) === 1 ? 1 : 0);
+      const efectivo = entero(0, falta);
+      const qr = entero(0, falta - efectivo);
+      return {
+        ...{ id, minutos_paquete: minutos, efectivo: bs(efectivo), qr: bs(qr), debe: bs(falta - efectivo - qr) },
+        referencia_qr: qr ? `REF-${(referencia += 1)}` : null,
+      };
+    };
+    const distintos = () => (entero(0, 2) ? [uno(s.alumnos)] : s.alumnos.slice(0, 2));
+
+    const operaciones: Array<() => Promise<unknown>> = [
+      async () => {
+        const horas = ['08:00-09:30', '10:00-11:30', '12:00-13:30', '15:00-16:30', '17:00-18:30'];
+        const [inicio, fin] = horas[turno % horas.length].split('-');
+        if (turno && turno % horas.length === 0) {
+          fecha = new Date(Date.parse(`${fecha}T00:00:00Z`) + 86_400_000 * entero(1, 3)).toISOString().slice(0, 10);
+        }
+        turno += 1;
+        if (new Date(`${fecha}T00:00:00Z`).getUTCDay() === 0) return;
+        const tutor = uno(['ana', 'beto'] as const);
+        const pagos = distintos().map(reparto);
+        await s.dictar(pagos, {
+          ...{ fecha, inicio, fin, tutor, finReal: `${fin.slice(0, 2)}:${entero(0, 29) + 10}:${entero(10, 59)}` },
+          soloCerrar: async (cerrar) => {
+            const respuesta = await cerrar();
+            anotar('cerrar', respuesta);
+            if (respuesta.status === 200) return;
+            // La clase no puede quedar abierta: se cierra como deuda.
+            pagos.splice(0, pagos.length, ...pagos.map(({ id }) => ({ id, debe: '105.00' })));
+            anotar('cerrar', await cerrar());
+          },
+        });
+      },
+      async () => {
+        const [minutos, precio] = [entero(30, 700), entero(100, 90000)];
+        const efectivo = entero(0, precio);
+        const datos = { minutos, precio: bs(precio), efectivo: bs(efectivo), debe: bs(precio - efectivo) };
+        anotar('vender', await s.conta('paquetes', { id_estudiante: uno(s.alumnos), ...datos }));
+      },
+      ...[0, 1, 2].map(() => async () => {
+        const viva = await alguna(
+          `SELECT id_declaracion AS id FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
+        );
+        if (!viva) return;
+        const declaracion = await s.leer(`declaraciones/${viva.id}`);
+        const efectivo = declaracion.alumnos.reduce(
+          (t: number, a: Fila) => t + Math.round(Number(a.efectivo) * 100),
+          0,
+        );
+        const recibido = {
+          efectivo_recibido: bs(Math.max(efectivo + uno([0, 0, 0, -entero(0, 500), entero(0, 300)]), 0)),
+        };
+        const personas = [s.contador, s.contador2];
+        const respuestas = await Promise.all(personas.map((quien) => s.confirmar(declaracion, recibido, quien)));
+        respuestas.forEach((respuesta) => anotar('confirmar', respuesta));
+        expect(respuestas.filter(({ status }) => status === 200)).toHaveLength(1);
+      }),
+      async () => {
+        const viva = await alguna(
+          `SELECT d.id_declaracion AS id, d.id_cita, d.version_registro AS version_fila, t.id_persona AS tutor
+             FROM contabilidad.declaracion_cobro d JOIN persona.persona_tutor t USING (id_tutor) WHERE d.estado = 'POR_CONFIRMAR'`,
+        );
+        if (!viva) return;
+        const { version_fila } = viva;
+        anotar('observar', await s.conta(`declaraciones/${viva.id}/observar`, { version_fila, motivo: 'Revisar' }));
+        const sesion = { usuario: Number(viva.tutor), clave: clave() };
+        const cita = await s.e.ok('get', `tutor/citas/${viva.id_cita}`, undefined, sesion);
+        const alumnos = cita.alumnos.map(({ id }: Fila) =>
+          cita.numero_clase && cita.hora_fin_real
+            ? { falta: false, ...reparto(id) }
+            : { id, falta: true, debe: '52.50' },
+        );
+        anotar(
+          'corregir',
+          await s.e.llamar('post', `tutor/citas/${viva.id_cita}/corregir`, { version: cita.version, alumnos }, sesion),
+        );
+      },
+      async () => {
+        const hecha = await alguna(
+          `SELECT id_declaracion AS id FROM contabilidad.declaracion_cobro WHERE estado = 'CONFIRMADA'`,
+        );
+        if (hecha) anotar('devolver', await s.conta(`declaraciones/${hecha.id}/devolver`, { motivo: 'Al azar' }));
+      },
+      async () => {
+        const paquete = await alguna(
+          `SELECT id_paquete_alumno AS id FROM contabilidad.paquete_alumno WHERE estado = 'VIGENTE'`,
+        );
+        if (paquete) anotar('anular paquete', await s.conta(`paquetes/${paquete.id}/anular`, { motivo: 'Al azar' }));
+      },
+      ...[0, 1].map(() => async () => {
+        const deuda = await alguna(
+          `SELECT id_estudiante, id_tutor, (SUM(saldo) * 100)::int AS saldo FROM contabilidad.partida_abierta
+            WHERE entidad_tipo IN ('ESTUDIANTE_CXC', 'TUTOR_CXC') GROUP BY 1, 2 HAVING SUM(saldo) > 0`,
+        );
+        if (!deuda) return;
+        const ruta = deuda.id_tutor ? `rendicion/${deuda.id_tutor}` : `deudas/${deuda.id_estudiante}`;
+        anotar('cobrar', await s.conta(`${ruta}/cobros`, { efectivo: bs(entero(1, deuda.saldo)) }));
+      }),
+      async () => {
+        const recibo = await alguna(`SELECT id_recibo AS id FROM contabilidad.recibo_cobro`);
+        if (recibo) anotar('anular recibo', await s.conta(`recibos/${recibo.id}/anular`, { motivo: 'Al azar' }));
+      },
+      async () => {
+        const id_tutor = uno([s.tutorAna, s.tutorBeto]);
+        const [{ hoy }] = await s.e.sql(`SELECT servicios_educativos.fn_agenda_ahora()::date::text AS hoy`);
+        const desde = `${hoy.slice(0, 8)}01`;
+        const lista = anotar('preparar', await s.conta('liquidaciones', { id_tutor, desde, hasta: hoy }));
+        if (!lista || entero(0, 3) === 0) return;
+        const { version_fila } = lista;
+        const aprobada = anotar('aprobar', await s.conta(`liquidaciones/${lista.id}/aprobar`, { version_fila }));
+        if (entero(0, 2) === 0) return;
+        const tope = Math.min(Number(aprobada.faltantes_pendientes), Number(aprobada.total)) * 100;
+        const cuerpo = {
+          version_fila: aprobada.version_fila,
+          medio: 'EFECTIVO',
+          descuento_faltantes: bs(entero(0, Math.round(tope))),
+        };
+        anotar('pagar', await s.conta(`liquidaciones/${lista.id}/pagar`, cuerpo));
+      },
+      async () => {
+        const liquidacion = await alguna(
+          `SELECT id_pago_tutor AS id FROM contabilidad.pago_tutor WHERE estado_pago <> 'ANULADO'`,
+        );
+        if (liquidacion)
+          anotar('anular liquidación', await s.conta(`liquidaciones/${liquidacion.id}/anular`, { motivo: 'Al azar' }));
+      },
+      async () => {
+        const asiento = await alguna(
+          `SELECT id_transaccion AS id FROM contabilidad.transaccion WHERE fecha_transaccion >= '2027-01-01' AND id_transaccion_revertida IS NULL`,
+        );
+        if (asiento) anotar('revertir', await s.conta(`transaccion/${asiento.id}/revert`, { motivo: 'Al azar' }));
+      },
+    ];
+
+    await operaciones[0]();
+    for (let i = 1; i <= 300; i += 1) {
+      await (i % 3 === 0 ? operaciones[0] : uno(operaciones))();
+      if (i % 30 === 0) await s.cuadra();
+    }
+    await s.cuadra();
+    expect(await s.leer('cuadre')).toMatchObject({ cuadra: true, diferencias: [], incidencias: [] });
+    // Que el azar haya pasado de verdad por todo lo que mueve saldos.
+    for (const paso of [
+      'cerrar',
+      'vender',
+      'confirmar',
+      'corregir',
+      'devolver',
+      'cobrar',
+      'anular recibo',
+      'pagar',
+      'revertir',
+    ]) {
+      expect([paso, conteo[`${paso} ok`] ?? 0]).toEqual([paso, expect.any(Number)]);
+      expect(conteo[`${paso} ok`] ?? 0).toBeGreaterThan(0);
+    }
+    console.info(JSON.stringify(conteo, null, 1));
+  });
+});

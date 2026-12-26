@@ -162,6 +162,55 @@ describe('Una clase se registra y se cobra una sola vez', () => {
     }
   });
 
+  it('una clase cobrada no cambia de hora, tutor ni alumno hasta anular su venta', async () => {
+    await s.reloj('2027-03-02T09:00:00');
+    const fila = { id_estudiante: s.alumnos[1], hora_ingreso: '08:00', hora_salida: '09:00' };
+    const venta = await parte(fila);
+    expect(venta.status).toBe(201);
+    const [clase] = await s.e.sql(
+      `SELECT id_clase, id_transaccion FROM servicios_educativos.clase_por_hora
+         JOIN contabilidad.transaccion_venta ON id_clase_por_hora = id_clase WHERE hora_llegada = $1`,
+      [`${LUNES}T08:00:00`],
+    );
+    const editar = async (datos: Fila) => {
+      const ruta = `servicios_educativos/clase-por-hora/${clase.id_clase}`;
+      const { status, body } = await s.e.llamar('patch', ruta, datos, { usuario: s.coordinacion });
+      return [status, body.error?.code];
+    };
+    const mover = { hora_llegada: `${LUNES}T10:00:00`, hora_salida: `${LUNES}T11:00:00` };
+    for (const datos of [
+      mover,
+      { hora_salida: `${LUNES}T09:30:00` },
+      { id_tutor: s.tutorBeto },
+      { id_estudiante: s.alumnos[2] },
+    ]) {
+      expect(await editar(datos)).toEqual([409, 'CLASE_YA_COBRADA']);
+    }
+    // El mismo parte otra vez no cobra dos veces, y lo que no identifica a la clase sí se corrige.
+    expect((await parte(fila)).status).toBe(409);
+    expect(await editar({ motivo: 'EXAMEN' })).toEqual([200, undefined]);
+    const anular = await s.e.llamar(
+      'post',
+      `contabilidad/venta/${clase.id_transaccion}/anular`,
+      { motivo: 'Se anotó a otra hora', anular_clase: false },
+      { usuario: s.contador },
+    );
+    expect([200, 201]).toContain(anular.status);
+    expect(await editar({ ...mover, atraso_motivo: 'Se anotó a otra hora' })).toEqual([200, undefined]);
+  });
+
+  it('una cita también exige un aula, por la base', async () => {
+    const [sala] = await s.e.sql(
+      `INSERT INTO infraestructura.espacio (id_edificio, tipo, categoria_sala, nombre)
+       SELECT id_edificio, 'SALA', 'OFICINA', 'Oficina' FROM infraestructura.espacio WHERE id_espacio = $1 RETURNING id_espacio`,
+      [s.aula],
+    );
+    const cita = await s.crear();
+    await expect(
+      s.e.sql(`UPDATE servicios_educativos.cita SET id_aula = $1 WHERE id_cita = $2`, [sala.id_espacio, cita.id_cita]),
+    ).rejects.toThrow(/no es un aula/);
+  });
+
   it('un alumno inscrito en un curso no se agenda a la hora de una clase del curso', async () => {
     const curso = await crearCurso(s.e);
     await s.e.sql(

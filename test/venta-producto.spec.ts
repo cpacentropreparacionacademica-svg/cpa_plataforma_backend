@@ -67,7 +67,9 @@ describe('VentaProductoNormalizer', () => {
   });
 
   it('rechaza una línea sin producto', () => {
-    expect(() => normalizer.normalize({ monto_efectivo: 10, items: [{ cantidad: 1 }] })).toThrow(/id_bien/);
+    expect(() => normalizer.normalize({ monto_efectivo: 10, items: [{ cantidad: 1 }] })).toThrow(
+      /debe indicar el producto/,
+    );
   });
 
   it('rechaza cantidades no positivas', () => {

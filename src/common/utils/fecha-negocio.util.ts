@@ -1,3 +1,4 @@
+import { etiquetaCampo } from './database-error-mensajes';
 import { HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../errors/error-negocio';
 
@@ -51,7 +52,7 @@ export function esFechaValida(valor: unknown): valor is string {
 export function exigirFecha(valor: unknown, campo: string): string {
   const texto = typeof valor === 'string' ? valor.trim() : valor;
   if (esFechaValida(texto)) return texto;
-  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `${campo} debe ser una fecha válida con formato YYYY-MM-DD.`, {
+  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El dato «${etiquetaCampo(campo)}» debe ser una fecha válida con formato YYYY-MM-DD.`, {
     code: 'FECHA_INVALIDA',
     field: campo.replace(/^.*\./, ''),
   });
@@ -91,7 +92,7 @@ export function aHoraDeNegocio(valor: unknown, campo: string): string {
   }
   if (esFechaValida(texto)) return `${texto}T00:00:00`;
 
-  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `${campo} debe ser una fecha y hora válidas (YYYY-MM-DDTHH:mm).`, {
+  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, `El dato «${etiquetaCampo(campo)}» debe ser una fecha y hora válidas (YYYY-MM-DDTHH:mm).`, {
     code: 'FECHA_INVALIDA',
     field: campo,
   });

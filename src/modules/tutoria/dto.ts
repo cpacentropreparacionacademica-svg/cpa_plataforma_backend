@@ -20,7 +20,7 @@ export class MarcaAsistenciaDto {
   @Min(1)
   id_estudiante!: number;
 
-  @IsIn(ESTADOS_ASISTENCIA, { message: `estado_asistencia debe ser: ${ESTADOS_ASISTENCIA.join(', ')}.` })
+  @IsIn(ESTADOS_ASISTENCIA, { message: `La asistencia debe ser: ${ESTADOS_ASISTENCIA.join(', ')}.` })
   estado_asistencia!: string;
 
   @IsOptional()

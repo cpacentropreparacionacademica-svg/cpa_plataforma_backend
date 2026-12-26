@@ -63,7 +63,7 @@ export class AnulacionService {
   private ejecutar(idTexto: string, body: AnularBody, soloVenta: boolean, solicitud?: SolicitudIdempotente) {
     const id = Number(idTexto);
     if (!Number.isSafeInteger(id) || id <= 0) {
-      throw new BadRequestException('id_transaccion debe ser un entero positivo.');
+      throw new BadRequestException('El asiento indicado no es válido.');
     }
     const motivo = toOptionalString(body?.motivo);
     if (!motivo) {
@@ -92,7 +92,7 @@ export class AnulacionService {
   ) {
     for (const gancho of this.ganchos) await gancho.antes(manager, String(id));
     const original = await this.repositorio.bloquearAsiento(manager, id);
-    if (!original) throw new NotFoundException('No se encontró la transacción/asiento a revertir.');
+    if (!original) throw new NotFoundException('No se encontró el asiento que quieres anular.');
     if (original.id_transaccion_revertida) {
       throw new BadRequestException(
         `La transacción ${id} ya es un asiento de reversión. Registra un asiento nuevo en lugar de revertir una reversión.`,

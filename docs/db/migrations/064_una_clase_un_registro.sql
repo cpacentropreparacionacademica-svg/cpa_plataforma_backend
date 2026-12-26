@@ -8,13 +8,17 @@
 --     en el calendario. Si es la misma clase, se inicia o se registra desde ahí.
 --   * Las horas reales de un tutor no se cruzan si una de las dos clases es de una cita: cobraría
 --     dos veces los mismos minutos. Entre clases sin cita no se comprueba: así se anotan los grupos.
+--   * Una clase con venta vigente no cambia de horario, tutor ni alumno: primero se anula la venta.
+--     Si se moviera, el parte original ya no la reconocería y la cobraría de nuevo.
+--   * Una cita se dicta en un aula, con el mismo criterio que las demás clases (046).
 --   * La clase de una cita no se vende con el parte: su cobro nace al cerrarla.
 --
 -- La agenda y la declaración de cobro escriben con `cpa.agenda_motor = 'si'` en su transacción.
 --
 -- Datos: no modifica filas; lo anterior se conserva y se puede cerrar o anular. Idempotente.
 
-SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.clase_por_hora', 'contabilidad.transaccion_venta'],
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.cita', 'servicios_educativos.clase_por_hora',
+  'contabilidad.transaccion_venta'],
   'SHARE ROW EXCLUSIVE');
 
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_clase_sin_duplicar()
@@ -73,6 +77,35 @@ END $fn$;
 -- que el del alumno (042 y 044), en el mismo orden que cuando la agenda registra una clase.
 CREATE OR REPLACE TRIGGER trg_agenda_una_sola_clase BEFORE INSERT OR UPDATE ON servicios_educativos.clase_por_hora
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_clase_sin_duplicar();
+
+CREATE OR REPLACE FUNCTION servicios_educativos.fn_clase_cobrada_no_se_mueve()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_venta bigint;
+BEGIN
+  SELECT v.id_transaccion INTO v_venta FROM contabilidad.transaccion_venta v
+   WHERE v.id_clase_por_hora = OLD.id_clase AND v.estado_documento = 'CONTABILIZADO'
+     AND lower(COALESCE(v.estado_registro, 'activo')) = 'activo'
+     AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = v.id_transaccion)
+   ORDER BY 1 LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_clase_cobrada_cambio',
+      MESSAGE = format('La clase %s ya está cobrada en la venta %s. Para cambiar su horario, su tutor o su alumno, '
+        || 'anula primero esa venta.', OLD.id_clase, v_venta);
+  END IF;
+  RETURN NEW;
+END $fn$;
+-- Poner la salida a una que seguía abierta es cerrarla, no moverla.
+CREATE OR REPLACE TRIGGER trg_clase_cobrada_no_se_mueve BEFORE UPDATE ON servicios_educativos.clase_por_hora
+  FOR EACH ROW WHEN (
+    (NEW.hora_llegada, NEW.id_tutor, NEW.id_estudiante) IS DISTINCT FROM (OLD.hora_llegada, OLD.id_tutor, OLD.id_estudiante)
+    OR (OLD.hora_salida IS NOT NULL AND NEW.hora_salida IS DISTINCT FROM OLD.hora_salida))
+  EXECUTE FUNCTION servicios_educativos.fn_clase_cobrada_no_se_mueve();
+
+CREATE OR REPLACE TRIGGER trg_exigir_aula_al_crear BEFORE INSERT ON servicios_educativos.cita
+  FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_exigir_aula();
+CREATE OR REPLACE TRIGGER trg_exigir_aula_al_cambiar BEFORE UPDATE ON servicios_educativos.cita
+  FOR EACH ROW WHEN (NEW.id_aula IS DISTINCT FROM OLD.id_aula) EXECUTE FUNCTION servicios_educativos.fn_exigir_aula();
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_venta_sin_clase_de_cita()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$

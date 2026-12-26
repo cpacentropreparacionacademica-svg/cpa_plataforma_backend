@@ -1,3 +1,4 @@
+import { etiquetaCampo } from '../../../common/utils/database-error-mensajes';
 import { BadRequestException } from '@nestjs/common';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,12 +24,12 @@ export type PaginacionRespuesta = {
  */
 export function parseFechaObligatoria(value: unknown, campo: string): string {
   if (typeof value !== 'string' || !DATE_RE.test(value)) {
-    throw new BadRequestException(`El parámetro ${campo} es obligatorio y debe tener formato YYYY-MM-DD.`);
+    throw new BadRequestException(`El dato «${etiquetaCampo(campo)}» es obligatorio y debe tener formato YYYY-MM-DD.`);
   }
 
   const fecha = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(fecha.getTime()) || fecha.toISOString().slice(0, 10) !== value) {
-    throw new BadRequestException(`El parámetro ${campo} no es una fecha válida del calendario.`);
+    throw new BadRequestException(`El dato «${etiquetaCampo(campo)}» no es una fecha válida del calendario.`);
   }
 
   return value;
@@ -76,7 +77,7 @@ export function parseEnteroPositivoOpcional(value: unknown, campo: string): numb
 
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new BadRequestException(`El parámetro ${campo} debe ser un entero positivo.`);
+    throw new BadRequestException(`El dato «${etiquetaCampo(campo)}» debe ser un entero positivo.`);
   }
 
   return parsed;
