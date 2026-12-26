@@ -101,7 +101,9 @@ describe('Deuda del alumno', () => {
   it('dos cobros a la vez no pagan la misma deuda dos veces', async () => {
     const [a] = s.alumnos;
     await confirmada([{ id: a, debe: '105.00' }]);
-    const pagos = await Promise.all([1, 2, 3, 4].map(() => s.conta(`deudas/${a}/cobros`, { efectivo: '105.00' })));
+    const pagos = await Promise.all(
+      [1, 2, 3, 4].map(() => s.conta(`deudas/${a}/cobros`, { efectivo: '105.00', es_otra: true })),
+    );
     expect(pagos.map(({ status }) => status).sort()).toEqual([201, 409, 409, 409]);
     expect((await s.leer(`deudas/${a}`)).saldo).toBe('0.00');
   });

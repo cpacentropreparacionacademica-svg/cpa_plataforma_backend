@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 const delCatalogo = (datos: Fila = {}) => ({
-  ...{ id_estudiante: s.alumnos[0], id_paquete: catalogo, efectivo: '400.00' },
+  ...{ id_estudiante: s.alumnos[0], id_paquete: catalogo, efectivo: '400.00', es_otra: true },
   ...datos,
 });
 const vende = (usuario: number, datos: Fila = {}) => s.contaOk('paquetes', delCatalogo(datos), usuario);

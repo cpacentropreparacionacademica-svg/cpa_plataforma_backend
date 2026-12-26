@@ -50,6 +50,9 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
 - Quien declaró no confirma, y nadie liquida lo suyo; aprobar y pagar la de otro sí puede hacerlo la misma persona. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
+- Quien trabaja en el centro y también es alumno no cobra, confirma, anula, prorroga ni rebaja lo suyo (`exigirNoSerAlumno`).
+- La clave de idempotencia reconoce el reintento de un envío; `exigirSinRepetir`, dos envíos del mismo documento con claves distintas. Un paquete, un cobro o una devolución igual a uno vigente de hace menos de 5 minutos responde 409 `YA_EXISTE` con `field: es_otra`; si de verdad es otro, se reenvía con `es_otra: true`.
+- El historial de una liquidación sale de sus asientos: cada pago y cada anulación, aunque se repitan.
 - Devolver una clase toma el bloqueo de su tutor, igual que preparar su liquidación: gana una de las dos.
 - Una liquidación se paga entera, y con descuento de faltantes no lleva una fecha anterior al faltante que cubre. Si una parte ya se pagó con un asiento manual, primero se anula ese asiento.
 - Una cuenta con movimientos no cambia de titular (079).
@@ -59,11 +62,11 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 
 ## Orden de bloqueos
 
-Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702) en orden, tutor (3703), pagos por QR en orden, periodo (3701) y al final el correlativo del asiento.
+Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702) en orden, tutor (3703), pagos por QR en orden, periodo (3701) y al final el correlativo del asiento. Anular cualquier documento también empieza por el turno.
 
 ## Cuadre
 
-`v_cuadre_auxiliares` compara cada auxiliar con su cuenta y `v_incidencias_cobros` busca documentos que no coinciden con su asiento. Las dos deben salir vacías de diferencias; `test/etapa4/propiedades.spec.ts` lo comprueba tras cientos de operaciones al azar. `SIN_TITULAR` es un saldo anterior que no está a nombre de nadie: se informa y no descuadra.
+`v_cuadre_auxiliares` compara cada auxiliar con su cuenta y `v_incidencias_cobros` busca documentos que no coinciden con su asiento. Las dos deben salir vacías de diferencias; `test/etapa4/propiedades.spec.ts` lo comprueba tras cientos de operaciones al azar, y `propiedades-simultaneas.spec.ts` con varias personas a la vez y deshaciéndolo todo. `SIN_TITULAR` es un saldo anterior que no está a nombre de nadie: se informa y no descuadra.
 
 ## Lo que espera al contador en una gestión
 

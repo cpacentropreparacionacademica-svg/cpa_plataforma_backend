@@ -816,7 +816,7 @@ Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja m
 
 ## Cobros
 
-Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. Detalle en `src/modules/cobros/README.md`.
+Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. Vender un paquete, cobrar una deuda o devolver un saldo igual a otro de hace menos de 5 minutos responde 409 `YA_EXISTE`; `es_otra: true` lo confirma. Detalle en `src/modules/cobros/README.md`.
 
 | Ruta | Uso |
 | --- | --- |

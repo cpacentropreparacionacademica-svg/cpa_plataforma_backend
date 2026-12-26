@@ -139,7 +139,7 @@ describe('Al cobrar una deuda', () => {
 
   it('dos cobros a la vez no dejan el saldo dos veces; el tutor no tiene saldo a favor', async () => {
     await conDeuda();
-    const pago = { efectivo: '125.00', queda_a_favor: '20.00' };
+    const pago = { efectivo: '125.00', queda_a_favor: '20.00', es_otra: true };
     const respuestas = await Promise.all([cobrar(pago), cobrar(pago)]);
     expect(respuestas.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect(await aFavor(a)).toBe('20.00');

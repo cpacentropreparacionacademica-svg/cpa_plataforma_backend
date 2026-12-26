@@ -171,7 +171,12 @@ describe('Al cobrar la deuda', () => {
     await conDeudaYSaldo(40);
     const misma = clave();
     const enviar = (usuario: number, llave: string) =>
-      s.e.llamar('post', `contabilidad/deudas/${a}/cobros`, { saldo_a_favor: '40.00' }, { usuario, clave: llave });
+      s.e.llamar(
+        'post',
+        `contabilidad/deudas/${a}/cobros`,
+        { saldo_a_favor: '40.00', es_otra: true },
+        { usuario, clave: llave },
+      );
     const respuestas = await Promise.all([
       ...[enviar(s.contador, misma), enviar(s.contador, misma), enviar(s.contador2, clave())],
     ]);
