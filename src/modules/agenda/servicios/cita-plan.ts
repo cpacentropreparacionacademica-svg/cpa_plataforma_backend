@@ -58,3 +58,51 @@ export const REGISTRAR_PASADA = 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA';
 /** Solo coordinación registra una clase que ya pasó, y de una en una. */
 export const permitePasado = (sesion: SesionAgenda, clases: number) =>
   !sesion.soloLoMio && clases === 1 && sesion.puede(REGISTRAR_PASADA);
+
+/** Cómo estaba una cita y cómo quedaría. */
+export interface Movimiento {
+  previo: Plan;
+  plan: Plan;
+}
+
+const mismo = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+export const seMueve = ({ previo, plan }: Movimiento) =>
+  previo.fecha !== plan.fecha || previo.inicio !== plan.inicio || previo.fin !== plan.fin;
+export const empiezaAntes = ({ previo, plan }: Movimiento) =>
+  previo.fecha !== plan.fecha || previo.inicio !== plan.inicio;
+const cambiaRecurso = ({ previo, plan }: Movimiento) =>
+  previo.idTutor !== plan.idTutor || previo.idAula !== plan.idAula;
+
+/** Precio nuevo si cambia fecha, duración, materia o tutor. Si no, cada quien conserva el suyo. */
+export const cambiaPrecio = ({ previo, plan }: Movimiento) =>
+  previo.fecha !== plan.fecha ||
+  previo.fin - previo.inicio !== plan.fin - plan.inicio ||
+  previo.idMateria !== plan.idMateria ||
+  previo.idTutor !== plan.idTutor;
+
+/**
+ * Qué lugares debe tener libres un cambio; lo usan igual `revisar` y el guardado. Lo que no se
+ * mueve no se vuelve a comprobar: un bloqueo puesto después sobre la clase no debe impedir
+ * corregir su materia.
+ */
+export function lugaresPorComprobar(pasos: Movimiento[], nuevas: Plan[], ahora: string, pasadoPermitido: boolean) {
+  const movidas = pasos.filter((paso) => seMueve(paso) || cambiaRecurso(paso));
+  // Con la clase en su hora y sin terminar, cambiar de aula o de tutor todavía sirve.
+  const enSuHora = movidas.every((paso) => !empiezaAntes(paso) && aMomento(paso.plan.fecha, paso.plan.fin) > ahora);
+  const conAlumnos = pasos
+    .filter((paso) => !movidas.includes(paso) && !mismo(paso.previo.alumnos, paso.plan.alumnos))
+    .map(({ plan, previo }) => ({
+      ...plan,
+      // Sin tutor ni aula: solo se comprueba a quien se agrega.
+      idTutor: '0',
+      idAula: '0',
+      alumnos: plan.alumnos.filter((id) => !previo.alumnos.includes(id)),
+    }));
+  return [
+    {
+      planes: [...movidas.map(({ plan }) => plan), ...nuevas],
+      permitePasado: pasadoPermitido || (enSuHora && !nuevas.length),
+    },
+    { planes: conAlumnos, permitePasado: true },
+  ].filter(({ planes }) => planes.length);
+}

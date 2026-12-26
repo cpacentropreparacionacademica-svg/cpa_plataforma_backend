@@ -26,6 +26,7 @@ export interface Fila {
   numero_clase: string | null;
   observacion: string | null;
   fin_sin_confirmar: boolean;
+  correccion_fin: object | null;
   pago_tutor_cargo: string | null;
   serie: object | null;
   cancelacion: object | null;
@@ -93,6 +94,8 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
          'por', ${nombre('pa')}, 'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        ${enLugar('pi', 'c.iniciada_motivo')} AS inicio_por, ${enLugar('pc', 'c.cerrada_motivo')} AS cierre_por,
        c.observacion, c.fin_sin_confirmar, c.pago_tutor_cargo::text,
+       CASE WHEN c.fin_anotado IS NOT NULL THEN json_build_object(
+         'hora_anotada', ${hora('c.fin_anotado')}, 'motivo', c.fin_correccion_motivo) END AS correccion_fin,
        CASE WHEN c.id_cita_anterior IS NOT NULL OR c.reprogramacion_motivo IS NOT NULL THEN json_build_object(
          'motivo', c.reprogramacion_motivo, 'id_cita_anterior', c.id_cita_anterior::text,
          'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n

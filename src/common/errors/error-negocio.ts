@@ -17,8 +17,9 @@ type DetalleCompleto = Required<Omit<DetalleError, 'datos'>>;
 
 /** Error de negocio: mensaje en español para la persona y código estable para el programa. */
 export class ErrorNegocio extends HttpException {
-  constructor(status: HttpStatus, message: string, detalle: DetalleError) {
-    super({ statusCode: status, message, error: completarDetalle(detalle) }, status);
+  /** `cause` es para el servidor: nunca sale en la respuesta. */
+  constructor(status: HttpStatus, message: string, detalle: DetalleError, cause?: unknown) {
+    super({ statusCode: status, message, error: completarDetalle(detalle) }, status, { cause });
   }
 }
 
@@ -68,16 +69,21 @@ export function conIndice(error: unknown, index: number): unknown {
   const mensaje = /\bfila \d+|items\[\d+\]|l[ií]nea \d+/i.test(error.message)
     ? error.message
     : `Fila ${index + 1}: ${error.message}`;
-  return new ErrorNegocio(status, mensaje, { ...detalle, index });
+  return new ErrorNegocio(status, mensaje, { ...detalle, index }, error.cause);
 }
 
 /** El mismo error con los campos como los llama la solicitud, cuando difieren de los de la base. */
 export function conCampos(error: unknown, nombres: Record<string, string>): unknown {
   if (!(error instanceof ErrorNegocio)) return error;
   const detalle = detalleDeError(error, error.getStatus());
-  return new ErrorNegocio(error.getStatus(), error.message, {
-    ...detalle,
-    field: detalle.field && (nombres[detalle.field] ?? detalle.field),
-    fields: detalle.fields.map((campo) => nombres[campo] ?? campo),
-  });
+  return new ErrorNegocio(
+    error.getStatus(),
+    error.message,
+    {
+      ...detalle,
+      field: detalle.field && (nombres[detalle.field] ?? detalle.field),
+      fields: detalle.fields.map((campo) => nombres[campo] ?? campo),
+    },
+    error.cause,
+  );
 }

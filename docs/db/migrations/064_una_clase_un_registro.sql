@@ -31,7 +31,7 @@ DECLARE
   v_otra record;
 BEGIN
   IF NOT v_vale THEN RETURN NEW; END IF;
-  -- La de una cita la rechaza `trg_proteger_clase_con_cita`: aquí no se espera el turno por ella.
+  -- La de una cita la rechaza `trg_proteger_clase_con_cita`: aquí no se revisa.
   IF TG_OP = 'UPDATE' AND NOT v_motor AND EXISTS (SELECT 1 FROM servicios_educativos.cita WHERE id_clase = OLD.id_clase) THEN
     RETURN NEW;
   END IF;
@@ -43,10 +43,9 @@ BEGIN
       OR (OLD.estado_operativo = 'CERRADA' AND NEW.hora_salida > OLD.hora_salida);
     IF NOT v_se_mueve AND NEW.hora_salida IS NOT DISTINCT FROM OLD.hora_salida THEN RETURN NEW; END IF;
   END IF;
-  PERFORM servicios_educativos.fn_agenda_turno();
 
   IF v_se_mueve AND NOT v_motor THEN
-    SELECT o.tipo, o.periodo INTO v_otra FROM servicios_educativos.agenda_ocupacion o
+    SELECT o.tipo, o.periodo, o.origen, o.id_origen INTO v_otra FROM servicios_educativos.agenda_ocupacion o
      WHERE o.periodo && v_real
        AND ((o.tipo = 'TUTOR' AND o.id_recurso = NEW.id_tutor) OR (o.tipo = 'ALUMNO' AND o.id_recurso = NEW.id_estudiante)
             OR (o.tipo = 'AULA' AND o.id_recurso = NEW.id_aula AND NEW.modalidad IS DISTINCT FROM 'VIRTUAL'))
@@ -55,7 +54,9 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_clase_en_agenda',
         MESSAGE = format('%s ya tiene una clase en el calendario de %s a %s. Si es la misma, regístrala desde ahí.',
           CASE v_otra.tipo WHEN 'TUTOR' THEN 'El tutor' WHEN 'AULA' THEN 'El aula' ELSE 'El alumno' END,
-          to_char(lower(v_otra.periodo), 'HH24:MI'), to_char(upper(v_otra.periodo), 'HH24:MI'));
+          to_char(lower(v_otra.periodo), 'HH24:MI'), to_char(upper(v_otra.periodo), 'HH24:MI')),
+        -- La API lo entrega solo a quien puede ver esa cita.
+        DETAIL = CASE WHEN v_otra.origen = 'CITA' THEN format('id_cita=%s', v_otra.id_origen) ELSE '' END;
     END IF;
   END IF;
 
@@ -73,8 +74,9 @@ BEGIN
   END IF;
   RETURN NEW;
 END $fn$;
--- El nombre la pone antes que las demás reglas de la tabla: el turno de la agenda se toma primero
--- que el del alumno (042 y 044), en el mismo orden que cuando la agenda registra una clase.
+-- El turno va antes que la fila y que el del alumno (042 y 044), en el mismo orden que el parte y la agenda.
+CREATE OR REPLACE TRIGGER trg_agenda_turno BEFORE INSERT OR UPDATE OR DELETE ON servicios_educativos.clase_por_hora
+  FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_turno_primero();
 CREATE OR REPLACE TRIGGER trg_agenda_una_sola_clase BEFORE INSERT OR UPDATE ON servicios_educativos.clase_por_hora
   FOR EACH ROW EXECUTE FUNCTION servicios_educativos.fn_clase_sin_duplicar();
 
@@ -111,12 +113,14 @@ CREATE OR REPLACE FUNCTION contabilidad.fn_venta_sin_clase_de_cita()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE
   v_numero text;
+  v_cita bigint;
 BEGIN
   IF COALESCE(current_setting('cpa.agenda_motor', true), '') = 'si' THEN RETURN NEW; END IF;
-  SELECT numero INTO v_numero FROM servicios_educativos.cita WHERE id_clase = NEW.id_clase_por_hora;
+  SELECT numero, id_cita INTO v_numero, v_cita FROM servicios_educativos.cita WHERE id_clase = NEW.id_clase_por_hora;
   IF FOUND THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_venta_clase_de_cita',
-      MESSAGE = format('La clase %s se cobra desde el calendario, al cerrarla. El parte no la cobra otra vez.', v_numero);
+      MESSAGE = format('La clase %s se cobra desde el calendario, al cerrarla. El parte no la cobra otra vez.', v_numero),
+      DETAIL = format('id_cita=%s', v_cita);
   END IF;
   RETURN NEW;
 END $fn$;

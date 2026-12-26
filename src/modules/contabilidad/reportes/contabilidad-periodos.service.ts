@@ -8,7 +8,7 @@ import { parseEnteroPositivoOpcional, toImporte } from './reportes-query.util';
  * Ciclo de vida del periodo contable.
  *
  * El cierre es una operación contable, no un cambio de estado cualquiera: exige que no
- * queden asientos descuadrados ni asientos sin movimientos dentro del rango.
+ * queden asientos descuadrados, asientos sin movimientos ni clases en curso dentro del rango.
  */
 @Injectable()
 export class ContabilidadPeriodosService {
@@ -178,6 +178,19 @@ export class ContabilidadPeriodosService {
       throw new ConflictException(
         `No se puede cerrar el periodo ${periodo.codigo}: hay ${descuadrados} asiento(s) descuadrado(s) ` +
           `y ${sinMovimientos} asiento(s) sin movimientos. Corrígelos antes del cierre.`,
+      );
+    }
+
+    // Con el mes cerrado ya no se podría cerrar la clase, y su tutor no podría iniciar otra.
+    const [{ en_curso: enCurso }] = (await manager.query(
+      `SELECT COUNT(*)::int AS en_curso FROM servicios_educativos.cita
+        WHERE estado = 'EN_CURSO' AND inicio >= $1::date AND inicio < $2::date + 1`,
+      [periodo.fecha_inicio, periodo.fecha_fin],
+    )) as Array<{ en_curso: number }>;
+    if (enCurso > 0) {
+      throw new ConflictException(
+        `No se puede cerrar el periodo ${periodo.codigo}: hay ${enCurso} clase(s) del calendario en curso. ` +
+          'Ciérralas o pide a coordinación que las cierre.',
       );
     }
 

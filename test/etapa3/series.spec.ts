@@ -32,6 +32,9 @@ describe('Series', () => {
   const todas = async (): Promise<Fila[]> =>
     (await s.e.ok('get', 'agenda/agenda?desde=2027-02-22&hasta=2027-04-20', undefined, coord())).citas;
 
+  const todasDe = async (desde: string, hasta: string): Promise<Fila[]> =>
+    (await s.e.ok('get', `agenda/agenda?desde=${desde}&hasta=${hasta}`, undefined, coord())).citas;
+
   it('crea los días elegidos hasta la fecha límite, salta las excepciones y cuenta las que faltan', async () => {
     const citas = await serie({ repeticion: { dias: [3], hasta: '2027-03-17', excepto: ['2027-03-10'] } });
     // El lunes en que empieza cuenta aunque no esté entre los días.
@@ -155,5 +158,40 @@ describe('Series', () => {
   it('cruza el fin de año sin perder ni repetir días', async () => {
     const citas = await serie({ fecha: '2027-12-27', repeticion: { dias: [1, 5], hasta: '2028-01-07' } });
     expect(citas.map((c) => c.fecha)).toEqual(['2027-12-27', '2027-12-31', '2028-01-03', '2028-01-07']);
+  });
+
+  it('repartida entre tutores y con una excepción: mover y estirar en fin de año, y deshacer', async () => {
+    const citas = await serie({ fecha: '2027-12-27', repeticion: { dias: [1, 5], hasta: '2028-01-07' } });
+    await cambiar(citas[1], 'ESTA', { fecha: '2027-12-30', hora_inicio: '10:00', hora_fin: '11:30' });
+    await cambiar(citas[2], 'ESTA', { id_tutor: s.tutorBeto });
+    const ver = async () =>
+      (await todasDe('2027-12-20', '2028-01-20')).map((c: Fila) =>
+        [c.fecha, c.hora_inicio, c.hora_fin, c.tutor.id].join(' '),
+      );
+    const antes = await ver();
+    const { status, body } = await cambiar(citas[0], 'TODAS', { fecha: '2027-12-28', hora_fin: '17:00' });
+    expect(status).toBe(200);
+    expect(await ver()).toEqual([
+      `2027-12-28 15:00 17:00 ${s.tutorAna}`,
+      `2027-12-31 10:00 12:00 ${s.tutorAna}`,
+      `2028-01-04 15:00 17:00 ${s.tutorBeto}`,
+      `2028-01-08 15:00 17:00 ${s.tutorAna}`,
+    ]);
+    const deshacer = () =>
+      s.e.llamar('post', `agenda/operaciones/${body.data.operacion.id}/deshacer`, undefined, coord());
+    // Otra persona cambió un solo día después: se rechaza entero, sin pisar su cambio.
+    const enero = body.data.citas.find((c: Fila) => c.fecha === '2028-01-04');
+    const suyo = { usuario: s.administracion };
+    const cambio = { version: enero.version, cambios: { motivo: 'EXAMEN' } };
+    const otra = await s.e.ok('patch', `agenda/citas/${enero.id_cita}`, cambio, suyo);
+    const movidas = await ver();
+    expect((await deshacer()).body.error).toMatchObject({ code: 'NO_SE_PUEDE_DESHACER' });
+    expect(await ver()).toEqual(movidas);
+    await s.e.ok('post', `agenda/operaciones/${otra.operacion.id}/deshacer`, undefined, suyo);
+    // Al deshacerse el cambio ajeno la versión sigue siendo otra: tampoco se pisa.
+    expect((await deshacer()).status).toBe(409);
+    const [vuelta] = (await todasDe('2027-12-20', '2028-01-20')).filter((c) => c.fecha === '2027-12-28');
+    await cambiar(vuelta, 'TODAS', { fecha: '2027-12-27', hora_fin: '16:30' });
+    expect(await ver()).toEqual(antes);
   });
 });

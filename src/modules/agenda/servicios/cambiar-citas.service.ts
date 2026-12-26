@@ -2,10 +2,22 @@ import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { parametro, regla } from '../agenda.errores';
 import { aCentavos } from '../dominio/dinero';
-import { aMinutos, aMomento, correrDias, diasEntre, sumarDias } from '../dominio/fechas';
+import { aMinutos, correrDias, diasEntre, sumarDias } from '../dominio/fechas';
 import type { AlcanceSerie, Plan, Reglas } from '../dominio/tipos';
 import type { CambiarCitaAgendaDto, CambiosCitaAgendaDto } from '../dto/citas.dto';
-import { alumnoNuevo, columnasDe, conSuDia, permitePasado, planDe, SIN_NOVEDAD } from './cita-plan';
+import {
+  alumnoNuevo,
+  cambiaPrecio,
+  columnasDe,
+  conSuDia,
+  empiezaAntes,
+  lugaresPorComprobar,
+  Movimiento,
+  permitePasado,
+  planDe,
+  seMueve,
+  SIN_NOVEDAD,
+} from './cita-plan';
 import { AlumnoFila, CitaFila, CitaNueva, CitasRepository, SerieFila } from './citas.repository';
 import { CrearCitasService } from './crear-citas.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -16,16 +28,9 @@ import { PreciosService } from './precios.service';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
-interface Cambio {
+interface Cambio extends Movimiento {
   antes: CitaFila;
-  previo: Plan;
-  plan: Plan;
 }
-
-const mismo = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
-const seMueve = ({ previo, plan }: Cambio) =>
-  previo.fecha !== plan.fecha || previo.inicio !== plan.inicio || previo.fin !== plan.fin;
-const cambiaRecurso = ({ previo, plan }: Cambio) => previo.idTutor !== plan.idTutor || previo.idAula !== plan.idAula;
 
 /** Mover, estirar y editar una cita, las siguientes o todas las que faltan. Todo o nada. */
 @Injectable()
@@ -61,7 +66,7 @@ export class CambiarCitasService {
       const pagos = await this.referencias(turno, pasos, cambios);
       await this.exigirLibre(turno, pasos, nuevas, reglas);
       const atraso =
-        pasos.length === 1 && this.empiezaAntes(pasos[0])
+        pasos.length === 1 && empiezaAntes(pasos[0])
           ? await this.altas.atraso(turno, pasos[0].plan, cambios.motivo_atraso, tocada.atraso_registrado)
           : null;
 
@@ -181,54 +186,25 @@ export class CambiarCitasService {
     });
   }
 
-  private empiezaAntes({ previo, plan }: Cambio): boolean {
-    return previo.fecha !== plan.fecha || previo.inicio !== plan.inicio;
-  }
-
-  /**
-   * Lo que no se mueve no se vuelve a comprobar: un bloqueo puesto después sobre la clase no
-   * debe impedir corregir su materia.
-   */
   private async exigirLibre(turno: Turno, pasos: Cambio[], nuevas: Plan[], reglas: Map<string, Reglas>): Promise<void> {
     const { manager, sesion, ahora } = turno;
-    const total = pasos.length + nuevas.length;
+    const permitido = permitePasado(sesion, pasos.length + nuevas.length);
     const contexto = {
       ahora,
-      permitePasado: permitePasado(sesion, total),
       ignorar: pasos.map(({ antes }) => antes.id_cita),
       cierre: (reglas.get(pasos[0].plan.fecha) as Reglas).hora_cierre,
     };
-    const movidas = pasos.filter((paso) => seMueve(paso) || cambiaRecurso(paso));
-    // Con la clase en su hora y sin terminar, cambiar de aula o de tutor todavía sirve.
-    const enSuHora = movidas.every(
-      (paso) => !this.empiezaAntes(paso) && aMomento(paso.plan.fecha, paso.plan.fin) > ahora,
-    );
-    await this.ocupacion.exigirLibre(manager, sesion, [...movidas.map(({ plan }) => plan), ...nuevas], {
-      ...contexto,
-      permitePasado: contexto.permitePasado || (enSuHora && !nuevas.length),
-    });
-    const conAlumnos = pasos
-      .filter((paso) => !movidas.includes(paso) && !mismo(paso.previo.alumnos, paso.plan.alumnos))
-      .map(({ plan, previo }) => ({
-        ...plan,
-        // Sin tutor ni aula: solo se comprueba a quien se agrega.
-        idTutor: '0',
-        idAula: '0',
-        alumnos: plan.alumnos.filter((id) => !previo.alumnos.includes(id)),
-      }));
-    await this.ocupacion.exigirLibre(manager, sesion, conAlumnos, { ...contexto, permitePasado: true });
+    for (const { planes, permitePasado } of lugaresPorComprobar(pasos, nuevas, ahora, permitido)) {
+      await this.ocupacion.exigirLibre(manager, sesion, planes, { ...contexto, permitePasado });
+    }
   }
 
-  /** Precio nuevo si cambia fecha, duración, materia o tutor. Si no, cada quien conserva el suyo. */
   private async alumnos({ manager }: Turno, pasos: Cambio[], nuevas: Plan[], reglas: Map<string, Reglas>) {
     const precio = await this.precios.calcular(manager, [...pasos.map(({ plan }) => plan), ...nuevas], reglas);
     const nuevo = (plan: Plan, id: string) => alumnoNuevo(id, this.precios.exigir(precio(plan, id), plan));
-    const deCambio = ({ antes, previo, plan }: Cambio): AlumnoFila[] => {
-      const recalcula =
-        previo.fecha !== plan.fecha ||
-        previo.fin - previo.inicio !== plan.fin - plan.inicio ||
-        previo.idMateria !== plan.idMateria ||
-        previo.idTutor !== plan.idTutor;
+    const deCambio = (paso: Cambio): AlumnoFila[] => {
+      const { antes, plan } = paso;
+      const recalcula = cambiaPrecio(paso);
       const quedan = plan.alumnos.map((id): AlumnoFila => {
         const actual = antes.alumnos.find((alumno) => alumno.id_estudiante === id && alumno.estado !== 'RETIRADO');
         if (!actual) return nuevo(plan, id);

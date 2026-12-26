@@ -98,7 +98,15 @@ export async function crearCobros(nombre: string): Promise<Cobros> {
         [codigo],
       )
     )[0].saldo;
-  s.cuadra = async () => expect(await descuadres(s.e)).toEqual({});
+  // Una respuesta correcta tras un segundo de espera también es un error de orden.
+  const sinInterbloqueos = async () =>
+    expect(
+      await s.e.sql(`SELECT deadlocks::int AS interbloqueos FROM pg_stat_database WHERE datname = current_database()`),
+    ).toEqual([{ interbloqueos: 0 }]);
+  s.cuadra = async () => {
+    await sinInterbloqueos();
+    expect(await descuadres(s.e)).toEqual({});
+  };
   return s;
 }
 

@@ -14,7 +14,8 @@ export class ReglasService {
               r.serie_max_clases, r.serie_max_dias, r.minutos_para_deshacer, r.vigencia_paquete_dias
          FROM unnest($1::date[]) AS f
         CROSS JOIN LATERAL (
-          SELECT * FROM servicios_educativos.agenda_regla WHERE vigente_desde <= f ORDER BY vigente_desde DESC LIMIT 1) r`,
+          SELECT * FROM servicios_educativos.agenda_regla
+           WHERE vigente_desde <= f AND LOWER(estado_registro) = 'activo' ORDER BY vigente_desde DESC LIMIT 1) r`,
       [[...new Set(fechas)]],
     )) as Array<Reglas & { fecha: string }>;
     return new Map(filas.map(({ fecha, ...reglas }) => [fecha, reglas]));

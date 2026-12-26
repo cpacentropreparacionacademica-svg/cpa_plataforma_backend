@@ -53,6 +53,15 @@ BEGIN
   PERFORM pg_advisory_xact_lock(6001, 1);
 END $fn$;
 
+-- Para un trigger BEFORE … FOR EACH STATEMENT: el turno se toma antes que cualquier fila. Si se tomara
+-- después, quien tiene la fila y espera el turno se cruza con quien tiene el turno y espera la fila.
+CREATE OR REPLACE FUNCTION servicios_educativos.fn_agenda_turno_primero()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  PERFORM servicios_educativos.fn_agenda_turno();
+  RETURN NULL;
+END $fn$;
+
 -- Cada cambio visible en la agenda toma un número creciente. Se asigna con el turno tomado.
 CREATE SEQUENCE IF NOT EXISTS servicios_educativos.agenda_cambio_seq;
 
@@ -73,12 +82,12 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.agenda_regla (
   serie_max_clases        integer NOT NULL DEFAULT 120,
   serie_max_dias          integer NOT NULL DEFAULT 370,
   minutos_para_deshacer   integer NOT NULL DEFAULT 10,
+  estado_registro         varchar(20) NOT NULL DEFAULT 'Activo',
   fecha_registro          timestamptz DEFAULT now(),
   fecha_modificacion      timestamptz,
   version_registro        integer DEFAULT 1,
   id_usuario_creador      bigint,
   id_usuario_modificacion bigint,
-  CONSTRAINT uq_agenda_regla_vigencia UNIQUE (vigente_desde),
   CONSTRAINT ck_agenda_regla_horario CHECK (hora_cierre > hora_apertura),
   CONSTRAINT ck_agenda_regla_duracion CHECK (duracion_minima_minutos >= 15 AND duracion_maxima_minutos >= duracion_minima_minutos),
   CONSTRAINT ck_agenda_regla_porcentajes CHECK (
@@ -89,17 +98,20 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.agenda_regla (
     AND serie_max_clases BETWEEN 2 AND 400 AND serie_max_dias BETWEEN 1 AND 800)
 );
 COMMENT ON TABLE servicios_educativos.agenda_regla IS
-  'Reglas de la agenda. Rige la fila con el mayor vigente_desde que no pase de la fecha consultada.';
-INSERT INTO servicios_educativos.agenda_regla (vigente_desde) VALUES ('2000-01-01')
-ON CONFLICT (vigente_desde) DO NOTHING;
+  'Reglas de la agenda. Rige la fila activa con el mayor vigente_desde que no pase de la fecha consultada.';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_agenda_regla_vigencia ON servicios_educativos.agenda_regla (vigente_desde)
+  WHERE LOWER(estado_registro) = 'activo';
+INSERT INTO servicios_educativos.agenda_regla (vigente_desde)
+SELECT '2000-01-01' WHERE NOT EXISTS (SELECT 1 FROM servicios_educativos.agenda_regla WHERE vigente_desde <= DATE '2000-01-01');
 
 -- Sin una regla que cubra cualquier fecha la agenda no se puede leer ni escribir.
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_conservar_primera_regla()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
-  IF OLD.vigente_desde <= DATE '2000-01-01' AND (TG_OP = 'DELETE' OR NEW.vigente_desde > DATE '2000-01-01') THEN
+  IF OLD.vigente_desde <= DATE '2000-01-01'
+     AND (TG_OP = 'DELETE' OR NEW.vigente_desde > DATE '2000-01-01' OR LOWER(NEW.estado_registro) <> 'activo') THEN
     RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_agenda_regla_primera', COLUMN = 'vigente_desde',
-      MESSAGE = 'La primera regla cubre todas las fechas y no se mueve ni se borra. Para cambiar desde un día, crea otra.';
+      MESSAGE = 'La primera regla cubre todas las fechas y no se mueve ni se da de baja. Para cambiar desde un día, crea otra.';
   END IF;
   RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 END $fn$;
@@ -288,7 +300,6 @@ SELECT nextval('servicios_educativos.agenda_cambio_seq')
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_agenda_marcar_fondo()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 BEGIN
-  PERFORM servicios_educativos.fn_agenda_turno();
   UPDATE servicios_educativos.agenda_fondo SET cambio = nextval('servicios_educativos.agenda_cambio_seq');
   RETURN NULL;
 END $fn$;
@@ -298,6 +309,8 @@ DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['feriado', 'tutor_disponibilidad', 'bloqueo_agenda', 'clase_curso'] LOOP
+    EXECUTE format('CREATE OR REPLACE TRIGGER trg_agenda_turno BEFORE INSERT OR UPDATE OR DELETE ON servicios_educativos.%I '
+      || 'FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_turno_primero()', t);
     EXECUTE format('CREATE OR REPLACE TRIGGER trg_agenda_fondo AFTER INSERT OR UPDATE OR DELETE ON servicios_educativos.%I '
       || 'FOR EACH STATEMENT EXECUTE FUNCTION servicios_educativos.fn_agenda_marcar_fondo()', t);
   END LOOP;

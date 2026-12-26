@@ -43,6 +43,8 @@ export class TutoriaService {
   /** La hora la pone el servidor: el tutor no decide cuánto duró su clase. */
   cerrarClase(alcance: AlcanceTutor, id: string): Promise<Fila> {
     return this.enTransaccion(async (manager) => {
+      // El turno de la agenda va antes que la fila, como en el parte.
+      await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
       const clase = await this.propios.exigirParaEscribir(manager, MIS_CLASES, alcance, id);
       if (clase.estado !== 'ABIERTA') throw conflicto('Esta clase ya no está abierta.', 'CLASE_NO_ABIERTA');
       const [{ de_hoy, empezada }] = (await manager.query(

@@ -18,6 +18,7 @@ import {
   CerrarAgendaDto,
   CorregirAgendaDto,
   IniciarAgendaDto,
+  NadieVinoAgendaDto,
   RegistrarDictadaDto,
 } from './dto/dictado.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
@@ -27,6 +28,7 @@ import { CierreService } from './servicios/cierre.service';
 import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { OperacionesService } from './servicios/operaciones.service';
+import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
 
 type Consulta = Record<string, unknown>;
@@ -40,6 +42,7 @@ export class AgendaController {
     private readonly sesiones: SesionAgendaService,
     private readonly consulta: AgendaConsultaService,
     private readonly altas: CrearCitasService,
+    private readonly revisiones: RevisarCitaService,
     private readonly cambios: CambiarCitasService,
     private readonly cancelaciones: CancelarCitasService,
     private readonly operaciones: OperacionesService,
@@ -81,7 +84,7 @@ export class AgendaController {
   @HttpCode(200)
   @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.CREATE')
   async revisar(@Req() { user }: Request, @Body(cuerpo(RevisarCitaAgendaDto)) datos: Readonly<RevisarCitaAgendaDto>) {
-    return this.altas.revisar(await this.sesiones.deAgenda(user), datos);
+    return this.revisiones.revisar(await this.sesiones.deAgenda(user), datos);
   }
 
   @Post('citas')
@@ -154,7 +157,7 @@ export class AgendaController {
   async nadieVino(
     @Req() { user }: Request,
     @Param('id') id: string,
-    @Body(cuerpo(IniciarAgendaDto)) datos: Readonly<IniciarAgendaDto>,
+    @Body(cuerpo(NadieVinoAgendaDto)) datos: Readonly<NadieVinoAgendaDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.dictado.nadieVino(await this.sesiones.deAgenda(user), id, datos, solicitud);

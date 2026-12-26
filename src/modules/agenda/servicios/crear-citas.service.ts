@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { falta } from '../agenda.errores';
-import { aMinutos, aMomento } from '../dominio/fechas';
+import { aMomento } from '../dominio/fechas';
 import type { Plan, Reglas } from '../dominio/tipos';
-import type { CambiosCitaAgendaDto, RevisarCitaAgendaDto } from '../dto/citas.dto';
-import { Aviso, AvisosService } from './avisos.service';
-import { alumnoNuevo, columnasDe, conSuDia, permitePasado, planDe, SIN_NOVEDAD } from './cita-plan';
+import type { CambiosCitaAgendaDto } from '../dto/citas.dto';
+import { alumnoNuevo, columnasDe, conSuDia, permitePasado, SIN_NOVEDAD } from './cita-plan';
 import { CitaNueva, CitasRepository } from './citas.repository';
 import { AHORA } from './citas.lectura';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -20,13 +18,11 @@ import type { SesionAgenda } from './sesion-agenda.service';
 @Injectable()
 export class CrearCitasService {
   constructor(
-    private readonly dataSource: DataSource,
     private readonly motor: MotorAgendaService,
     private readonly repositorio: CitasRepository,
     private readonly ocupacion: OcupacionService,
     private readonly pedidos: PedidoService,
     private readonly precios: PreciosService,
-    private readonly avisos: AvisosService,
     private readonly reglas: ReglasService,
     private readonly operaciones: OperacionesService,
   ) {}
@@ -85,68 +81,6 @@ export class CrearCitasService {
     });
   }
 
-  /** No escribe ni toma el turno: es una vista previa mientras la persona elige. */
-  async revisar(sesion: SesionAgenda, cuerpo: RevisarCitaAgendaDto) {
-    const db = this.dataSource;
-    const [{ ahora }] = (await db.query(`SELECT to_char(${AHORA}, 'YYYY-MM-DD"T"HH24:MI:SS') AS ahora`)) as Array<{
-      ahora: string;
-    }>;
-    const hoy = ahora.slice(0, 10);
-    const actual = cuerpo.id_cita ? await this.repositorio.una(db, sesion, cuerpo.id_cita) : undefined;
-    const previo = actual && planDe(actual);
-    const plan = {
-      idTutor: (sesion.soloLoMio ? sesion.idTutor : cuerpo.id_tutor) ?? previo?.idTutor ?? '0',
-      idAula: cuerpo.id_aula ?? previo?.idAula ?? '0',
-      idMateria: cuerpo.id_materia ?? previo?.idMateria ?? '0',
-      alumnos: cuerpo.alumnos ?? previo?.alumnos ?? [],
-      fecha: cuerpo.fecha ?? previo?.fecha,
-      inicio: cuerpo.hora_inicio ? aMinutos(cuerpo.hora_inicio) : previo?.inicio,
-      fin: cuerpo.hora_fin ? aMinutos(cuerpo.hora_fin) : previo?.fin,
-    };
-    if (plan.fecha === undefined || plan.inicio === undefined || plan.fin === undefined) {
-      throw falta(plan.fecha === undefined ? 'fecha' : 'hora_inicio', 'Indica la fecha y las horas.');
-    }
-    if (sesion.soloLoMio) {
-      // Antes de mirar nada: el choque diría el nombre y las horas de un alumno que no es suyo.
-      const alumnos = plan.alumnos.filter((id) => !previo?.alumnos.includes(id));
-      await this.pedidos.referencias(db, sesion, { alumnos });
-    }
-    const planes = await this.planes(db, plan as Plan, cuerpo.repeticion, hoy);
-    const reglas = await this.reglas.porFecha(
-      db,
-      planes.map(({ fecha }) => fecha),
-    );
-    const reglasDelDia = reglas.get(planes[0].fecha) as Reglas;
-    this.pedidos.horario(planes[0], reglasDelDia);
-    const revision = await this.ocupacion.revisar(db, sesion, planes, {
-      ahora,
-      permitePasado: permitePasado(sesion, planes.length),
-      ignorar: actual ? [actual.id_cita] : [],
-      cierre: reglasDelDia.hora_cierre,
-    });
-    const avisos = await this.avisos.de(db, planes, ahora);
-    const precio = (await this.precios.calcular(db, planes, reglas))(planes[0], planes[0].alumnos[0] ?? null);
-    const sinTarifa: Aviso = {
-      fecha: planes[0].fecha,
-      tipo: 'SIN_TARIFA',
-      mensaje: 'Todavía no hay una tarifa registrada para esta clase: no se podrá guardar',
-    };
-    return {
-      total_clases: planes.length,
-      precio_alumno: precio?.precio ?? null,
-      choques: revision.choques,
-      // Una hora pasada ya es choque: avisar además que es atrasada confunde.
-      avisos: [
-        ...(precio ? [] : [sinTarifa]),
-        ...avisos.filter(
-          ({ tipo, fecha }) =>
-            tipo !== 'ATRASADA' || !revision.choques.some((x) => x.tipo === 'PASADO' && x.fecha === fecha),
-        ),
-      ],
-      alternativas: revision.alternativas,
-    };
-  }
-
   /** Marca de clase atrasada, con su motivo. Nulo si la hora no pasó. */
   async atraso(
     { manager, sesion, ahora }: Turno,
@@ -165,7 +99,8 @@ export class CrearCitasService {
     return { atraso_motivo: motivo, atraso_por: sesion.idPersona, atraso_registrado: registrado };
   }
 
-  private async planes(
+  /** Las clases de un pedido, una por fecha. */
+  async planes(
     db: Parameters<ReglasService['vigente']>[0],
     base: Plan,
     repeticion: CambiosCitaAgendaDto['repeticion'],

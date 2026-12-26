@@ -5,7 +5,7 @@ import { conflicto, falta, regla, sinTransicion } from '../agenda.errores';
 import { aCentavos } from '../dominio/dinero';
 import { sumarMinutos } from '../dominio/fechas';
 import type { DescuentoDto } from '../dto/citas.dto';
-import type { AlumnoCierreDto, IniciarAgendaDto } from '../dto/dictado.dto';
+import type { AlumnoCierreDto, IniciarAgendaDto, NadieVinoAgendaDto } from '../dto/dictado.dto';
 import { UnionCobro } from '../union-cobro';
 import { pagoPorCargo } from './cancelar-citas.service';
 import { presentes } from './cita-plan';
@@ -46,6 +46,7 @@ export class DictadoService {
       if (ahora >= cita.fin) {
         throw conflicto('FECHA_PASADA', 'La hora de esta clase ya terminó. Coordinación la registra como dictada.');
       }
+      await this.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
       const abiertas = (await manager.query(
         `SELECT 1 FROM servicios_educativos.clase_por_hora WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA' LIMIT 1`,
         [cita.id_tutor],
@@ -68,7 +69,7 @@ export class DictadoService {
     });
   }
 
-  nadieVino(sesion: SesionAgenda, id: string, cuerpo: EnLugar<IniciarAgendaDto>, solicitud: SolicitudIdempotente) {
+  nadieVino(sesion: SesionAgenda, id: string, cuerpo: EnLugar<NadieVinoAgendaDto>, solicitud: SolicitudIdempotente) {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'nadie-vino', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, ahora, hoy } = turno;
@@ -80,7 +81,10 @@ export class DictadoService {
       if (sesion.soloLoMio && hoy !== fecha) {
         throw conflicto('FECHA_PASADA', 'Esta clase es de otro día. Pide a coordinación que la registre.');
       }
-      if (hoy !== fecha) await this.exigirPeriodoAbierto(turno, fecha);
+      await this.exigirPeriodoAbierto(turno, fecha);
+      if (hoy !== fecha && !cuerpo.atraso_motivo) {
+        throw falta('atraso_motivo', 'Esta clase es de otro día: escribe por qué se registra tarde.');
+      }
       await manager.query(
         `UPDATE servicios_educativos.cita_estudiante
             SET estado = 'FALTO', cargo = precio_si_falta, id_usuario_modificacion = $2 WHERE id_cita = $1 AND estado <> 'RETIRADO'`,
@@ -93,7 +97,7 @@ export class DictadoService {
           WHERE id_cita = $1`,
         [id, pagoPorCargo(cita, reglas), sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
       );
-      if (hoy !== fecha) await this.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
+      if (hoy !== fecha) await this.marcarAtraso(turno, id, cuerpo.atraso_motivo as string);
       await this.union.registrar(manager, {
         origen: 'FALTA',
         idCita: id,
@@ -202,6 +206,7 @@ export class DictadoService {
     await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
   }
 
+  /** También el mismo día: contabilidad pudo cerrar el mes antes de la última clase. */
   async exigirPeriodoAbierto({ manager }: Turno, fecha: string): Promise<void> {
     await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fecha]);
   }
