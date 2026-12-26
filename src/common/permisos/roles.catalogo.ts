@@ -50,7 +50,7 @@ const DOCUMENTOS_CONTABLES = [
   'CONTABILIDAD.PAGO_TUTOR',
   'CONTABILIDAD.PAGO_TUTOR_DETALLE',
 ];
-/** Vender, ver lo vendido por uno mismo y cerrar la propia caja. Leer la contabilidad se agrega aparte a quien le toque. */
+/** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
   'CAJA.MI_CIERRE.CERRAR',
   'CAJA.MIS_VENTAS.VER',
