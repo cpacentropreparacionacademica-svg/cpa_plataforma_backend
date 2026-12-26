@@ -104,7 +104,10 @@ describe('Lo que necesita la pantalla', () => {
       await tutor(otra, 'iniciar', { version: 1 });
       await abrir(otra, '19:02');
       await s.reloj('2027-03-02T09:00:00');
-      expect((await tutor(otra, 'cerrar', cuerpo)).body.data.hora_fin_real).toBe(lunes('19:02'));
+      expect(
+        (await tutor(otra, 'cerrar', { version: 2, alumnos: [pago(s.alumnos[0], { efectivo: '70.00' })] })).body.data
+          .hora_fin_real,
+      ).toBe(lunes('19:02'));
     });
   });
 

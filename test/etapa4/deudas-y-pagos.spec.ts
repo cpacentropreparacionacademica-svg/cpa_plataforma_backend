@@ -127,6 +127,9 @@ describe('Falta y cancelación tardía', () => {
     });
     const vista = await s.e.ok('get', `tutor/citas/${cita.id_cita}`, undefined, { usuario: s.ana });
     expect(vista).toMatchObject({ estado: 'CANCELADA', acciones: ['CORREGIR'] });
+    // No hubo clase, así que no hay hora de inicio: abrir el cierre no debe depender de ella.
+    const abierto = await s.e.ok('post', `tutor/citas/${cita.id_cita}/cierre`, {}, { usuario: s.ana, clave: clave() });
+    expect(abierto).toMatchObject({ hora_inicio_real: null, alumnos: [{ id: s.alumnos[0], debe: '35.00' }] });
     const corregida = await s.e.ok(
       'post',
       `tutor/citas/${cita.id_cita}/corregir`,
