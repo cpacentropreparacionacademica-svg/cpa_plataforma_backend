@@ -43,6 +43,7 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Un paquete se vende sin asiento y queda por confirmar. Sus horas ya se reservan, pero la clase no se confirma antes que él. Quien lo vendió o corrigió no lo confirma. Observado, no admite más reservas.
 - Lo que cobra un cajero entra a su caja al vender. Confirmar no la toca; corregir y anular dejan otro movimiento.
 - Un pago por QR se reparte entre clases, paquetes y recibos sin pasar de su total (`pagos-qr/reparto-qr.ts`; la base lo repite). Sin total escrito, el pago es lo declarado. Lo escrito solo lo corrige contabilidad.
+- Si un pago por QR no alcanza, con qué documentos se comparte y por cuánto lo ve solo quien tiene `CONTABILIDAD.DECLARACION.READ`; a los demás se les dice cuánto queda (`error.disponible`). Un comprobante sin letras ni números se rechaza (`referenciaDeQr`).
 - Pagar de más se admite solo con `queda_a_favor` igual a la diferencia (`exigirQuedaAFavor`). Nace con el asiento, en la cuenta de pasivo del alumno: no es ingreso.
 - El saldo a favor es ese pasivo más lo que un asiento manual haya dejado de más en su cuenta por cobrar (partidas negativas); `fn_partidas_a_favor` los junta. Nunca se usa solo: se elige, queda apartado al declararlo y se gasta al confirmar. No sirve para una clase anterior a ese dinero. Quien puede anular un cobro puede devolverlo en efectivo.
 - Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.

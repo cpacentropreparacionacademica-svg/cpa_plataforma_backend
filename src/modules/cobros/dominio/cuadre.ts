@@ -1,3 +1,4 @@
+import { HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { falta, regla } from '../../agenda/agenda.errores';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
@@ -58,9 +59,7 @@ export function cuadrarAlumno(
   const [efectivo, qr, debe] = [declarado.efectivo, declarado.qr, declarado.debe].map(aCentavos);
   const aFavor = aCentavos(declarado.saldo_a_favor);
   const minutos = declarado.minutos_paquete ?? 0;
-  const referencia = declarado.referencia_qr?.trim() || null;
-
-  if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.', index);
+  const referencia = referenciaDeQr(declarado.referencia_qr, qr, index);
   // Se descuenta el tiempo programado. Con un cargo del 50 %, la mitad; el minuto partido va entero.
   const tope = falto ? Math.ceil((minutosClase * precio) / Math.max(condiciones.precio, 1)) : minutosClase;
   if (minutos > (porCubrir > 0 ? tope : 0)) {
@@ -86,7 +85,7 @@ export function cuadrarAlumno(
     precio: aImporte(precio),
     efectivo: aImporte(efectivo),
     qr: aImporte(qr),
-    referencia_qr: qr > 0 ? referencia : null,
+    referencia_qr: referencia,
     minutos_paquete: minutos,
     valor_paquete: aImporte(paquete),
     saldo_a_favor: aImporte(aFavor),
@@ -132,6 +131,16 @@ export function exigirQuedaAFavor(
 
 const noCuadra = (mensaje: string, index: number, datos?: Record<string, string>): ErrorNegocio =>
   regla('DECLARACION_NO_CUADRA', 'alumnos', mensaje, index, datos);
+
+/** El comprobante de lo que se pagó por QR, o nada si no hubo. Sin letras ni números no identifica ningún pago. */
+export function referenciaDeQr(escrita: string | null | undefined, qr: number, index?: number): string | null {
+  if (qr <= 0) return null;
+  const referencia = escrita?.trim();
+  if (!referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.', index);
+  if (/[\p{L}\p{N}]/u.test(referencia)) return referencia;
+  const mensaje = 'El comprobante del QR debe tener letras o números. Cópialo como sale en el pago.';
+  throw new ErrorNegocio(HttpStatus.BAD_REQUEST, mensaje, { code: 'DATO_INVALIDO', field: 'referencia_qr', index });
+}
 
 /** La misma referencia escrita con espacios, guiones o minúsculas es el mismo pago. */
 export const normalizarReferencia = (referencia: string): string =>
