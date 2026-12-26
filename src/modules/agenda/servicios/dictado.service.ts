@@ -4,7 +4,6 @@ import type { Reglas } from '../dominio/tipos';
 import { conflicto, falta, regla, sinTransicion } from '../agenda.errores';
 import { aCentavos } from '../dominio/dinero';
 import { sumarMinutos } from '../dominio/fechas';
-import type { DescuentoDto } from '../dto/citas.dto';
 import type { AlumnoCierreDto, IniciarAgendaDto, NadieVinoAgendaDto } from '../dto/dictado.dto';
 import { UnionCobro } from '../union-cobro';
 import { pagoPorCargo } from './cancelar-citas.service';
@@ -20,7 +19,7 @@ export type EnLugar<T> = Omit<T, 'motivo_en_lugar'> & { motivo_en_lugar?: string
 
 const hora = (momento: string) => momento.slice(11, 16);
 
-/** Iniciar una clase, dejar constancia de que nadie vino y autorizar descuentos. */
+/** Iniciar una clase y dejar constancia de que nadie vino. */
 @Injectable()
 export class DictadoService {
   constructor(
@@ -105,37 +104,6 @@ export class DictadoService {
         motivoEnLugar: cuerpo.motivo_en_lugar ?? null,
         alumnos: null,
       });
-      return this.motor.vista(turno, id);
-    });
-  }
-
-  descontar(sesion: SesionAgenda, id: string, cuerpo: DescuentoDto, solicitud: SolicitudIdempotente) {
-    return this.motor.ejecutar(sesion, 'descontar', solicitud, { id, ...cuerpo }, async (turno) => {
-      const { manager } = turno;
-      const mensaje = 'La clase ya se cerró: primero debe observarse para cambiar su descuento.';
-      const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA', 'EN_CURSO'], mensaje);
-      const alumno = cita.alumnos.find((a) => a.id_estudiante === cuerpo.id_estudiante && a.estado !== 'RETIRADO');
-      if (!alumno) throw regla('REFERENCIA_INEXISTENTE', 'id_estudiante', 'Ese alumno no está en la clase.');
-      const quita = aCentavos(cuerpo.monto) === 0;
-      if (!quita && !cuerpo.motivo) throw falta('motivo', 'Escribe el motivo del descuento.');
-      if (aCentavos(cuerpo.monto) > aCentavos(alumno.precio)) {
-        throw regla('DESCUENTO_MAYOR_AL_PRECIO', 'monto', `El descuento no puede pasar de Bs ${alumno.precio}.`);
-      }
-      await manager.query(
-        `UPDATE servicios_educativos.cita_estudiante
-            SET descuento_monto = $3, descuento_motivo = $4, descuento_por = $5, id_usuario_modificacion = $6
-          WHERE id_cita = $1 AND id_estudiante = $2`,
-        [
-          id,
-          cuerpo.id_estudiante,
-          ...(quita ? [null, null, null] : [cuerpo.monto, cuerpo.motivo, sesion.idPersona]),
-          sesion.idPersona,
-        ],
-      );
-      await manager.query(`UPDATE servicios_educativos.cita SET id_usuario_modificacion = $2 WHERE id_cita = $1`, [
-        id,
-        sesion.idPersona,
-      ]);
       return this.motor.vista(turno, id);
     });
   }

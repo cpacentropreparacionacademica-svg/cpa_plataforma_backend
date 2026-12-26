@@ -22,6 +22,15 @@ export interface DeclaracionDeCita {
   observada: boolean;
 }
 
+/** Lo que decidió administración sobre la parte de una rebaja que pasa del límite. */
+export interface RebajaResuelta {
+  idCita: string;
+  idEstudiante: string;
+  aprobada: boolean;
+  idPersona: string;
+  motivo: string | null;
+}
+
 /** Para saber cuántos minutos de paquete tiene un alumno el día de esa clase. */
 export interface AlumnoDeCita {
   idCita: string;
@@ -43,6 +52,8 @@ export abstract class UnionCobro {
   abstract registrar(manager: EntityManager, hecho: HechoAgenda): Promise<void>;
   /** Se deshizo la cancelación que originó el cargo. Sin declaración, no hace nada. */
   abstract retirar(manager: EntityManager, idsCita: string[]): Promise<void>;
+  /** La clase ya se cerró: lo que estaba por autorizar pasa a descuento o a deuda. */
+  abstract resolverRebaja(manager: EntityManager, rebaja: RebajaResuelta): Promise<void>;
   abstract leer(db: Db, idsCita: string[]): Promise<Map<string, DeclaracionDeCita>>;
   /**
    * Minutos de paquete que cada alumno puede usar en cada cita, con la llave `llaveDeSaldo`.

@@ -11,7 +11,8 @@ export class ReglasService {
               r.minutos_antes_iniciar, r.minutos_espera_falta, r.horas_aviso_cancelacion,
               r.porcentaje_cobro_tardio::float8, r.porcentaje_pago_tardio::float8,
               r.duracion_minima_minutos, r.duracion_maxima_minutos,
-              r.serie_max_clases, r.serie_max_dias, r.minutos_para_deshacer, r.vigencia_paquete_dias
+              r.serie_max_clases, r.serie_max_dias, r.minutos_para_deshacer, r.vigencia_paquete_dias,
+              r.rebaja_maxima_porcentaje::float8
          FROM unnest($1::date[]) AS f
         CROSS JOIN LATERAL (
           SELECT * FROM servicios_educativos.agenda_regla

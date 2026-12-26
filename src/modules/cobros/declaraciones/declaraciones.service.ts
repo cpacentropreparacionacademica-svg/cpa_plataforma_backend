@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { AlumnoCierreDto } from '../../agenda/dto/dictado.dto';
-import { AlumnoDeCita, DeclaracionDeCita, HechoAgenda, UnionCobro } from '../../agenda/union-cobro';
+import { AlumnoDeCita, DeclaracionDeCita, HechoAgenda, RebajaResuelta, UnionCobro } from '../../agenda/union-cobro';
 import { aCentavos } from '../../agenda/dominio/dinero';
 import {
   anotarReferencia,
@@ -29,6 +29,7 @@ interface CitaDeclarada {
     descuento: string | null;
     descuento_motivo: string | null;
     descuento_por: string | null;
+    por_autorizar: string;
   }>;
 }
 
@@ -106,6 +107,36 @@ export class DeclaracionesService extends UnionCobro {
     }
   }
 
+  /** Otra versión con el mismo dinero: lo contado y las horas reservadas no cambian. */
+  async resolverRebaja(manager: EntityManager, rebaja: RebajaResuelta): Promise<void> {
+    const { idCita, idEstudiante, aprobada, idPersona, motivo } = rebaja;
+    const viva = await this.viva(manager, idCita);
+    if (!viva || viva.estado === 'CONFIRMADA') {
+      throw conflicto('TRANSICION_NO_PERMITIDA', 'La declaración de esta clase ya no admite cambios en su rebaja.');
+    }
+    await manager.query(`SELECT set_config('cpa.rebaja', $1, true), set_config('cpa.motivo', $2, true)`, [
+      aprobada ? 'REBAJA_APROBADA' : 'REBAJA_RECHAZADA',
+      motivo ?? '',
+    ]);
+    await manager.query(
+      `UPDATE contabilidad.declaracion_cobro SET version = version + 1, id_usuario_modificacion = $2 WHERE id_declaracion = $1`,
+      [viva.id, idPersona],
+    );
+    await manager.query(`SELECT set_config('cpa.rebaja', '', true), set_config('cpa.motivo', '', true)`);
+    await manager.query(
+      `INSERT INTO contabilidad.declaracion_alumno
+         (id_declaracion, version, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
+          debe, descuento, descuento_motivo, descuento_por, por_autorizar)
+       SELECT id_declaracion, version + 1, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
+              debe + CASE WHEN suya AND NOT $4 THEN por_autorizar ELSE 0 END,
+              descuento + CASE WHEN suya AND $4 THEN por_autorizar ELSE 0 END, descuento_motivo, descuento_por,
+              CASE WHEN suya THEN 0 ELSE por_autorizar END
+         FROM (SELECT *, id_estudiante = $3 AS suya FROM contabilidad.declaracion_alumno
+                WHERE id_declaracion = $1 AND version = $2) a`,
+      [viva.id, viva.version, idEstudiante, aprobada],
+    );
+  }
+
   async leer(db: Db, idsCita: string[]): Promise<Map<string, DeclaracionDeCita>> {
     if (!idsCita.length) return new Map();
     const filas = (await db.query(
@@ -137,6 +168,7 @@ export class DeclaracionesService extends UnionCobro {
           descuento: aCentavos(alumno.descuento),
           descuentoMotivo: alumno.descuento_motivo,
           descuentoPor: alumno.descuento_por,
+          porAutorizar: aCentavos(alumno.por_autorizar),
         },
       ]),
     );
@@ -161,7 +193,8 @@ export class DeclaracionesService extends UnionCobro {
       `SELECT c.id_tutor::text, c.inicio::date::text AS fecha, (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos,
               (SELECT json_agg(json_build_object('id', e.id_estudiante::text, 'precio', e.precio::text,
                         'precio_si_falta', e.precio_si_falta::text, 'cargo', e.cargo::text, 'descuento', e.descuento_monto::text,
-                        'descuento_motivo', e.descuento_motivo, 'descuento_por', e.descuento_por::text) ORDER BY e.id_cita_estudiante)
+                        'descuento_motivo', e.descuento_motivo, 'descuento_por', e.descuento_por::text,
+                        'por_autorizar', e.descuento_por_autorizar::text) ORDER BY e.id_cita_estudiante)
                  FROM servicios_educativos.cita_estudiante e WHERE e.id_cita = c.id_cita AND e.estado <> 'RETIRADO') AS alumnos
          FROM servicios_educativos.cita c WHERE c.id_cita = $1`,
       [idCita],
@@ -216,11 +249,12 @@ export class DeclaracionesService extends UnionCobro {
     await manager.query(
       `INSERT INTO contabilidad.declaracion_alumno
          (id_declaracion, version, id_estudiante, falta, precio, efectivo, qr, referencia_qr, minutos_paquete, valor_paquete,
-          debe, descuento, descuento_motivo, descuento_por)
+          debe, descuento, descuento_motivo, descuento_por, por_autorizar)
        SELECT $1, $2, x.id_estudiante, x.falta, x.precio, x.efectivo, x.qr, x.referencia_qr, x.minutos_paquete, x.valor_paquete,
-              x.debe, x.descuento, x.descuento_motivo, x.descuento_por
+              x.debe, x.descuento, x.descuento_motivo, x.descuento_por, x.por_autorizar
          FROM jsonb_to_recordset($3::jsonb) AS x(id_estudiante bigint, falta boolean, precio numeric, efectivo numeric, qr numeric,
-           referencia_qr text, minutos_paquete int, valor_paquete numeric, debe numeric, descuento numeric, descuento_motivo text, descuento_por bigint)`,
+           referencia_qr text, minutos_paquete int, valor_paquete numeric, debe numeric, descuento numeric, descuento_motivo text, descuento_por bigint,
+           por_autorizar numeric)`,
       [id, version, JSON.stringify(lineas)],
     );
   }

@@ -16,7 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import type { AlcanceSerie } from '../dominio/tipos';
-import { EsFecha, EsHora, EsId, EsImporte, EsMotivo } from './cuerpo.pipe';
+import { EsFecha, EsHora, EsId, EsMotivo } from './cuerpo.pipe';
 
 const ALCANCES = ['ESTA', 'SIGUIENTES', 'TODAS'];
 const MAXIMO_ALUMNOS = 30;
@@ -175,21 +175,4 @@ export class ReprogramarCitaAgendaDto extends ReprogramarCitaTutorDto {
   @ValidateIf((_, valor) => valor !== undefined)
   @EsId('Elige el tutor.')
   id_tutor?: string;
-}
-
-export class DescuentoDto {
-  @IsInt({ message: 'Falta la versión de la clase que estabas viendo.' })
-  version!: number;
-
-  @EsId('Elige el alumno.')
-  id_estudiante!: string;
-
-  @EsImporte('El descuento debe ser un importe con hasta dos decimales.')
-  monto!: string;
-
-  /** Vacío al quitar un descuento. El servicio lo exige si el monto es mayor que cero. */
-  @ValidateIf((_, valor) => typeof valor !== 'string' || valor.trim() !== '')
-  @IsOptional()
-  @EsMotivo('Escribe el motivo del descuento (de 3 a 200 letras).')
-  motivo?: string | null;
 }

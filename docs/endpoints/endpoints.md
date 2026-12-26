@@ -792,7 +792,7 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
 | `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
 | `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
-| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `PUT citas/:id/descuentos`, `feriados`, `GET choques-previos` | Coordinación y administración |
+| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
 
@@ -809,6 +809,9 @@ Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. De
 | `GET rendicion`, `GET rendicion/:id`, `POST rendicion/:id/cobros` | Efectivo en manos de cada tutor y faltantes |
 | `GET recibos/:id`, `POST recibos/:id/anular` | Recibos de cobro |
 | `GET` y `POST liquidaciones`, `POST liquidaciones/previa`, `POST liquidaciones/:id/aprobar`, `/pagar`, `/anular` | Pago a tutores |
+| `GET rebajas` | Rebajas por tutor: cuánto, quién, por qué y lo que falta autorizar |
 | `GET cobranza`, `GET cuadre` | Resumen y auxiliares contra el mayor |
+
+`PUT /api/{agenda,tutor}/citas/:id/descuentos`: precio acordado con un alumno antes de cerrar; al cerrar, `total_acordado` por alumno. Motivos en `/api/servicios_educativos/motivo-rebaja`.
 
 `GET /api/tutor/efectivo`: lo que el tutor tiene por rendir.

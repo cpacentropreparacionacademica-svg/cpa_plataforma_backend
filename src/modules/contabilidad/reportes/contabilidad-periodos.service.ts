@@ -209,16 +209,18 @@ export class ContabilidadPeriodosService {
   private async exigirCobrosRevisados(manager: EntityManager, periodo: Record<string, unknown>, motivo: string | null) {
     const [datos] = (await manager.query(
       `SELECT COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
-              COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int     AS observadas
-         FROM contabilidad.declaracion_cobro WHERE fecha BETWEEN $1::date AND $2::date`,
+              COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int     AS observadas,
+              COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno a
+                WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar
+         FROM contabilidad.declaracion_cobro d WHERE fecha BETWEEN $1::date AND $2::date`,
       [periodo.fecha_inicio, periodo.fecha_fin],
-    )) as Array<{ por_confirmar: number; observadas: number }>;
+    )) as Array<{ por_confirmar: number; observadas: number; rebajas_por_autorizar: number }>;
     if (!datos.observadas && (!datos.por_confirmar || motivo)) return;
     throw new ErrorNegocio(
       HttpStatus.CONFLICT,
       datos.observadas
         ? `El periodo ${periodo.codigo} tiene ${datos.observadas} cobro(s) observado(s). El tutor debe corregirlos antes del cierre.`
-        : `El periodo ${periodo.codigo} tiene ${datos.por_confirmar} cobro(s) por confirmar. Confírmalos o escribe por qué se cierra sin ellos.`,
+        : `El periodo ${periodo.codigo} tiene ${datos.por_confirmar} cobro(s) por confirmar${datos.rebajas_por_autorizar ? `, ${datos.rebajas_por_autorizar} con una rebaja por autorizar` : ''}. Confírmalos o escribe por qué se cierra sin ellos.`,
       { code: 'DECLARACIONES_PENDIENTES', field: datos.observadas ? undefined : 'motivo_pendientes', datos },
     );
   }

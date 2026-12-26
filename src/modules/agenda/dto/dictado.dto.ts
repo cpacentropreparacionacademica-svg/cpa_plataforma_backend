@@ -48,6 +48,21 @@ export class AlumnoCierreDto {
   @IsOptional()
   @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
   debe?: string;
+
+  /** Lo que se acordó cobrar en vez del precio de lista. Ausente: vale lo que ya estaba acordado. */
+  @IsOptional()
+  @EsImporte('El total acordado debe ser un importe con hasta dos decimales.')
+  total_acordado?: string | null;
+
+  /** Código de `configuracion.motivos_rebaja`. */
+  @IsOptional()
+  @IsString({ message: 'Elige el motivo de la rebaja.' })
+  @MaxLength(40, { message: 'Elige el motivo de la rebaja.' })
+  motivo_rebaja?: string | null;
+
+  @IsOptional()
+  @EsMotivo('Escribe por qué se rebaja (de 3 a 200 letras).')
+  detalle_rebaja?: string | null;
 }
 
 class ConAlumnosDto {

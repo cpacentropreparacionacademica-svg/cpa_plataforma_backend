@@ -15,6 +15,7 @@ import {
   Movimiento,
   permitePasado,
   planDe,
+  rebajaDe,
   seMueve,
   SIN_NOVEDAD,
 } from './cita-plan';
@@ -209,9 +210,8 @@ export class CambiarCitasService {
         const actual = antes.alumnos.find((alumno) => alumno.id_estudiante === id && alumno.estado !== 'RETIRADO');
         if (!actual) return nuevo(plan, id);
         if (!recalcula) return actual;
-        const { descuento_monto, descuento_motivo, descuento_por } = actual;
-        const alumno = { ...nuevo(plan, id), descuento_monto, descuento_motivo, descuento_por };
-        if (aCentavos(descuento_monto) > aCentavos(alumno.precio)) {
+        const alumno = { ...nuevo(plan, id), ...rebajaDe(actual) };
+        if (aCentavos(alumno.descuento_monto) > aCentavos(alumno.precio)) {
           throw regla(
             'DESCUENTO_MAYOR_AL_PRECIO',
             'hora_fin',

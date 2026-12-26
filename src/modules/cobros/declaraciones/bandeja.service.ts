@@ -11,7 +11,10 @@ import { Fila, instante, nombreDe } from '../cobros.comun';
 import { DeclaracionesLectura, SesionContable } from './declaraciones.lectura';
 
 const ESTADOS = ['POR_CONFIRMAR', 'OBSERVADA', 'CONFIRMADA', 'RETIRADA'];
-const FILTROS = ['desde', 'hasta', 'estado', 'id_tutor', 'page', 'limit', 'offset'];
+const FILTROS = ['desde', 'hasta', 'estado', 'id_tutor', 'rebaja', 'page', 'limit', 'offset'];
+
+const CON_REBAJA = (alias: string, columna: string) => `EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno r
+  WHERE r.id_declaracion = ${alias}.id_declaracion AND r.version = ${alias}.version AND r.${columna} > 0)`;
 
 export async function sesionContable(dataSource: DataSource, usuario: AuthUser | undefined): Promise<SesionContable> {
   const idPersona = String(usuario?.idPersona);
@@ -38,10 +41,19 @@ export class BandejaService {
       this.dataSource.query(
         `SELECT ${AHORA_INSTANTE} AS ahora, (SELECT COUNT(*)::int FROM contabilidad.declaracion_cobro d WHERE ${condicion}) AS total,
                 COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
-                COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int AS observadas
+                COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int AS observadas,
+                COUNT(*) FILTER (WHERE ${CON_REBAJA('declaracion_cobro', 'por_autorizar')})::int AS rebajas_por_autorizar
            FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
         valores,
-      ) as Promise<Array<{ ahora: string; total: number; por_confirmar: number; observadas: number }>>,
+      ) as Promise<
+        Array<{
+          ahora: string;
+          total: number;
+          por_confirmar: number;
+          observadas: number;
+          rebajas_por_autorizar: number;
+        }>
+      >,
       this.cuentas.mapa(this.dataSource),
     ]);
     const { ahora, total, ...pendientes } = resumen;
@@ -74,7 +86,7 @@ export class BandejaService {
         `SELECT a.version, json_agg(json_build_object('id', a.id_estudiante::text, 'nombre', ${nombreDe('p')}, 'falta', a.falta,
                   'precio', a.precio::text, 'efectivo', a.efectivo::text, 'qr', a.qr::text, 'referencia_qr', a.referencia_qr,
                   'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text, 'debe', a.debe::text,
-                  'descuento', a.descuento::text) ORDER BY a.id_estudiante) AS alumnos
+                  'descuento', a.descuento::text, 'por_autorizar', a.por_autorizar::text) ORDER BY a.id_estudiante) AS alumnos
            FROM contabilidad.declaracion_alumno a JOIN persona.persona p ON p.id_persona = a.id_estudiante
           WHERE a.id_declaracion = $1 GROUP BY a.version ORDER BY a.version`,
         [id],
@@ -102,6 +114,12 @@ export class BandejaService {
     if (query.id_tutor) {
       if (!/^[1-9]\d{0,17}$/.test(String(query.id_tutor))) throw parametro('id_tutor', 'Ese tutor no es válido.');
       agregar('d.id_tutor = $?', query.id_tutor);
+    }
+    if (query.rebaja) {
+      if (query.rebaja !== 'SI' && query.rebaja !== 'POR_AUTORIZAR') {
+        throw parametro('rebaja', 'Filtra por SI o POR_AUTORIZAR.');
+      }
+      partes.push(CON_REBAJA('d', query.rebaja === 'SI' ? 'descuento + r.por_autorizar' : 'por_autorizar'));
     }
     return { condicion: partes.join(' AND '), valores };
   }

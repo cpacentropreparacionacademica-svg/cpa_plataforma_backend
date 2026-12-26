@@ -14,6 +14,11 @@ export interface AlumnoFila {
   descuento_monto: string | null;
   descuento_motivo: string | null;
   descuento_por: string | null;
+  descuento_motivo_codigo: string | null;
+  descuento_autorizado: string | null;
+  descuento_rechazado: string | null;
+  descuento_resuelto_por: string | null;
+  descuento_resuelto_motivo: string | null;
 }
 
 /** La cita como está guardada. Las horas, `YYYY-MM-DDTHH:mm:ss` de La Paz. */
@@ -83,6 +88,11 @@ const TIPO_ALUMNO: Record<string, string> = {
   descuento_monto: 'numeric',
   descuento_motivo: 'text',
   descuento_por: 'bigint',
+  descuento_motivo_codigo: 'text',
+  descuento_autorizado: 'numeric',
+  descuento_rechazado: 'numeric',
+  descuento_resuelto_por: 'bigint',
+  descuento_resuelto_motivo: 'text',
 };
 const COLUMNAS = Object.keys(TIPO_COLUMNA);
 const ALTA = COLUMNAS.filter((columna) => !['estado', 'estado_registro'].includes(columna));

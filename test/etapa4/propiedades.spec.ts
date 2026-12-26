@@ -50,11 +50,14 @@ describe('Operaciones al azar', () => {
     const reparto = (id: string): Fila => {
       if (entero(1, 10) === 1) return { id, falta: true, debe: '52.50' };
       const minutos = uno([0, 0, 30, 37, 60, 90]);
-      const falta = 10500 - Math.round((10500 * minutos) / 90) + (entero(1, 25) === 1 ? 1 : 0);
+      // Lo acordado se envía siempre: al corregir reemplaza a lo anterior.
+      const acordado = 10500 - uno([0, 0, entero(1, 2100), entero(2101, 10500)]);
+      const falta = Math.max(acordado - Math.round((10500 * minutos) / 90), 0) + (entero(1, 25) === 1 ? 1 : 0);
       const efectivo = entero(0, falta);
       const qr = entero(0, falta - efectivo);
       return {
         ...{ id, minutos_paquete: minutos, efectivo: bs(efectivo), qr: bs(qr), debe: bs(falta - efectivo - qr) },
+        ...{ total_acordado: bs(acordado), motivo_rebaja: uno(['PROMOCION', 'HERMANOS']) },
         referencia_qr: qr ? `REF-${(referencia += 1)}` : null,
       };
     };
@@ -95,6 +98,20 @@ describe('Operaciones al azar', () => {
         );
         if (!viva) return;
         const declaracion = await s.leer(`declaraciones/${viva.id}`);
+        const pendiente = declaracion.alumnos.find((a: Fila) => Number(a.por_autorizar) > 0);
+        if (pendiente) {
+          anotar('confirmar', await s.confirmar(declaracion));
+          const [{ version }] = await s.e.sql(
+            `SELECT version_registro AS version FROM servicios_educativos.cita WHERE id_cita = $1`,
+            [declaracion.id_cita],
+          );
+          const aprobar = uno([true, false]);
+          const decision = { version, id_estudiante: pendiente.id, aprobar, motivo: 'Al azar' };
+          const sesion = { usuario: s.administracion, clave: clave() };
+          const ruta = `agenda/citas/${declaracion.id_cita}/rebajas/resolver`;
+          anotar(aprobar ? 'aprobar rebaja' : 'rechazar rebaja', await s.e.llamar('post', ruta, decision, sesion));
+          return;
+        }
         const efectivo = declaracion.alumnos.reduce(
           (t: number, a: Fila) => t + Math.round(Number(a.efectivo) * 100),
           0,
@@ -184,10 +201,20 @@ describe('Operaciones al azar', () => {
       },
     ];
 
+    /** La rebaja de la cita y la declarada son la misma, también por autorizar. */
+    const rebajasDistintas = () =>
+      s.e.sql(
+        `SELECT d.numero FROM contabilidad.declaracion_cobro d JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
+           JOIN servicios_educativos.cita_estudiante e ON e.id_cita = d.id_cita AND e.id_estudiante = a.id_estudiante
+          WHERE d.estado <> 'RETIRADA' AND NOT a.falta
+            AND (a.descuento + a.por_autorizar, a.por_autorizar) <> (COALESCE(e.descuento_monto, 0), e.descuento_por_autorizar)`,
+      );
+
     await operaciones[0]();
     for (let i = 1; i <= 300; i += 1) {
       await (i % 3 === 0 ? operaciones[0] : uno(operaciones))();
       if (i % 30 === 0) await s.cuadra();
+      if (i % 30 === 0) expect(await rebajasDistintas()).toEqual([]);
     }
     await s.cuadra();
     expect(await s.leer('cuadre')).toMatchObject({
@@ -211,6 +238,8 @@ describe('Operaciones al azar', () => {
       'anular recibo',
       'pagar',
       'revertir',
+      'aprobar rebaja',
+      'rechazar rebaja',
     ]) {
       expect(total[`${paso} ok`] ?? 0).toBeGreaterThan(0);
     }

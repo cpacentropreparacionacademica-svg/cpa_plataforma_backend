@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { aCentavos } from '../../agenda/dominio/dinero';
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
 import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
@@ -11,6 +11,8 @@ export interface AlumnoDeclarado extends AlumnoDelAsiento {
   minutos_paquete: number;
   descuento_motivo: string | null;
   descuento_por: string | null;
+  /** Precio de lista menos la rebaja. */
+  total_acordado: string;
 }
 
 export interface DeclaracionFila {
@@ -53,6 +55,10 @@ export interface SesionContable {
   confirma: boolean;
 }
 
+/** En centavos. */
+export const rebajaPendiente = ({ alumnos }: Pick<DeclaracionFila, 'alumnos'>): number =>
+  alumnos.reduce((total, { por_autorizar }) => total + aCentavos(por_autorizar), 0);
+
 /** `condicion` usa `d` y `c`. El costo de las horas es el real si ya se confirmó; si no, el que tendría ahora. */
 const consulta = (condicion: string, resto = '') => `
 WITH elegidas AS MATERIALIZED (
@@ -72,6 +78,7 @@ alumnos AS (
            'precio', a.precio::text, 'efectivo', a.efectivo::text, 'qr', a.qr::text, 'referencia_qr', a.referencia_qr,
            'minutos_paquete', a.minutos_paquete, 'valor_paquete', a.valor_paquete::text,
            'costo_paquete', COALESCE(costos.costo, 0)::numeric(12,2)::text, 'debe', a.debe::text, 'descuento', a.descuento::text,
+           'por_autorizar', a.por_autorizar::text, 'total_acordado', (a.precio - a.descuento - a.por_autorizar)::text,
            'descuento_motivo', a.descuento_motivo, 'descuento_por', CASE WHEN a.descuento_por IS NOT NULL THEN ${nombreDe('da')} END)
            ORDER BY ce.id_cita_estudiante) AS lista
     FROM elegidas e
@@ -135,11 +142,14 @@ export class DeclaracionesLectura {
     const { declarantes, id_transaccion, id_clase: _clase, ...declaracion } = fila;
     const abierta = fila.estado === 'POR_CONFIRMAR' || fila.estado === 'OBSERVADA';
     const suya = declarantes.includes(sesion.idPersona);
+    const porAutorizar = rebajaPendiente(fila);
+    const acciones = porAutorizar ? ['CONTAR', 'OBSERVAR'] : ['CONTAR', 'CONFIRMAR', 'OBSERVAR'];
     return {
       ...declaracion,
       id_asiento: id_transaccion,
       asiento_propuesto: abierta ? this.propuesta(fila, cuentas) : null,
-      acciones: abierta && sesion.confirma && !suya ? ['CONTAR', 'CONFIRMAR', 'OBSERVAR'] : [],
+      rebaja_por_autorizar: aImporte(porAutorizar),
+      acciones: abierta && sesion.confirma && !suya ? acciones : [],
     };
   }
 

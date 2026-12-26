@@ -7,7 +7,7 @@ Citas de uno o varios alumnos, series, choques, dictado y calendario por rango. 
 | Tabla              | Verdad que guarda                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `cita`             | Cuándo, dónde, con quién y en qué estado. `version_registro` sube con cualquier cambio                                          |
-| `cita_estudiante`  | Precio congelado, descuento, asistencia y cargo de cada alumno                                                                  |
+| `cita_estudiante`  | Precio congelado, rebaja, asistencia y cargo de cada alumno                                                                     |
 | `clase_por_hora`   | La clase **dictada**: horas reales. Nace al iniciar, una sola por cita, y de ahí se paga al tutor. No repite precios ni alumnos |
 | `agenda_ocupacion` | Quién está ocupado. La derivan triggers de `cita`, `cita_estudiante` y `clase_curso`; `ex_agenda_ocupacion` impide el choque    |
 | `cita_evento`      | Historial. Solo se agrega                                                                                                       |
@@ -42,3 +42,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - Quien escribe en `clase_por_hora` o `transaccion_venta` por una cita lo declara con `cpa.agenda_motor` en su transacción.
 - Orden de bloqueos: turno de la agenda, clases, alumno. `trg_agenda_turno` lo toma antes que las filas en toda tabla de la agenda; quien haga `SELECT … FOR UPDATE` sobre ellas llama antes a `fn_agenda_turno()`.
 - Anular una venta toma, en este orden, turno de la agenda, mercadería, asiento y turno de la caja. Vender toma los mismos sin la agenda, y cerrar la caja solo el último.
+
+## Precio acordado
+
+`RebajasService` es el único que escribe una rebaja. Se envía el total acordado y reemplaza al anterior. Hasta el límite vale en el momento; el resto lo calcula `fn_rebaja_por_autorizar` (078) y lo decide administración con `rebajas/resolver`. Si la clase ya se cerró, `UnionCobro.resolverRebaja` guarda otra versión de lo declarado.

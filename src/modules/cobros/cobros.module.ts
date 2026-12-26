@@ -19,6 +19,7 @@ import { PaquetesController } from './paquetes/paquetes.controller';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { PaquetesService } from './paquetes/paquetes.service';
 import { ReservasService } from './paquetes/reservas.service';
+import { RebajasLectura } from './reportes/rebajas.lectura';
 import { ReportesCobrosService } from './reportes/reportes.service';
 import { ReversionService } from './reversion.service';
 
@@ -43,6 +44,7 @@ import { ReversionService } from './reversion.service';
     LiquidacionesService,
     PaquetesLectura,
     PaquetesService,
+    RebajasLectura,
     ReglasService,
     ReportesCobrosService,
     ReservasService,

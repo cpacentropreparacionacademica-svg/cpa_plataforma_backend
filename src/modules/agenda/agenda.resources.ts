@@ -23,5 +23,6 @@ const recurso = (tabla: string, llave: string): ResourceConfig => {
 export const RECURSOS_AGENDA: ResourceConfig[] = [
   recurso('agenda_regla', 'id_agenda_regla'),
   recurso('motivo_cancelacion', 'id_motivo_cancelacion'),
+  recurso('motivo_rebaja', 'id_motivo_rebaja'),
   recurso('tarifa_clase', 'id_tarifa_clase'),
 ];

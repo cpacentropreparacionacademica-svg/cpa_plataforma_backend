@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { noEncontrado, regla, sinTransicion } from '../agenda.errores';
+import { aCentavos, aImporte } from '../dominio/dinero';
 import type {
   AlumnoCierreDto,
   BorradorCierreDto,
@@ -13,6 +14,7 @@ import { CitaFila, CitasRepository } from './citas.repository';
 import { DictadoService, EnLugar } from './dictado.service';
 import { conSegundos, HoraFinService } from './hora-fin.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
+import { RebajasService } from './rebajas.service';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
@@ -30,6 +32,7 @@ export class CierreService {
     private readonly union: UnionCobro,
     private readonly reglas: ReglasService,
     private readonly horas: HoraFinService,
+    private readonly rebajas: RebajasService,
   ) {}
 
   /**
@@ -60,7 +63,10 @@ export class CierreService {
           ...EN_BLANCO,
           ...(inicio ? {} : { falta: true, debe: alumno.cargo ?? '0.00' }),
           ...alumno,
-          ...previo?.find(({ id: idAlumno }) => idAlumno === alumno.id),
+          ...conRechazo(
+            previo?.find(({ id: idAlumno }) => idAlumno === alumno.id),
+            cita.estado === 'EN_CURSO' ? null : alumno.total_acordado,
+          ),
         })),
       };
     });
@@ -109,6 +115,7 @@ export class CierreService {
       );
       await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
       await this.asistencia(turno, id, cuerpo.alumnos);
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await manager.query(
         `UPDATE servicios_educativos.cita
             SET estado = 'POR_CONFIRMAR', fin_sin_confirmar = $2, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3,
@@ -142,6 +149,7 @@ export class CierreService {
         await this.dictado.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
         return this.declarar(turno, id, fin, cuerpo, 'FALTA');
       }
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await turno.manager.query(
         `UPDATE servicios_educativos.cita
             SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2 WHERE id_cita = $1`,
@@ -173,6 +181,7 @@ export class CierreService {
       await this.dictado.exigirPeriodoAbierto(turno, fecha);
       const idClase = await this.dictado.crearClase(turno, cita, desde, hasta);
       await this.asistencia(turno, id, cuerpo.alumnos);
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await manager.query(
         `UPDATE servicios_educativos.cita
             SET estado = 'POR_CONFIRMAR', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', inicio::date),
@@ -209,7 +218,9 @@ export class CierreService {
     origen: OrigenCobro = 'CLASE',
   ) {
     const { manager, sesion } = turno;
-    const enviado = JSON.stringify(cuerpo.alumnos);
+    const { alumnos } = await this.motor.vista(turno, id);
+    const acordado = new Map(alumnos.map((alumno) => [alumno.id, alumno.total_acordado]));
+    const enviado = JSON.stringify(cuerpo.alumnos.map((a) => ({ ...a, total_acordado: acordado.get(a.id) })));
     await manager.query(
       cuerpo.id_cierre
         ? `UPDATE servicios_educativos.cita_cierre SET hora_fin = $2, enviado = $3, borrador = NULL, fecha_envio = now() WHERE id_cierre = $1`
@@ -247,6 +258,14 @@ export class CierreService {
     )) as Array<{ alumnos: AlumnoCierreDto[] }>;
     return fila?.alumnos ?? null;
   }
+}
+
+/** Si administración rechazó parte de la rebaja, lo que se envió ya no suma: esa parte se debe. */
+function conRechazo(enviado: AlumnoCierreDto | undefined, acordado: string | null): AlumnoCierreDto | undefined {
+  if (!enviado?.total_acordado || enviado.falta || acordado === null) return enviado;
+  const rechazado = aCentavos(acordado) - aCentavos(enviado.total_acordado);
+  if (rechazado <= 0) return enviado;
+  return { ...enviado, total_acordado: acordado, debe: aImporte(aCentavos(enviado.debe) + rechazado) };
 }
 
 /** Un borrador puede estar a medias. */

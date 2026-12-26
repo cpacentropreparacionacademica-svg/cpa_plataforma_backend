@@ -37,7 +37,7 @@ export class AgendaConsultaService {
   ) {}
 
   async configuracion(sesion: SesionAgenda) {
-    const [tutores, aulas, materias, cancelacion, [hoy]] = (await Promise.all([
+    const [tutores, aulas, materias, cancelacion, rebaja, [hoy]] = (await Promise.all([
       this.dataSource.query(
         `SELECT t.id_tutor::text AS id, ${PERSONA('p')} AS nombre, COALESCE(k.color, 0) AS color
            FROM persona.persona_tutor t JOIN persona.persona p USING (id_persona)
@@ -60,10 +60,14 @@ export class AgendaConsultaService {
           WHERE ${ACTIVO('m')} ORDER BY orden, codigo`,
       ),
       this.dataSource.query(
+        `SELECT codigo AS valor, etiqueta, pide_detalle FROM servicios_educativos.motivo_rebaja m
+          WHERE ${ACTIVO('m')} ORDER BY orden, codigo`,
+      ),
+      this.dataSource.query(
         `SELECT ${AHORA_INSTANTE} AS ahora, ${AHORA}::date::text AS fecha,
                 (SELECT precio_hora::text FROM servicios_educativos.fn_tarifa_clase(NULL, NULL, NULL, ${AHORA}::date)) AS tarifa`,
       ),
-    ])) as [Fila[], Fila[], Fila[], Fila[], Array<{ ahora: string; fecha: string; tarifa: string | null }>];
+    ])) as [Fila[], Fila[], Fila[], Fila[], Fila[], Array<{ ahora: string; fecha: string; tarifa: string | null }>];
     return {
       ahora: hoy.ahora,
       id_tutor_propio: sesion.idTutor,
@@ -72,6 +76,7 @@ export class AgendaConsultaService {
       materias,
       motivos: MOTIVOS_CLASE.map((valor) => ({ valor, etiqueta: etiquetaOpcion(valor) })),
       motivos_cancelacion: cancelacion,
+      motivos_rebaja: rebaja,
       tarifa_hora: hoy.tarifa,
       reglas: await this.reglas.vigente(this.dataSource, hoy.fecha),
     };

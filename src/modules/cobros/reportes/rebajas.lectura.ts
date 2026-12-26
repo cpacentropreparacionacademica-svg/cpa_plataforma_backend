@@ -1,0 +1,86 @@
+import { Injectable } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { exigirFecha } from '../../../common/utils/fecha-negocio.util';
+import { leerPaginacion } from '../../../common/utils/payload-columnas.util';
+import { parametro } from '../../agenda/agenda.errores';
+import { Fila, instante, nombreDe } from '../cobros.comun';
+
+const FILTROS = ['desde', 'hasta', 'id_tutor', 'estado', 'page', 'limit', 'offset'];
+const ESTADOS = ['DENTRO_DEL_LIMITE', 'POR_AUTORIZAR', 'AUTORIZADA', 'RECHAZADA'];
+
+/** A quien faltó no se le rebaja, y una clase cancelada o movida no se cobra: no cuentan. */
+const REBAJAS = `
+  SELECT c.id_cita, c.version_registro, c.numero, c.inicio, c.id_tutor, c.id_materia_tree, c.estado AS estado_cita,
+         e.*, COALESCE(e.descuento_monto, 0) AS rebaja,
+         CASE WHEN e.descuento_por_autorizar > 0 THEN 'POR_AUTORIZAR' WHEN e.descuento_rechazado IS NOT NULL THEN 'RECHAZADA'
+              WHEN e.descuento_autorizado >= e.descuento_monto THEN 'AUTORIZADA' ELSE 'DENTRO_DEL_LIMITE' END AS estado_rebaja
+    FROM servicios_educativos.cita c
+    JOIN LATERAL (SELECT x.id_estudiante, x.precio, x.descuento_monto, x.descuento_por_autorizar, x.descuento_rechazado,
+                         x.descuento_autorizado, x.descuento_motivo, x.descuento_motivo_codigo, x.descuento_por, x.descuento_en,
+                         x.descuento_resuelto_por, x.descuento_resuelto_en, x.descuento_resuelto_motivo
+                    FROM servicios_educativos.cita_estudiante x
+                   WHERE x.id_cita = c.id_cita AND x.estado NOT IN ('FALTO', 'RETIRADO')
+                     AND (x.descuento_monto IS NOT NULL OR x.descuento_rechazado IS NOT NULL)) e ON true
+   WHERE c.estado_registro = 'Activo' AND c.estado NOT IN ('CANCELADA', 'REPROGRAMADA')
+     AND ($1::date IS NULL OR c.inicio >= $1) AND ($2::date IS NULL OR c.inicio < $2::date + 1)
+     AND ($3::bigint IS NULL OR c.id_tutor = $3)`;
+
+/** Qué se rebajó, quién y por qué. Va aparte del dinero que faltó: una rebaja no es un faltante. */
+@Injectable()
+export class RebajasLectura {
+  constructor(private readonly dataSource: DataSource) {}
+
+  async listar(query: Record<string, unknown>) {
+    const valores = this.filtros(query);
+    const { limit, offset } = leerPaginacion(query);
+    const elegidas = `WITH r AS (SELECT * FROM (${REBAJAS}) x WHERE $4::text IS NULL OR x.estado_rebaja = $4)`;
+    const sumas = `COUNT(*)::int AS rebajas, COALESCE(SUM(r.precio), 0)::numeric(12,2)::text AS precio_de_lista,
+      COALESCE(SUM(r.rebaja), 0)::numeric(12,2)::text AS rebajado,
+      COALESCE(SUM(r.descuento_por_autorizar), 0)::numeric(12,2)::text AS por_autorizar,
+      COALESCE(SUM(r.descuento_rechazado), 0)::numeric(12,2)::text AS rechazado`;
+    const [[totales], por_tutor, rebajas] = (await Promise.all([
+      this.dataSource.query(`${elegidas} SELECT ${sumas} FROM r`, valores),
+      this.dataSource.query(
+        `${elegidas} SELECT r.id_tutor::text AS id, ${nombreDe('p')} AS nombre, ${sumas}
+           FROM r JOIN persona.persona_tutor t USING (id_tutor) JOIN persona.persona p USING (id_persona)
+          GROUP BY r.id_tutor, p.id_persona ORDER BY SUM(r.rebaja) DESC, r.id_tutor`,
+        valores,
+      ),
+      this.dataSource.query(
+        `${elegidas} SELECT r.id_cita::text, r.version_registro AS version, r.numero AS numero_clase, r.estado_cita,
+                d.id_declaracion::text, d.numero AS numero_declaracion, r.inicio::date::text AS fecha,
+                json_build_object('id', r.id_tutor::text, 'nombre', ${nombreDe('pt')}) AS tutor,
+                json_build_object('id', r.id_estudiante::text, 'nombre', ${nombreDe('pe')}) AS alumno, m.nombre AS materia,
+                r.precio::text, (r.precio - r.rebaja)::text AS total_acordado, r.rebaja::text,
+                r.descuento_por_autorizar::text AS por_autorizar, r.descuento_rechazado::text AS rechazado, r.estado_rebaja AS estado,
+                r.descuento_motivo AS motivo, r.descuento_motivo_codigo AS motivo_rebaja, ${nombreDe('pp')} AS por,
+                ${instante('r.descuento_en')} AS en,
+                CASE WHEN r.descuento_resuelto_por IS NOT NULL THEN json_build_object('por', ${nombreDe('pr')},
+                  'en', ${instante('r.descuento_resuelto_en')}, 'motivo', r.descuento_resuelto_motivo) END AS resuelta
+           FROM r JOIN persona.persona_tutor t USING (id_tutor) JOIN persona.persona pt ON pt.id_persona = t.id_persona
+           JOIN persona.persona pe ON pe.id_persona = r.id_estudiante
+           JOIN servicios_educativos.materia_tree m ON m.id_tree = r.id_materia_tree
+           LEFT JOIN persona.persona pp ON pp.id_persona = r.descuento_por
+           LEFT JOIN persona.persona pr ON pr.id_persona = r.descuento_resuelto_por
+           LEFT JOIN contabilidad.declaracion_cobro d ON d.id_cita = r.id_cita AND d.estado <> 'RETIRADA'
+          ORDER BY r.inicio DESC, r.id_cita DESC, r.id_estudiante LIMIT ${Math.min(limit, 200)} OFFSET ${offset}`,
+        valores,
+      ),
+    ])) as [Fila[], Fila[], Fila[]];
+    return { totales, por_tutor, rebajas };
+  }
+
+  private filtros(query: Record<string, unknown>): unknown[] {
+    const ajeno = Object.keys(query).find((nombre) => !FILTROS.includes(nombre));
+    if (ajeno) throw parametro(ajeno.slice(0, 40), `El filtro ${ajeno.slice(0, 40)} no es válido aquí.`);
+    const { estado, id_tutor } = query;
+    if (estado && !ESTADOS.includes(String(estado))) throw parametro('estado', 'Ese estado no existe.');
+    if (id_tutor && !/^[1-9]\d{0,17}$/.test(String(id_tutor))) throw parametro('id_tutor', 'Ese tutor no es válido.');
+    return [
+      query.desde ? exigirFecha(query.desde, 'desde') : null,
+      query.hasta ? exigirFecha(query.hasta, 'hasta') : null,
+      id_tutor || null,
+      estado || null,
+    ];
+  }
+}

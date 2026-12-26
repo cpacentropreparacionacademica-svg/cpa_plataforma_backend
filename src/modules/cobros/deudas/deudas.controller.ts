@@ -6,6 +6,7 @@ import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
+import { RebajasLectura } from '../reportes/rebajas.lectura';
 import { ReportesCobrosService } from '../reportes/reportes.service';
 import { ReversionService } from '../reversion.service';
 import { CobrosService } from './cobros.service';
@@ -23,6 +24,7 @@ export class DeudasController {
     private readonly cobros: CobrosService,
     private readonly reportes: ReportesCobrosService,
     private readonly reversion: ReversionService,
+    private readonly rebajas: RebajasLectura,
   ) {}
 
   @Get('deudas')
@@ -84,6 +86,13 @@ export class DeudasController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.reversion.anularRecibo(String(solicitud.idUsuario), id, datos, solicitud);
+  }
+
+  /** Rebajas por tutor, con lo que falta autorizar. */
+  @Get('rebajas')
+  @RequirePermission('CONTABILIDAD.DECLARACION.READ')
+  rebajasPorTutor(@Query() query: Record<string, unknown>) {
+    return this.rebajas.listar(query);
   }
 
   @Get('cobranza')

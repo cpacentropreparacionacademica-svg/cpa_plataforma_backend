@@ -29,6 +29,8 @@ export interface AlumnoDelAsiento {
   costo_paquete: string;
   debe: string;
   descuento: string;
+  /** Solo en la propuesta: con algo por autorizar no se confirma. */
+  por_autorizar: string;
 }
 
 /**
@@ -61,7 +63,7 @@ export function lineasDeDeclaracion(
     ]),
     ...alumnos.map(({ id, debe }): [Concepto, string, number, number] => ['CXC_ALUMNO', id, aCentavos(debe), 0]),
     ['CXC_TUTOR', idTutor, Math.max(-diferencia, 0), 0],
-    ['DESCUENTO', null, suma('descuento'), 0],
+    ['DESCUENTO', null, suma('descuento') + suma('por_autorizar'), 0],
     ['INGRESO', null, 0, ingreso],
     ['SOBRANTE', null, 0, Math.max(diferencia, 0)],
   ];

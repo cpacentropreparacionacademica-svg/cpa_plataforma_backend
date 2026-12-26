@@ -21,7 +21,7 @@ import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { ReservasService } from '../paquetes/reservas.service';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
-import { DeclaracionesLectura, DeclaracionFila, SesionContable } from './declaraciones.lectura';
+import { DeclaracionesLectura, DeclaracionFila, rebajaPendiente, SesionContable } from './declaraciones.lectura';
 
 interface Contado {
   efectivo: string;
@@ -166,6 +166,13 @@ export class ConfirmacionService {
     fila: DeclaracionFila,
     cuerpo: ConfirmarDto,
   ): Promise<void> {
+    const rebaja = rebajaPendiente(fila);
+    if (rebaja) {
+      throw conflicto(
+        'REBAJA_POR_AUTORIZAR',
+        `La declaración ${fila.numero} tiene Bs ${aImporte(rebaja)} de rebaja por autorizar. Administración debe aprobarla o rechazarla.`,
+      );
+    }
     const contado = this.contado(fila, cuerpo);
     if (!contado) {
       throw regla('FALTA_CONTAR', 'efectivo_recibido', 'Anota primero cuánto efectivo y cuánto QR llegó de verdad.');

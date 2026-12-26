@@ -11,6 +11,8 @@ export interface Condiciones {
   descuento: number;
   descuentoMotivo: string | null;
   descuentoPor: string | null;
+  /** Parte del descuento que nadie autorizó todavía. */
+  porAutorizar: number;
 }
 
 export interface LineaDeclarada {
@@ -26,6 +28,7 @@ export interface LineaDeclarada {
   descuento: string;
   descuento_motivo: string | null;
   descuento_por: string | null;
+  por_autorizar: string;
 }
 
 /** Lo que cubren `minutos` de paquete, a precio de esta clase. Nunca más de lo que se debe. */
@@ -47,6 +50,7 @@ export function cuadrarAlumno(
   const precio = falto ? condiciones.precioSiFalta : condiciones.precio;
   // El descuento es de la clase dictada: si faltó, paga el cargo por falta sin rebaja.
   const descuento = falto ? 0 : condiciones.descuento;
+  const porAutorizar = falto ? 0 : condiciones.porAutorizar;
   const porCubrir = precio - descuento;
   const [efectivo, qr, debe] = [declarado.efectivo, declarado.qr, declarado.debe].map(aCentavos);
   const minutos = declarado.minutos_paquete ?? 0;
@@ -79,9 +83,10 @@ export function cuadrarAlumno(
     minutos_paquete: minutos,
     valor_paquete: aImporte(paquete),
     debe: aImporte(debe),
-    descuento: aImporte(descuento),
+    descuento: aImporte(descuento - porAutorizar),
     descuento_motivo: descuento ? condiciones.descuentoMotivo : null,
     descuento_por: descuento ? condiciones.descuentoPor : null,
+    por_autorizar: aImporte(porAutorizar),
   };
 }
 

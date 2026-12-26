@@ -20,7 +20,15 @@ export interface Fila {
   aula: Referencia;
   materia: Referencia;
   motivo: string;
-  alumnos: Array<Referencia & { precio: string; precio_si_falta: string; cargo: string | null; falta: boolean }>;
+  alumnos: Array<
+    Referencia & {
+      precio: string;
+      precio_si_falta: string;
+      cargo: string | null;
+      falta: boolean;
+      total_acordado: string | null;
+    }
+  >;
   hora_inicio_real: string | null;
   hora_fin_real: string | null;
   numero_clase: string | null;
@@ -68,11 +76,16 @@ alumnos AS (
            'id', e.id_estudiante::text, 'nombre', ${nombre('p')},
            'precio', e.precio::text, 'precio_si_falta', e.precio_si_falta::text, 'cargo', e.cargo::text,
            'descuento', CASE WHEN e.descuento_monto IS NOT NULL THEN json_build_object(
-             'monto', e.descuento_monto::text, 'motivo', e.descuento_motivo, 'autorizado_por', ${nombre('a')}) END,
+             'monto', e.descuento_monto::text, 'motivo', e.descuento_motivo, 'motivo_rebaja', e.descuento_motivo_codigo,
+             'por', ${nombre('a')}, 'en', ${instante('e.descuento_en')}, 'por_autorizar', e.descuento_por_autorizar::text,
+             'rechazado', e.descuento_rechazado::text,
+             'autorizado_por', CASE WHEN e.descuento_autorizado IS NOT NULL THEN ${nombre('ra')} END) END,
+           'total_acordado', CASE WHEN e.estado <> 'FALTO' THEN (e.precio - COALESCE(e.descuento_monto, 0))::text END,
            'falta', e.estado = 'FALTO') ORDER BY e.id_cita_estudiante) AS lista
     FROM servicios_educativos.cita_estudiante e
     JOIN persona.persona p ON p.id_persona = e.id_estudiante
     LEFT JOIN persona.persona a ON a.id_persona = e.descuento_por
+    LEFT JOIN persona.persona ra ON ra.id_persona = e.descuento_resuelto_por
    WHERE e.id_cita IN (SELECT id_cita FROM elegidas) AND e.estado <> 'RETIRADO'
    GROUP BY e.id_cita)
 SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::text,

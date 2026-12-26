@@ -23,6 +23,7 @@ import { OcupacionService } from './servicios/ocupacion.service';
 import { OperacionesService } from './servicios/operaciones.service';
 import { PedidoService } from './servicios/pedido.service';
 import { PreciosService } from './servicios/precios.service';
+import { RebajasService } from './servicios/rebajas.service';
 import { ReglasService } from './servicios/reglas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
@@ -50,6 +51,7 @@ import { UnionCobro } from './union-cobro';
     OperacionesService,
     PedidoService,
     PreciosService,
+    RebajasService,
     ReglasService,
     RevisarCitaService,
     SesionAgendaService,
