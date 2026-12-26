@@ -150,10 +150,15 @@ RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
                  WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
                    AND d.id_declaracion IS DISTINCT FROM p_declaracion), 0), 0)::numeric(12,2)
 $fn$;
+-- Igual, sin contar una clase. Repite la consulta: el calendario la llama por cada alumno y anidarla la hace tres veces más lenta.
 CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_a_favor(p_estudiante bigint, p_fecha date, p_cita bigint DEFAULT NULL)
 RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
-  SELECT contabilidad.fn_saldo_a_favor_sin(p_estudiante, p_fecha,
-    (SELECT d.id_declaracion FROM contabilidad.declaracion_cobro d WHERE d.id_cita = p_cita AND d.estado <> 'RETIRADA'))
+  SELECT GREATEST(
+    COALESCE((SELECT SUM(p.disponible) FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.fecha <= p_fecha), 0)
+    - COALESCE((SELECT SUM(a.saldo_a_favor) FROM contabilidad.declaracion_alumno a
+                  JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+                 WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
+                   AND (p_cita IS NULL OR d.id_cita IS DISTINCT FROM p_cita)), 0), 0)::numeric(12,2)
 $fn$;
 
 -- ── Una matrícula con cobro no se edita por fuera ────────────────────────────────────────
