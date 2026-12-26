@@ -58,6 +58,7 @@ export class CierreService {
         observacion: vista.declaracion?.observacion ?? vista.observacion,
         alumnos: vista.alumnos.map((alumno) => ({
           ...EN_BLANCO,
+          ...(inicio ? {} : { falta: true, debe: alumno.cargo ?? '0.00' }),
           ...alumno,
           ...previo?.find(({ id: idAlumno }) => idAlumno === alumno.id),
         })),
