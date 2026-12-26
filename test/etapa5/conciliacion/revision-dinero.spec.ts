@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import path from 'path';
 import { cuentaPorCodigo, unico } from '../../etapa1/datos';
 import { crearEntorno, Entorno, Fila } from '../../etapa1/entorno';
 import { crearPersonas, fijarHoy, Personas } from '../comun';
@@ -184,4 +186,40 @@ describe('Lo aprendido por error', () => {
       await e.sql(`SELECT 1 FROM contabilidad.transaccion WHERE sub_tipo_transaccion = 'CONCILIACION_BANCARIA'`),
     ).toEqual([]);
   });
+});
+
+it('repetir las migraciones con extractos, parejas, reglas y un mes cerrado no cambia nada', async () => {
+  const ana = await c.crearAlumno(e, 'Ana', 'Roca Peña');
+  const cobro = await c.movimientoDe(e, await c.cobrar(e, '2026-06-01', 40, ana));
+  const archivo = csv([['2026-06-01', '700001', 'QR DE HUGO TERRAZAS', 40]]);
+  await c.subir(e, cuenta, archivo, p.contador, { hasta: '2026-06-30' });
+  const [{ id }] = await c.movimientosDelBanco(e, cuenta);
+  expect((await emparejar([id], [cobro])).status).toBe(201);
+  expect((await enviar(`cuentas/${cuenta}/cerrar`, { mes: '2026-06', huella: (await resumen()).huella })).status).toBe(
+    201,
+  );
+  const tablas = [
+    'cuenta_bancaria',
+    'extracto_bancario',
+    'movimiento_banco',
+    'conciliacion_grupo',
+    'conciliacion_item',
+  ];
+  const foto = () =>
+    Promise.all(
+      [...tablas, 'conciliacion_regla', 'conciliacion_cierre', 'transaccion_movimiento_cuenta'].map((tabla) =>
+        e.sql(`SELECT to_jsonb(t) AS fila FROM contabilidad.${tabla} t ORDER BY to_jsonb(t)::text`),
+      ),
+    );
+  const antes = await foto();
+  expect(antes.every((filas) => filas.length > 0)).toBe(true);
+  for (const nombre of [
+    '084_conciliacion_bancaria',
+    '085_reglas_de_la_conciliacion',
+    '086_permisos_de_la_conciliacion',
+  ]) {
+    const sql = readFileSync(path.resolve(__dirname, '../../../docs/db/migrations', `${nombre}.sql`), 'utf8');
+    await e.db.transaction((manager) => manager.query(sql));
+  }
+  expect(await foto()).toEqual(antes);
 });
