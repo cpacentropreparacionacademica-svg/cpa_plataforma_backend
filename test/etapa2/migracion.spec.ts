@@ -159,6 +159,12 @@ it('repetir las migraciones no cambia nada', async () => {
     '055_cierre_de_caja.sql',
     '056_permisos_del_cierre_de_caja.sql',
     '057_vigencia_de_la_asignacion.sql',
+    '060_agenda_reglas_y_disponibilidad.sql',
+    '061_citas.sql',
+    '062_agenda_sin_choques.sql',
+    '063_permisos_de_la_agenda.sql',
+    '064_una_clase_un_registro.sql',
+    '065_tarifa_y_pago_por_hora.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

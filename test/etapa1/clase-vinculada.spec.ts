@@ -27,7 +27,7 @@ const enviar = (...items: Fila[]) => e.llamar('post', PARTE, { fecha: FECHA, ite
 const crearClase = (id_estudiante: number, desde = '15:00', hasta = '16:00', extra: Fila = {}) =>
   e.llamar('post', CLASE, {
     ...{ id_estudiante, id_tutor: escuela.id_tutor, id_aula: escuela.id_aula, motivo: 'APOYO' },
-    ...{ id_materia_tree: escuela.id_materia_tree, estado_operativo: 'CERRADA' },
+    ...{ id_materia_tree: escuela.id_materia_tree, estado_operativo: 'CERRADA', atraso_motivo: 'Se anotó después' },
     ...{ hora_llegada: `${FECHA}T${desde}`, hora_salida: `${FECHA}T${hasta}` },
     ...extra,
   });
@@ -143,7 +143,7 @@ it('registrar dos veces la misma clase se rechaza en su pantalla, en lote y por 
   expect(otra.body.message).toContain(`la clase ${clase}`);
   const registro = {
     ...{ id_estudiante: alumno, id_tutor: escuela.id_tutor, id_aula: escuela.id_aula, motivo: 'APOYO' },
-    ...{ id_materia_tree: escuela.id_materia_tree, estado_operativo: 'CERRADA' },
+    ...{ id_materia_tree: escuela.id_materia_tree, estado_operativo: 'CERRADA', atraso_motivo: 'Se anotó después' },
   };
   const dia = (hora: string) => ({
     ...registro,

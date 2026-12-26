@@ -16,6 +16,11 @@ export interface PermisoCatalogo {
    * permiso amplio equivalente: quien lo posee puede otorgar este, porque da menos.
    */
   propioDe?: string;
+  /**
+   * Permiso que habilita a otorgar este sin tenerlo. Solo para funciones que el dueño reservó
+   * a un rol operativo y que administración asigna pero no ejerce.
+   */
+  loOtorga?: string;
 }
 
 const ACCION = { create: 'Crear', read: 'Ver', update: 'Editar' } as const;
@@ -49,18 +54,46 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['PERSONAS.TUTOR.REGISTRAR', 'Dar de alta a un tutor con su persona'],
   ['PERSONAS.USUARIO.REGISTRAR', 'Crear el acceso de una persona'],
   ['REPORTERIA.CONTABILIDAD.READ', 'Exportar los movimientos contables'],
+  ['SERVICIOS_EDUCATIVOS.CITA.CANCEL', 'Cancelar citas de cualquier tutor'],
+  ['SERVICIOS_EDUCATIVOS.CITA.CREATE', 'Agendar citas de cualquier tutor'],
+  ['SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR', 'Iniciar o cerrar una clase en lugar del tutor, con motivo'],
+  ['SERVICIOS_EDUCATIVOS.CITA.READ', 'Ver el calendario de todos'],
+  ['SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA', 'Registrar una clase que ya pasó, con motivo'],
+  ['SERVICIOS_EDUCATIVOS.CITA.UPDATE', 'Mover y editar citas de cualquier tutor'],
+  ['SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR', 'Autorizar el descuento de un alumno en una clase'],
+  ['SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE', 'Editar disponibilidad y bloqueos de tutores y aulas'],
+  ['SERVICIOS_EDUCATIVOS.FERIADO.UPDATE', 'Registrar feriados'],
   ['SISTEMA.USUARIOS.RESET_PASSWORD', 'Asignar una clave temporal a otra persona'],
   [
     'TUTORIA.ASISTENCIA.REGISTRAR',
     'Marcar asistencia en mis cursos',
     'SERVICIOS_EDUCATIVOS.ASISTENCIA_CLASE_CURSO.CREATE',
   ],
+  ['TUTORIA.CITAS.CANCELAR', 'Cancelar mis citas', 'SERVICIOS_EDUCATIVOS.CITA.CANCEL'],
+  ['TUTORIA.CITAS.CREAR', 'Agendar mis citas', 'SERVICIOS_EDUCATIVOS.CITA.CREATE'],
+  ['TUTORIA.CITAS.DICTAR', 'Iniciar y cerrar mis citas', 'SERVICIOS_EDUCATIVOS.CITA.UPDATE'],
+  ['TUTORIA.CITAS.EDITAR', 'Mover y editar mis citas', 'SERVICIOS_EDUCATIVOS.CITA.UPDATE'],
+  ['TUTORIA.CITAS.VER', 'Ver mi calendario', 'SERVICIOS_EDUCATIVOS.CITA.READ'],
   ['TUTORIA.CLASES.CERRAR', 'Cerrar mis clases', 'SERVICIOS_EDUCATIVOS.CLASE_POR_HORA.UPDATE'],
   ['TUTORIA.CLASES.VER', 'Ver mis clases', 'SERVICIOS_EDUCATIVOS.CLASE_POR_HORA.READ'],
+  [
+    'TUTORIA.DISPONIBILIDAD.EDITAR',
+    'Editar mi disponibilidad y mis bloqueos',
+    'SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE',
+  ],
   ['TUTORIA.ESTUDIANTES.VER', 'Ver a mis estudiantes', 'PERSONAS.PERSONA_ESTUDIANTE.READ'],
   ['TUTORIA.HORARIOS.VER', 'Ver mis cursos y horarios', 'SERVICIOS_EDUCATIVOS.HORARIOS.READ'],
   ['TUTORIA.PAGOS.VER', 'Ver mis pagos', 'CONTABILIDAD.PAGO_TUTOR.READ'],
 ];
+
+/**
+ * «Solo coordinación» dicta en lugar del tutor y registra lo que ya pasó. Administración puede nombrar a quien coordina,
+ * aunque no tenga esa función.
+ */
+const LO_OTORGA: Record<string, string> = {
+  'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR': 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
+  'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA': 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
+};
 
 /** Los de seguridad no siguen el patrón MODULO.TABLA.ACCION. */
 const DESCRIPCION_SISTEMA: Record<string, string> = {
@@ -83,7 +116,7 @@ function construir(): Map<string, PermisoCatalogo> {
     }
   }
   for (const [codigo, descripcion, propioDe] of ESPECIFICOS) {
-    catalogo.set(codigo, { codigo, descripcion, modulo: codigo.split('.')[0], propioDe });
+    catalogo.set(codigo, { codigo, descripcion, modulo: codigo.split('.')[0], propioDe, loOtorga: LO_OTORGA[codigo] });
   }
   return catalogo;
 }
@@ -95,6 +128,6 @@ export const esPermisoPropio = (codigo: string): boolean => PERMISOS.get(codigo)
 /** ¿Lo que alguien posee alcanza para dar este permiso? El amplio contiene al propio. */
 export function cubre(poseidos: ReadonlySet<string>, codigo: string): boolean {
   if (poseidos.has(codigo)) return true;
-  const amplio = PERMISOS.get(codigo)?.propioDe;
-  return amplio !== undefined && poseidos.has(amplio);
+  const permiso = PERMISOS.get(codigo);
+  return [permiso?.propioDe, permiso?.loOtorga].some((amplio) => amplio !== undefined && poseidos.has(amplio));
 }
