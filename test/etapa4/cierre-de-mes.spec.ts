@@ -1,4 +1,4 @@
-import { LUNES } from '../etapa3/agenda';
+import { clave, LUNES } from '../etapa3/agenda';
 import { Cobros, crearCobros, error } from './cobros';
 
 jest.setTimeout(240000);
@@ -66,5 +66,32 @@ describe('Cerrar el mes con cobros sin revisar', () => {
     await s.confirmar(await s.dictar([{ id: s.alumnos[0], efectivo: '105.00' }], { fecha: LUNES }));
     expect((await cerrar({ motivo_pendientes: 'Sobra' })).status).toBeLessThan(300);
     expect(await estado()).toEqual({ estado: 'CERRADO', n: null, motivo: null });
+  });
+
+  it('la del día 1 que empezó el último del mes anterior se declara, se asienta y se paga en ese mes', async () => {
+    const [a] = s.alumnos;
+    await s.e.sql(`UPDATE servicios_educativos.agenda_regla SET hora_apertura = '00:00', hora_cierre = '23:59'`);
+    await s.reloj('2027-03-31T20:00:00');
+    const cita = await s.crear({ fecha: '2027-04-01', hora_inicio: '00:00', hora_fin: '01:00' });
+    const como = { usuario: s.ana };
+    await s.reloj('2027-03-31T23:50:00');
+    await s.e.ok('post', `tutor/citas/${cita.id_cita}/iniciar`, { version: 1 }, { ...como, clave: clave() });
+    await s.reloj('2027-04-01T00:50:00');
+    const alumnos = [{ id: a, falta: false, total_acordado: '60', motivo_rebaja: 'PROMOCION', efectivo: '60.00' }];
+    await s.e.ok('post', `tutor/citas/${cita.id_cita}/cerrar`, { version: 2, alumnos }, { ...como, clave: clave() });
+
+    const declarada = await s.declaracion(cita.id_cita);
+    expect(declarada).toMatchObject({ fecha: '2027-03-31', asiento_propuesto: { fecha: '2027-03-31' } });
+    expect((await cerrar()).body.error).toMatchObject({ code: 'DECLARACIONES_PENDIENTES', por_confirmar: 1 });
+    expect((await s.confirmar(declarada)).body.data).toMatchObject({ fecha_contable: '2027-03-31' });
+    const previa = (desde: string, hasta: string) =>
+      s.contaOk('liquidaciones/previa', { id_tutor: s.tutorAna, desde, hasta });
+    // Una hora entera, una sola vez: en marzo y no en abril.
+    expect((await previa('2027-03-01', '2027-03-31')).clases).toMatchObject([
+      { fecha: '2027-03-31', segundos: 3600, importe: '45.00' },
+    ]);
+    expect((await previa('2027-04-01', '2027-04-01')).clases).toEqual([]);
+    expect((await s.leer('rebajas?desde=2027-03-31&hasta=2027-03-31')).totales).toMatchObject({ rebajado: '10.00' });
+    expect((await cerrar()).status).toBeLessThan(300);
   });
 });

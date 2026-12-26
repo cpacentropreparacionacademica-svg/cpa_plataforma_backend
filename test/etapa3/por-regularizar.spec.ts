@@ -184,7 +184,12 @@ describe('Clases en curso que nadie cerró', () => {
     const [{ id_periodo }] = await periodo('2027-04', null);
     await s.reloj('2027-05-01T00:50:00');
     const cerrarMes = () =>
-      s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, { usuario: s.contador });
+      s.e.llamar(
+        'post',
+        `contabilidad/reportes/periodos/${id_periodo}/cerrar`,
+        { motivo_pendientes: 'Se confirma el lunes' },
+        { usuario: s.contador },
+      );
     expect((await cerrarMes()).status).toBe(409);
     expect((await tutor(cita, 'cerrar', { version: 2, alumnos: alumnos('70.00') })).status).toBe(200);
     expect((await cerrarMes()).status).toBeLessThan(300);

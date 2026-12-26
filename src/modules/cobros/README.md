@@ -36,6 +36,7 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 - Cobrar de menos es deuda. La rebaja es la acordada con el alumno y vive en `cita_estudiante`; lo que pasa del límite (`agenda_regla.rebaja_maxima_porcentaje`) queda en `por_autorizar` y la declaración no se confirma hasta que administración lo aprueba (descuento) o lo rechaza (deuda). No cambia el pago al tutor.
 - El QR que no coincide se observa; nunca se confirma por otro importe.
 - Los minutos se reservan al cerrar y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
+- Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
 - Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
 - Quien declaró no confirma, y nadie liquida lo suyo.
 - Nada se edita. `ReversionService` se engancha a la anulación de asientos: anular desde el libro o desde aquí hace lo mismo.

@@ -19,6 +19,7 @@ import { ReservasService } from '../paquetes/reservas.service';
 
 interface CitaDeclarada {
   id_tutor: string;
+  /** El día en que empezó de verdad: puede ser el anterior si es a medianoche. */
   fecha: string;
   minutos: number;
   alumnos: Array<{
@@ -38,6 +39,7 @@ interface Viva {
   numero: string;
   version: number;
   estado: string;
+  fecha: string;
 }
 
 /**
@@ -64,7 +66,7 @@ export class DeclaracionesService extends UnionCobro {
       manager,
       cita.alumnos.map(({ id }) => id),
     );
-    const documento = (id: string) => ({ id, fecha: cita.fecha, idPersona: hecho.idPersona });
+    const documento = (id: string) => ({ id, fecha: previa?.fecha ?? cita.fecha, idPersona: hecho.idPersona });
     if (previa) {
       await this.reservas.liberar(manager, documento(previa.id));
       await soltarReferencias(manager, previa.numero);
@@ -140,7 +142,7 @@ export class DeclaracionesService extends UnionCobro {
   async leer(db: Db, idsCita: string[]): Promise<Map<string, DeclaracionDeCita>> {
     if (!idsCita.length) return new Map();
     const filas = (await db.query(
-      `SELECT d.id_cita::text, d.id_declaracion::text AS id, d.numero, d.version, d.observacion, d.estado, n.numero AS numero_asiento
+      `SELECT d.id_cita::text, d.id_declaracion::text AS id, d.numero, d.version, d.observacion, d.estado, d.fecha::text AS fecha, n.numero AS numero_asiento
          FROM contabilidad.declaracion_cobro d LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
         WHERE d.id_cita = ANY ($1::bigint[]) AND d.estado <> 'RETIRADA'`,
       [idsCita],
@@ -190,13 +192,15 @@ export class DeclaracionesService extends UnionCobro {
 
   private async cita(db: Db, idCita: string): Promise<CitaDeclarada> {
     const [cita] = (await db.query(
-      `SELECT c.id_tutor::text, c.inicio::date::text AS fecha, (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos,
+      `SELECT c.id_tutor::text, COALESCE(k.hora_llegada, c.inicio)::date::text AS fecha,
+              (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos,
               (SELECT json_agg(json_build_object('id', e.id_estudiante::text, 'precio', e.precio::text,
                         'precio_si_falta', e.precio_si_falta::text, 'cargo', e.cargo::text, 'descuento', e.descuento_monto::text,
                         'descuento_motivo', e.descuento_motivo, 'descuento_por', e.descuento_por::text,
                         'por_autorizar', e.descuento_por_autorizar::text) ORDER BY e.id_cita_estudiante)
                  FROM servicios_educativos.cita_estudiante e WHERE e.id_cita = c.id_cita AND e.estado <> 'RETIRADO') AS alumnos
-         FROM servicios_educativos.cita c WHERE c.id_cita = $1`,
+         FROM servicios_educativos.cita c LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
+        WHERE c.id_cita = $1`,
       [idCita],
     )) as CitaDeclarada[];
     if (!cita) throw noEncontrado('No se encontró la clase.');
@@ -205,7 +209,7 @@ export class DeclaracionesService extends UnionCobro {
 
   private async viva(db: Db, idCita: string): Promise<Viva | undefined> {
     const [viva] = (await db.query(
-      `SELECT id_declaracion::text AS id, numero, version, estado FROM contabilidad.declaracion_cobro
+      `SELECT id_declaracion::text AS id, numero, version, estado, fecha::text AS fecha FROM contabilidad.declaracion_cobro
         WHERE id_cita = $1 AND estado <> 'RETIRADA' FOR UPDATE`,
       [idCita],
     )) as Viva[];
@@ -219,7 +223,7 @@ export class DeclaracionesService extends UnionCobro {
     cita: CitaDeclarada,
     previa: Viva | undefined,
   ): Promise<Viva> {
-    const devuelve = 'RETURNING id_declaracion::text AS id, numero, version, estado';
+    const devuelve = 'RETURNING id_declaracion::text AS id, numero, version, estado, fecha::text AS fecha';
     const guardada = previa
       ? await manager.query(
           `UPDATE contabilidad.declaracion_cobro

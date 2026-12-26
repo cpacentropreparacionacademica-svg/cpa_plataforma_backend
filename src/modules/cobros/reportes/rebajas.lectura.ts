@@ -10,11 +10,12 @@ const ESTADOS = ['DENTRO_DEL_LIMITE', 'POR_AUTORIZAR', 'AUTORIZADA', 'RECHAZADA'
 
 /** A quien faltó no se le rebaja, y una clase cancelada o movida no se cobra: no cuentan. */
 const REBAJAS = `
-  SELECT c.id_cita, c.version_registro, c.numero, c.inicio, c.id_tutor, c.id_materia_tree, c.estado AS estado_cita,
+  SELECT c.id_cita, c.version_registro, c.numero, COALESCE(k.hora_llegada, c.inicio) AS inicio, c.id_tutor, c.id_materia_tree, c.estado AS estado_cita,
          e.*, COALESCE(e.descuento_monto, 0) AS rebaja,
          CASE WHEN e.descuento_por_autorizar > 0 THEN 'POR_AUTORIZAR' WHEN e.descuento_rechazado IS NOT NULL THEN 'RECHAZADA'
               WHEN e.descuento_autorizado >= e.descuento_monto THEN 'AUTORIZADA' ELSE 'DENTRO_DEL_LIMITE' END AS estado_rebaja
     FROM servicios_educativos.cita c
+    LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
     JOIN LATERAL (SELECT x.id_estudiante, x.precio, x.descuento_monto, x.descuento_por_autorizar, x.descuento_rechazado,
                          x.descuento_autorizado, x.descuento_motivo, x.descuento_motivo_codigo, x.descuento_por, x.descuento_en,
                          x.descuento_resuelto_por, x.descuento_resuelto_en, x.descuento_resuelto_motivo
@@ -22,7 +23,7 @@ const REBAJAS = `
                    WHERE x.id_cita = c.id_cita AND x.estado NOT IN ('FALTO', 'RETIRADO')
                      AND (x.descuento_monto IS NOT NULL OR x.descuento_rechazado IS NOT NULL)) e ON true
    WHERE c.estado_registro = 'Activo' AND c.estado NOT IN ('CANCELADA', 'REPROGRAMADA')
-     AND ($1::date IS NULL OR c.inicio >= $1) AND ($2::date IS NULL OR c.inicio < $2::date + 1)
+     AND ($1::date IS NULL OR COALESCE(k.hora_llegada, c.inicio) >= $1) AND ($2::date IS NULL OR COALESCE(k.hora_llegada, c.inicio) < $2::date + 1)
      AND ($3::bigint IS NULL OR c.id_tutor = $3)`;
 
 /** Qué se rebajó, quién y por qué. Va aparte del dinero que faltó: una rebaja no es un faltante. */

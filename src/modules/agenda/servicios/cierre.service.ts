@@ -136,8 +136,8 @@ export class CierreService {
     return this.motor.ejecutar(sesion, 'corregir', solicitud, { id, ...cuerpo }, async (turno) => {
       const mensaje = 'Solo se corrige una clase observada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA', 'CANCELADA'], mensaje);
-      await this.dictado.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
       const vista = await this.motor.vista(turno, id);
+      await this.dictado.exigirPeriodoAbierto(turno, (vista.hora_inicio_real ?? cita.inicio).slice(0, 10));
       const fin = vista.hora_fin_real ?? cita.fin;
       const cancelada = cita.estado === 'CANCELADA';
       if (cancelada && !(await this.cargoObservado(turno, id))) throw sinTransicion(mensaje);

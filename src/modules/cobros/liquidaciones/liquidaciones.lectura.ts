@@ -35,14 +35,14 @@ export interface LiquidacionFila {
 
 /**
  * Lo que se le debe pagar y todavía no está en otra liquidación, con la tarifa que se congeló al
- * agendar. Con calendario, solo lo que contabilidad ya confirmó: hasta entonces puede observarse.
+ * agendar y en el día en que la clase empezó de verdad. Con calendario, solo lo que contabilidad ya confirmó: hasta entonces puede observarse.
  */
 const PENDIENTES = `
-  SELECT v.id_cita::text, v.id_clase::text, c.numero AS numero_clase, v.concepto, COALESCE(c.inicio, v.hora_llegada)::date::text AS fecha,
+  SELECT v.id_cita::text, v.id_clase::text, c.numero AS numero_clase, v.concepto, v.hora_llegada::date::text AS fecha,
          v.segundos, v.tarifa_hora_actual::text AS tarifa_hora, v.importe::text,
          COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN}, v.id_cita IS NOT NULL AS con_calendario
     FROM contabilidad.v_pendientes_pago_tutor v LEFT JOIN servicios_educativos.cita c USING (id_cita)
-   WHERE v.id_tutor = $1 AND COALESCE(c.inicio, v.hora_llegada)::date BETWEEN $2 AND $3
+   WHERE v.id_tutor = $1 AND v.hora_llegada::date BETWEEN $2 AND $3
      AND CASE WHEN v.id_cita IS NULL THEN v.segundos > 0 ELSE v.confirmada END
    ORDER BY 5, 2`;
 
@@ -122,7 +122,7 @@ export class LiquidacionesLectura {
     const [clases, faltantes] = await Promise.all([
       db.query(
         `SELECT d.id_cita::text, d.id_clase::text, c.numero AS numero_clase, d.concepto,
-                COALESCE(c.inicio, k.hora_llegada)::date::text AS fecha, d.segundos, d.tarifa_hora_aplicada::text AS tarifa_hora,
+                COALESCE(k.hora_llegada, c.inicio)::date::text AS fecha, d.segundos, d.tarifa_hora_aplicada::text AS tarifa_hora,
                 d.importe::text, COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN},
                 to_char(k.hora_llegada, 'HH24:MI:SS') AS hora_inicio_real, to_char(k.hora_salida, 'HH24:MI:SS') AS hora_fin_real
            FROM contabilidad.pago_tutor_detalle d
