@@ -89,8 +89,8 @@ it('cerrar el mes mientras se vende y se anula: nada queda a medias', async () =
 });
 
 describe('Partes con las mismas filas en distinto orden', () => {
-  const enviar = (filas: Fila[]) =>
-    veces(24, (i) => e.llamar('post', PARTE, { fecha: '2026-07-12', items: i % 2 ? filas : [...filas].reverse() }));
+  const enviar = (filas: Fila[], fecha = (_i: number) => '2026-07-12') =>
+    veces(24, (i) => e.llamar('post', PARTE, { fecha: fecha(i), items: i % 2 ? filas : [...filas].reverse() }));
 
   it('sobre clases existentes: un solo parte las cobra y nadie espera en círculo', async () => {
     const clases = [];
@@ -119,6 +119,8 @@ describe('Partes con las mismas filas en distinto orden', () => {
         cxc: 10,
       });
     }
-    expect(resumen(await enviar(filas))).toEqual({ '201': 24 });
+    // Cada parte es de otro día: el mismo día y hora sería la misma clase.
+    const otroDia = (i: number) => `2026-07-${String(i + 1).padStart(2, '0')}`;
+    expect(resumen(await enviar(filas, otroDia))).toEqual({ '201': 24 });
   });
 });

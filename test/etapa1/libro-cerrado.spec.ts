@@ -161,7 +161,12 @@ describe('Parte de clases', () => {
   });
 
   it('sin precio, lo cobrado es el total aunque no se divida exacto', async () => {
-    const { registros } = await registrarClase({ cantidad: 3, efectivo: 100 });
+    const { registros } = await registrarClase({
+      cantidad: 3,
+      efectivo: 100,
+      hora_ingreso: '10:00',
+      hora_salida: '13:00',
+    });
     expect(registros[0].monto_total).toBe(100);
   });
 
