@@ -30,6 +30,8 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
 
   ux_venta_vigente_por_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_ingreso' },
   ck_clase_cobrada_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
+  ck_clase_repetida: { code: 'CLASE_YA_REGISTRADA', status: 409, field: 'hora_llegada' },
+  ck_clase_vigente: { code: 'CONFLICTO', status: 409, field: 'id_clase_por_hora' },
   ck_clase_en_aula: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_aula' },
 
   // Clases

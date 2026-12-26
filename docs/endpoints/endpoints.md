@@ -513,6 +513,13 @@ POST /api/contabilidad/venta-clase/registrar
 POST /api/contabilidad/venta-clase/registrar-batch
 ```
 
+## Clases que ya estaban registradas
+
+- Si la fila coincide con una clase registrada y sin cobrar (alumno, tutor, inicio y fin), se cobra esa y no se crea otra. `clase_por_hora` trae la existente y `warnings` lo avisa. Anular la venta no anula esa clase.
+- Si se cruza sin coincidir → 409 `CLASE_YA_REGISTRADA`, `error.field = "hora_ingreso"`; el mensaje dice qué clase es.
+- Si ya está cobrada → 409 `CLASE_YA_COBRADA`.
+- `clase-por-hora` aplica la misma regla al crear o mover una clase (`error.field = "hora_llegada"`).
+
 ## Headers
 
 ```http

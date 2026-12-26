@@ -181,4 +181,23 @@ SELECT '15. clase fuera de un aula' AS consulta, c.id_clase, c.hora_llegada, e.i
  WHERE e.tipo <> 'AULA'
  ORDER BY c.id_clase;
 
+-- 16. Clases anotadas dos veces: vigentes, del mismo alumno y tutor, con horarios que se cruzan.
+--     Se pagarían dos veces al tutor. De estas se anula la que sobre.
+SELECT '16. clase anotada dos veces' AS consulta, c.id_clase, o.id_clase AS clase_anterior, c.id_estudiante, c.id_tutor,
+       c.hora_llegada, c.hora_salida, o.hora_llegada AS llegada_anterior, o.hora_salida AS salida_anterior
+  FROM servicios_educativos.clase_por_hora c
+  JOIN servicios_educativos.clase_por_hora o
+    ON o.id_tutor = c.id_tutor AND o.id_estudiante = c.id_estudiante AND o.id_clase < c.id_clase
+   AND o.hora_llegada < COALESCE(c.hora_salida, c.hora_llegada + interval '1 minute')
+   AND COALESCE(o.hora_salida, o.hora_llegada + interval '1 minute') > c.hora_llegada
+ WHERE c.estado_operativo <> 'ANULADA' AND lower(COALESCE(c.estado_registro, 'activo')) = 'activo'
+   AND o.estado_operativo <> 'ANULADA' AND lower(COALESCE(o.estado_registro, 'activo')) = 'activo'
+ ORDER BY c.id_clase;
+
+-- 17. Clases de curso en un espacio que no es un aula.
+SELECT '17. clase de curso fuera de un aula' AS consulta, c.id_clase_curso, c.fecha, e.id_espacio, e.tipo, e.nombre
+  FROM servicios_educativos.clase_curso c JOIN infraestructura.espacio e ON e.id_espacio = c.id_aula
+ WHERE e.tipo <> 'AULA'
+ ORDER BY c.id_clase_curso;
+
 ROLLBACK;

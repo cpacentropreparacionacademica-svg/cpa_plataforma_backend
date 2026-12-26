@@ -7,6 +7,7 @@ const PARTE = 'contabilidad/venta-clase/registrar-batch';
 const UNA = 'contabilidad/venta-clase/registrar';
 const CLASE = 'servicios_educativos/clase-por-hora';
 const FECHA = '2026-07-10';
+const REACTIVAR = { estado_operativo: 'CERRADA', estado_registro: 'Activo' };
 let e: Entorno;
 let escuela: Awaited<ReturnType<typeof crearEscuela>>;
 
@@ -156,14 +157,6 @@ describe('Clases creadas antes del parte', () => {
     expect([otra.status, otra.body.error.code]).toEqual([409, 'CLASE_YA_COBRADA']);
   });
 
-  it('sin cobrar no impide nada; cobrada la del parte, la anterior ya no se cobra', async () => {
-    const alumno = await crearEstudiante(e);
-    const clase = await crearClase(alumno, '15:00', '16:00');
-    await registrar(fila(alumno, '15:00', '16:00'));
-    const otra = await enviar(fila(alumno, '15:00', '16:00', { id_clase_por_hora: clase.id_clase }));
-    expect([otra.status, otra.body.error.code]).toEqual([409, 'CLASE_YA_COBRADA']);
-  });
-
   it('mover una clase cobrada encima de otra cobrada se rechaza, también a la vez', async () => {
     const alumno = await crearEstudiante(e);
     await registrar(fila(alumno, '08:00', '09:00'), fila(alumno, '10:00', '11:00'));
@@ -183,20 +176,53 @@ describe('Clases creadas antes del parte', () => {
     expect(juntas.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
-  it('la regla la pone la base: un INSERT directo tampoco cobra dos veces', async () => {
-    const alumno = await crearEstudiante(e);
+  it('la regla la pone la base: con SQL directo tampoco se cobra dos veces', async () => {
+    const [alumno, otro] = [await crearEstudiante(e), await crearEstudiante(e)];
     await registrar(fila(alumno));
-    const clase = await crearClase(alumno, '19:00', '20:30');
-    await expect(
+    // La clase es de otro alumno del grupo: la única defensa es la regla de la venta.
+    const clase = await crearClase(otro, '19:00', '20:30');
+    const vender = (id_clase: number | null, cliente: number) =>
       e.sql(
         `WITH t AS (INSERT INTO contabilidad.transaccion (tipo_transaccion, fecha_transaccion)
                     VALUES ('VENTA', '${FECHA}') RETURNING id_transaccion)
          INSERT INTO contabilidad.transaccion_venta
-           (id_transaccion, fecha_venta, id_clase_por_hora, id_cliente, cantidad_total, monto_subtotal, monto_total, monto_efectivo)
-         SELECT id_transaccion, '${FECHA}', $1, $2, 1, 100, 100, 100 FROM t`,
-        [clase.id_clase, alumno],
-      ),
+           (id_transaccion, fecha_venta, id_clase_por_hora, id_producto_educativo, id_cliente, cantidad_total,
+            monto_subtotal, monto_total, monto_efectivo)
+         SELECT id_transaccion, '${FECHA}', $1, (SELECT min(id_producto_educativo) FROM servicios_educativos.producto_educativo),
+                $2, 1, 100, 100, 100 FROM t RETURNING id_transaccion`,
+        [id_clase, cliente],
+      );
+    await expect(vender(clase.id_clase, alumno)).rejects.toThrow(/ya fue cobrada/);
+    // Tampoco dando un rodeo: vender sin clase y ponérsela después.
+    const [{ id_transaccion }] = await vender(null, alumno);
+    await expect(
+      e.sql(`UPDATE contabilidad.transaccion_venta SET id_clase_por_hora = $1 WHERE id_transaccion = $2`, [
+        clase.id_clase,
+        id_transaccion,
+      ]),
     ).rejects.toThrow(/ya fue cobrada/);
+  });
+
+  it('una clase anulada o dada de baja no se cobra, ni a la vez que se anula', async () => {
+    for (const baja of [{ estado_registro: 'Inactivo' }, { estado_operativo: 'ANULADA' }]) {
+      const alumno = await crearEstudiante(e);
+      const clase = await crearClase(alumno, '15:00', '16:00');
+      await e.ok('patch', `${CLASE}/${clase.id_clase}`, baja);
+      const cobro = await enviar(fila(alumno, '15:00', '16:00', { id_clase_por_hora: clase.id_clase }));
+      expect([cobro.status, cobro.body.error.field]).toEqual([409, 'id_clase_por_hora']);
+      await registrar(fila(alumno, '15:00', '16:00'));
+      expect((await e.llamar('patch', `${CLASE}/${clase.id_clase}`, REACTIVAR)).status).toBe(409);
+      expect(await cobros(alumno)).toBe(1);
+    }
+    for (let i = 0; i < 10; i += 1) {
+      const alumno = await crearEstudiante(e);
+      const clase = await crearClase(alumno, '15:00', '16:00');
+      const [cobro, anulacion] = await Promise.all([
+        enviar(fila(alumno, '15:00', '16:00', { id_clase_por_hora: clase.id_clase })),
+        e.llamar('patch', `${CLASE}/${clase.id_clase}`, { estado_operativo: 'ANULADA' }),
+      ]);
+      expect([cobro.status, anulacion.status].sort()).not.toEqual([200, 201]);
+    }
   });
 });
 
@@ -213,6 +239,44 @@ describe('Aula y tutor de una clase', () => {
     const clase = await crearClase(alumno, '15:00', '16:00');
     const cambio = await e.llamar('patch', `${CLASE}/${clase.id_clase}`, { id_aula: tienda.id_espacio });
     expect([cambio.status, cambio.body.error.field]).toEqual([422, 'id_aula']);
+  });
+
+  it('una clase de curso sigue el mismo criterio, y el aula puede faltar', async () => {
+    const [sala] = await e.sql(
+      `INSERT INTO infraestructura.espacio (id_edificio, tipo, categoria_sala, nombre)
+       VALUES ($1, 'SALA', 'OFICINA', 'Oficina') RETURNING id_espacio`,
+      [escuela.id_edificio],
+    );
+    const [version] = await e.sql(
+      `INSERT INTO servicios_educativos.curso_version (id_producto_educativo, nombre_version)
+       SELECT min(id_producto_educativo), 'Aula' FROM servicios_educativos.producto_educativo RETURNING id_curso_version`,
+    );
+    const crear = (id_aula?: number) =>
+      e.llamar('post', 'servicios_educativos/clase-curso', {
+        id_curso_version: version.id_curso_version,
+        ...{ fecha: FECHA, hora_inicio_real: '08:00', hora_fin_real: '09:00', id_aula },
+      });
+    const rechazada = await crear(sala.id_espacio);
+    expect([rechazada.status, rechazada.body.error.field]).toEqual([422, 'id_aula']);
+    expect((await crear()).status).toBe(201);
+    expect((await crear(escuela.id_aula)).status).toBe(201);
+  });
+
+  it('sin ninguna aula activa se puede registrar en otro espacio; al volver a haberla se exige', async () => {
+    const [sala] = await e.sql(
+      `INSERT INTO infraestructura.espacio (id_edificio, tipo, categoria_sala, nombre)
+       VALUES ($1, 'SALA', 'OFICINA', 'Única') RETURNING id_espacio`,
+      [escuela.id_edificio],
+    );
+    const enLaSala = async () =>
+      (await enviar(fila(await crearEstudiante(e), '19:00', '20:30', { id_aula: sala.id_espacio }))).status;
+    await e.sql(`UPDATE infraestructura.espacio SET estado_registro = 'Inactivo' WHERE tipo = 'AULA'`);
+    try {
+      expect(await enLaSala()).toBe(201);
+    } finally {
+      await e.sql(`UPDATE infraestructura.espacio SET estado_registro = 'Activo' WHERE tipo = 'AULA'`);
+    }
+    expect(await enLaSala()).toBe(422);
   });
 
   it('una clase de curso guarda su tutor aunque no exista un empleado con ese número', async () => {

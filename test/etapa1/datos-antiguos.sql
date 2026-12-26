@@ -27,6 +27,11 @@ UPDATE servicios_educativos.clase_por_hora SET hora_salida = NULL, estado_operat
 INSERT INTO infraestructura.espacio (id_espacio, id_edificio, tipo, categoria_sala, nombre) VALUES (810002, 810001, 'SALA', 'OFICINA', 'Oficina');
 UPDATE servicios_educativos.clase_por_hora SET id_aula = 810002 WHERE id_clase = 810020;
 
+-- Una clase anotada dos veces, sin cobrar.
+INSERT INTO servicios_educativos.clase_por_hora (id_clase, id_aula, id_estudiante, id_tutor, id_materia_tree, hora_llegada, hora_salida, motivo, estado_operativo)
+SELECT 819000 + n, id_aula, id_estudiante, id_tutor, id_materia_tree, timestamp '2025-01-10 10:00', timestamp '2025-01-10 11:30', motivo, 'CERRADA'
+  FROM servicios_educativos.clase_por_hora, generate_series(0, 1) n WHERE id_clase = 810002;
+
 -- Una venta por clase; la clase 810001 se cobró dos veces y la venta 815002 se revirtió a medias.
 INSERT INTO contabilidad.transaccion (id_transaccion, tipo_transaccion, sub_tipo_transaccion, fecha_transaccion, id_clase_por_hora, id_cliente)
 SELECT 810000 + n, 'VENTA', 'VENTA_CLASE_PASADA', date '2026-06-05', 810000 + CASE WHEN n > 5000 THEN n - 5000 ELSE n END, 810002

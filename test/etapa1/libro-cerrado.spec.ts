@@ -153,7 +153,7 @@ describe('Parte de clases', () => {
     ['de más', 100],
   ])('pagar %s no se convierte solo en descuento ni en recargo', async (_caso, efectivo) => {
     const respuesta = await e.llamar('post', PARTE, {
-      fecha: '2026-07-10',
+      fecha: '2026-07-12',
       items: [fila({ precio_unitario: 80, efectivo })],
     });
     expect(respuesta.status).toBe(400);
@@ -172,7 +172,7 @@ describe('Parte de clases', () => {
 
   it('un descuento que deja la fila en 0 se rechaza con un mensaje claro', async () => {
     const respuesta = await e.llamar('post', PARTE, {
-      fecha: '2026-07-10',
+      fecha: '2026-07-12',
       items: [fila({ precio_unitario: 80, porcentaje_descuento: 100 })],
     });
     expect(respuesta.status).toBe(422);

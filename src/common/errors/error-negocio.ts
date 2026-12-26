@@ -58,3 +58,14 @@ export function conIndice(error: unknown, index: number): unknown {
     : `Fila ${index + 1}: ${error.message}`;
   return new ErrorNegocio(status, mensaje, { ...detalle, index });
 }
+
+/** El mismo error con los campos como los llama la solicitud, cuando difieren de los de la base. */
+export function conCampos(error: unknown, nombres: Record<string, string>): unknown {
+  if (!(error instanceof ErrorNegocio)) return error;
+  const detalle = detalleDeError(error, error.getStatus());
+  return new ErrorNegocio(error.getStatus(), error.message, {
+    ...detalle,
+    field: detalle.field && (nombres[detalle.field] ?? detalle.field),
+    fields: detalle.fields.map((campo) => nombres[campo] ?? campo),
+  });
+}

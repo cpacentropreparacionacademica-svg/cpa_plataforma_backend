@@ -2,6 +2,7 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt } from '../../../common/utils/accounting.util';
+import { horarioDe } from './venta-clase.repository';
 import { VentaClaseItem } from './venta-clase.types';
 
 /** Turno de un alumno: su saldo de paquete y sus clases cobradas. La base usa la misma clave (042 y 044). */
@@ -52,10 +53,24 @@ export class CuentasEstudianteService {
     const numeros = (valores: Array<number | undefined>) => [
       ...new Set(valores.filter((v): v is number => Boolean(v))),
     ];
+    const porCrear = filas.filter(
+      (f) => !f.idClasePorHora && f.idEstudiante && f.idTutor && f.horaIngreso && f.horaSalida,
+    );
+    const horarios = porCrear.map(horarioDe);
     const clases = (await manager.query(
       `SELECT id_clase, id_estudiante FROM servicios_educativos.clase_por_hora
-        WHERE id_clase = ANY($1::bigint[]) ORDER BY id_clase FOR NO KEY UPDATE`,
-      [numeros(filas.map((fila) => fila.idClasePorHora))],
+        WHERE id_clase = ANY($1::bigint[]) OR id_clase IN (
+          SELECT c.id_clase FROM unnest($2::int[], $3::int[], $4::timestamp[], $5::timestamp[]) AS f (alumno, tutor, inicio, fin)
+            JOIN servicios_educativos.clase_por_hora c
+              ON c.id_estudiante = f.alumno AND c.id_tutor = f.tutor AND c.hora_llegada = f.inicio AND c.hora_salida = f.fin)
+        ORDER BY id_clase FOR NO KEY UPDATE`,
+      [
+        numeros(filas.map((fila) => fila.idClasePorHora)),
+        porCrear.map((fila) => fila.idEstudiante),
+        porCrear.map((fila) => fila.idTutor),
+        horarios.map(([inicio]) => inicio),
+        horarios.map(([, fin]) => fin),
+      ],
     )) as Array<{ id_clase: unknown; id_estudiante: unknown }>;
     const alumnoDe = new Map(clases.map((clase) => [Number(clase.id_clase), Number(clase.id_estudiante)]));
     const alumnos = numeros(filas.map((fila) => fila.idEstudiante ?? alumnoDe.get(fila.idClasePorHora ?? 0)));

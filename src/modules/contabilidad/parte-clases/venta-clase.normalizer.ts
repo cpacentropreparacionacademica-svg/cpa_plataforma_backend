@@ -9,6 +9,16 @@ import { VentaClaseBody, VentaClaseItem } from './venta-clase.types';
 const datoInvalido = (mensaje: string, field: string) =>
   new ErrorNegocio(HttpStatus.BAD_REQUEST, mensaje, { code: 'DATO_INVALIDO', field });
 
+/** Glosa del asiento de una fila. */
+export function glosaDe(item: VentaClaseItem): string {
+  const estudiante =
+    item.estudianteTexto || (item.idEstudiante ? `estudiante ${item.idEstudiante}` : 'estudiante no identificado');
+  return `Venta clase pasada - ${estudiante} - ${item.materiaTexto || item.motivoClase || 'Clase pasada'}`.slice(
+    0,
+    300,
+  );
+}
+
 /** Traduce las filas del parte de clases al modelo interno. No toca la base de datos. */
 @Injectable()
 export class VentaClaseNormalizer {
