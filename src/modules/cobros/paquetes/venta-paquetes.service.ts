@@ -17,7 +17,7 @@ import {
   siguienteNumero,
   versionDeFila,
 } from '../cobros.comun';
-import { exigirQuedaAFavor } from '../dominio/cuadre';
+import { exigirQuedaAFavor, referenciaDeQr } from '../dominio/cuadre';
 import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarEnCaja, deshacerEnCaja, tiendaDeQuienVende } from './caja-paquetes';
@@ -158,9 +158,7 @@ export class VentaPaquetesService {
     exigirQuedaAFavor({ sobra, queda, corresponde: precio, usaOtro: debe > 0 }, (mensaje, campo, datos) =>
       regla('PAGO_NO_CUADRA', campo ?? 'efectivo', mensaje, undefined, datos),
     );
-    const referencia = cuerpo.referencia_qr?.trim() || null;
-    if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
-    return { efectivo, qr, debe, queda, referencia: qr > 0 ? referencia : null };
+    return { efectivo, qr, debe, queda, referencia: referenciaDeQr(cuerpo.referencia_qr, qr) };
   }
 
   private async producto(
