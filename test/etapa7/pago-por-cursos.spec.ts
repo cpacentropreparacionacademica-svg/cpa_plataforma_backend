@@ -156,3 +156,17 @@ it('repetir el envío no prepara otra', async () => {
   ];
   expect(b.id).toBe(a.id);
 });
+
+it('nadie toma la asistencia de una clase que todavía no llega: de ella sale su pago', async () => {
+  await s.reloj('2027-03-08T20:00:00');
+  const marcar = () =>
+    s.e.llamar(
+      'put',
+      `tutor/clases-curso/${sesiones[4]}/asistencia`,
+      { asistencias: [{ id_estudiante: Number(s.alumnos[0]), estado_asistencia: 'Asistió' }] },
+      { usuario: s.ana },
+    );
+  expect(error(await marcar())).toEqual([409, 'CLASE_FUERA_DE_FECHA']);
+  await s.reloj('2027-03-30T07:50:00');
+  expect((await marcar()).status).toBe(200);
+});
