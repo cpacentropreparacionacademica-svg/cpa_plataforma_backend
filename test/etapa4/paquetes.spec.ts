@@ -192,7 +192,10 @@ describe('Paquetes por horas', () => {
     expect(error(await pedir({ qr: '600.00' }))).toEqual([400, 'DATO_OBLIGATORIO']);
     const { body } = await pedir({ qr: '600.00', referencia_qr: 'P-1' });
     expect(body.data).toMatchObject({ nombre: 'Diez horas', minutos: 600, vence: null });
-    expect(error(await pedir({ qr: '600.00', referencia_qr: 'p1' }))).toEqual([409, 'REFERENCIA_QR_REPETIDA']);
+    expect(error(await pedir({ qr: '600.00', referencia_qr: 'p1', es_otra: true }))).toEqual([
+      409,
+      'REFERENCIA_QR_REPETIDA',
+    ]);
     const anulado = await s.contaOk(`paquetes/${body.data.id}/anular`, { motivo: 'Se cobró dos veces' });
     expect(anulado).toMatchObject({ estado: 'ANULADO', disponibles: 0, por_usar: '0.00' });
     expect(await diferido()).toBe('0.00');
