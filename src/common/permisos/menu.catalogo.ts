@@ -78,6 +78,7 @@ const PROCESOS: Proceso[] = [
     },
   ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
+  ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
   [
     'contabilidad',

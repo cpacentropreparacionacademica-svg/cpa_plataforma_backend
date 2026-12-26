@@ -1,4 +1,4 @@
-import { crearPersona, unico } from '../etapa1/datos';
+import { crearEscuela, crearEstudiante, crearPersona, crearProducto, unico } from '../etapa1/datos';
 import { crearEntorno, Entorno, Fila } from '../etapa1/entorno';
 import { crearFichaTutor, crearUsuario } from './personas';
 
@@ -242,7 +242,19 @@ describe('La ficha de la persona también protege la cuenta', () => {
 
 it('el selector entrega solo número y nombre', async () => {
   const cajero = await crearUsuario(e, ['CAJERO']);
-  const filas = await e.ok('get', 'personas/selector?tipo=tutor', undefined, { usuario: cajero });
-  expect(Object.keys(filas[0]).sort()).toEqual(['id', 'nombre']);
+  await crearEscuela(e);
+  await crearEstudiante(e);
+  await crearProducto(e);
+  await e.sql(`INSERT INTO persona.proveedor (nombre_proveedor) VALUES ('Papelera')`);
+  const elegir = (tipo: string, buscar = '') =>
+    e.ok('get', `personas/selector?tipo=${tipo}&search=${buscar}`, undefined, { usuario: cajero });
+  for (const tipo of ['estudiante', 'tutor', 'aula', 'materia', 'producto', 'proveedor', 'sucursal']) {
+    const filas = await elegir(tipo);
+    expect([tipo, Object.keys(filas[0] ?? {}).sort()]).toEqual([tipo, ['id', 'nombre']]);
+  }
+  for (const tipo of ['empleado', 'tienda', 'unidad_educativa', 'producto_educativo']) await elegir(tipo);
+  expect((await elegir('proveedor', 'PAPELERA')).map((fila: Fila) => fila.nombre)).toEqual(['Papelera']);
+  await e.sql(`UPDATE persona.proveedor SET estado_registro = 'Inactivo'`);
+  expect(await elegir('proveedor')).toEqual([]);
   expect((await e.llamar('get', 'personas/selector?tipo=otro', undefined, { usuario: cajero })).status).toBe(400);
 });

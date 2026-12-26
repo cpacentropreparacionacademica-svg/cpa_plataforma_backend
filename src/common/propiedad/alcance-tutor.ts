@@ -10,12 +10,14 @@ const EMITIDOS = new WeakSet<object>();
  * solo `AlcanceTutorService` la fabrica, a partir de la sesión: no hay forma de construirla
  * con un número que alguien haya enviado.
  */
-export interface AlcanceTutor {
-  readonly idTutor: string;
+export interface AlcancePersona {
   readonly idPersona: string;
 }
+export interface AlcanceTutor extends AlcancePersona {
+  readonly idTutor: string;
+}
 
-export function exigirAlcance(alcance: AlcanceTutor): AlcanceTutor {
+export function exigirAlcance<T extends AlcancePersona>(alcance: T): T {
   if (EMITIDOS.has(alcance)) return alcance;
   throw new ForbiddenException('No se pudo comprobar de quién son estos datos.');
 }
@@ -23,6 +25,13 @@ export function exigirAlcance(alcance: AlcanceTutor): AlcanceTutor {
 @Injectable()
 export class AlcanceTutorService {
   constructor(private readonly dataSource: DataSource) {}
+
+  /** Para lo que pertenece a la persona que lo hizo, como las ventas de una caja. */
+  deLaPersona(usuario: AuthUser): AlcancePersona {
+    const alcance = Object.freeze({ idPersona: usuario.idPersona });
+    EMITIDOS.add(alcance);
+    return alcance;
+  }
 
   async deLaSesion(usuario: AuthUser): Promise<AlcanceTutor> {
     const [ficha] = (await this.dataSource.query(

@@ -5,3 +5,11 @@
  */
 export const SOLO_DIRECCION = ['CONTABILIDAD.PERIODO.REABRIR'];
 export const ROLES_DIRECCION = ['DIRECCION'];
+
+/**
+ * Roles que alguien asigna y quita sin tener él mismo sus permisos: rol de quien asigna → rol
+ * asignable. Decisión del dueño: dirección nombra al contador, pero no asienta. No alcanza a
+ * uno mismo, ni a permisos sueltos, ni a lo que el rol contiene, ni a la clave o el correo de
+ * esa cuenta. Lo aplica `grant-policy.service`.
+ */
+export const NOMBRAMIENTOS: Readonly<Record<string, readonly string[]>> = { DIRECCION: ['CONTADOR'] };

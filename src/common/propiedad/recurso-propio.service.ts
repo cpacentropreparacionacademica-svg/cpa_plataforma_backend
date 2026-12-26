@@ -1,18 +1,18 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { RegistroAuditoriaService } from '../auditoria/registro-auditoria.service';
 import { ErrorNegocio } from '../errors/error-negocio';
 import { exigirFecha } from '../utils/fecha-negocio.util';
 import { sinTildes } from '../utils/sql.util';
 import { leerPaginacion } from '../utils/payload-columnas.util';
-import { AlcanceTutor, exigirAlcance } from './alcance-tutor';
+import { AlcancePersona, AlcanceTutor, exigirAlcance } from './alcance-tutor';
 
 type Fila = Record<string, unknown>;
 
 /**
  * Un recurso visto desde su dueño. `pertenece` es la única regla de propiedad y se aplica
  * siempre: en listas, conteos, búsqueda, detalle, exportación y antes de escribir. En ella,
- * `$1` es el tutor de la sesión.
+ * `$1` es el dueño de la sesión: su ficha de tutor o, si el recurso lo dice, la persona.
  */
 export interface RecursoPropio {
   /** Cómo se nombra en los mensajes: «la clase». */
@@ -21,6 +21,8 @@ export interface RecursoPropio {
   desde: string;
   llave: string;
   pertenece: string;
+  /** De quién es: `$1` en `pertenece`. Sin decirlo, de la ficha de tutor. */
+  titular?: keyof AlcanceTutor;
   /** Lo único que sale. Un dato que no esté aquí no llega al tutor. */
   columnas: Record<string, string>;
   /** Parámetros de consulta aceptados. `$?` es el valor recibido. */
@@ -39,7 +41,7 @@ export class RecursoPropioService {
     private readonly auditoria: RegistroAuditoriaService,
   ) {}
 
-  async listar(recurso: RecursoPropio, alcance: AlcanceTutor, query: Record<string, unknown>) {
+  async listar(recurso: RecursoPropio, alcance: AlcancePersona, query: Record<string, unknown>) {
     const { limit, offset } = leerPaginacion(query);
     const { where, valores } = this.condiciones(recurso, alcance, query);
     const [[{ total }], filas] = (await Promise.all([
@@ -53,7 +55,7 @@ export class RecursoPropioService {
     return { success: true, message: 'Consulta realizada.', data: filas, total, limit, offset };
   }
 
-  async contar(recurso: RecursoPropio, alcance: AlcanceTutor, query: Record<string, unknown> = {}): Promise<number> {
+  async contar(recurso: RecursoPropio, alcance: AlcancePersona, query: Record<string, unknown> = {}): Promise<number> {
     const { where, valores } = this.condiciones(recurso, alcance, query);
     const [{ total }] = (await this.dataSource.query(
       `SELECT COUNT(*)::int AS total FROM ${recurso.desde} WHERE ${where}`,
@@ -65,16 +67,16 @@ export class RecursoPropioService {
   /** Lo ajeno y lo inexistente responden igual: 404. */
   async obtener(
     recurso: RecursoPropio,
-    alcance: AlcanceTutor,
+    alcance: AlcancePersona,
     id: string,
     db: Pick<EntityManager, 'query'> = this.dataSource,
   ): Promise<Fila> {
-    const { idTutor } = exigirAlcance(alcance);
+    const titular = titularDe(recurso, alcance);
     const [fila] = /^[1-9]\d{0,17}$/.test(id)
       ? ((await db.query(
           `SELECT ${this.columnas(recurso)} FROM ${recurso.desde}
             WHERE (${recurso.pertenece}) AND ${recurso.llave} = $2`,
-          [idTutor, id],
+          [titular, id],
         )) as Fila[])
       : [];
     if (fila) return fila;
@@ -88,7 +90,7 @@ export class RecursoPropioService {
   async exigirParaEscribir(
     manager: EntityManager,
     recurso: RecursoPropio,
-    alcance: AlcanceTutor,
+    alcance: AlcancePersona,
     id: string,
   ): Promise<Fila> {
     await this.obtener(recurso, alcance, id, manager);
@@ -99,7 +101,7 @@ export class RecursoPropioService {
     return this.obtener(recurso, alcance, id, manager);
   }
 
-  async exportarCsv(recurso: RecursoPropio, alcance: AlcanceTutor, query: Record<string, unknown>): Promise<string> {
+  async exportarCsv(recurso: RecursoPropio, alcance: AlcancePersona, query: Record<string, unknown>): Promise<string> {
     const { where, valores } = this.condiciones(recurso, alcance, query);
     const filas = (await this.dataSource.query(
       `SELECT ${this.columnas(recurso)} FROM ${recurso.desde} WHERE ${where}
@@ -126,8 +128,8 @@ export class RecursoPropioService {
       .join(', ');
   }
 
-  private condiciones(recurso: RecursoPropio, alcance: AlcanceTutor, query: Record<string, unknown>) {
-    const valores: unknown[] = [exigirAlcance(alcance).idTutor];
+  private condiciones(recurso: RecursoPropio, alcance: AlcancePersona, query: Record<string, unknown>) {
+    const valores: unknown[] = [titularDe(recurso, alcance)];
     const partes = [`(${recurso.pertenece})`];
     for (const [nombre, valor] of Object.entries(query)) {
       if (PAGINACION.includes(nombre)) continue;
@@ -159,6 +161,13 @@ export class RecursoPropioService {
       field: nombre.slice(0, 40),
     });
   }
+}
+
+/** Sin dueño conocido no hay consulta: una lista vacía por error parecería una respuesta. */
+function titularDe(recurso: RecursoPropio, alcance: AlcancePersona): string {
+  const titular = (exigirAlcance(alcance) as Partial<AlcanceTutor>)[recurso.titular ?? 'idTutor'];
+  if (titular) return titular;
+  throw new ForbiddenException('No se pudo comprobar de quién son estos datos.');
 }
 
 /** Un texto que empieza como fórmula se ejecutaría al abrir el archivo en Excel. */
