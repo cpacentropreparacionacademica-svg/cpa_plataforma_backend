@@ -305,7 +305,7 @@ describe('Iniciar, cerrar y registrar', () => {
     });
   });
 
-  it('el descuento lo autoriza administración, con motivo y sin pasar del precio', async () => {
+  it('el descuento lo acuerda quien agenda, con motivo y sin pasar del precio', async () => {
     const cita = await s.crear();
     const descontar = (cuerpo: Fila, usuario = s.administracion) =>
       s.e.llamar(
@@ -314,12 +314,12 @@ describe('Iniciar, cerrar y registrar', () => {
         { id_estudiante: s.alumnos[0], ...cuerpo },
         { usuario },
       );
-    expect((await descontar({ version: 1, monto: '10.00', motivo: 'Hermanos' }, s.coordinacion)).status).toBe(403);
+    expect((await descontar({ version: 1, monto: '10.00', motivo: 'Hermanos' }, s.contador)).status).toBe(403);
     expect((await descontar({ version: 1, monto: '10.00' })).body.error.field).toBe('motivo');
     expect((await descontar({ version: 1, monto: '105.01', motivo: 'Hermanos' })).body.error.code).toBe(
       'DESCUENTO_MAYOR_AL_PRECIO',
     );
-    const { body } = await descontar({ version: 1, monto: '10', motivo: 'Hermanos' });
+    const { body } = await descontar({ version: 1, monto: '10', motivo: 'Hermanos' }, s.coordinacion);
     expect(body.data).toMatchObject({
       version: 2,
       alumnos: [{ precio: '105.00', descuento: { monto: '10.00', motivo: 'Hermanos' } }],

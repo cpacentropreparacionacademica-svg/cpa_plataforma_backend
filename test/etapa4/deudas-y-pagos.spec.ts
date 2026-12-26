@@ -49,6 +49,36 @@ describe('Deuda del alumno', () => {
     expect((await s.leer(`deudas/${a}`)).saldo).toBe('100.00');
   });
 
+  it('cerrar y abrir el año no es un abono ni un cargo del alumno', async () => {
+    const [a] = s.alumnos;
+    await confirmada([{ id: a, debe: '105.00' }]);
+    const antes = await s.leer(`deudas/${a}`);
+    // Como hace el cierre de gestión: el saldo sale de la cuenta y vuelve a entrar, sin tocar las partidas.
+    await s.e.db.transaction(async (m) => {
+      await m.query(`ALTER TABLE contabilidad.transaccion_movimiento_cuenta DISABLE TRIGGER trg_movimiento_a_partida`);
+      for (const [glosa, haber, debe] of [
+        ['Cierre de balance', 105, 0],
+        ['Apertura', 0, 105],
+      ]) {
+        const [{ id }] = await m.query(
+          `INSERT INTO contabilidad.transaccion (tipo_transaccion, fecha_transaccion, glosa) VALUES ('GENERAL', $1, $2) RETURNING id_transaccion AS id`,
+          [LUNES, glosa],
+        );
+        await m.query(
+          `INSERT INTO contabilidad.transaccion_movimiento_cuenta (id_transaccion, id_cuenta, debe, haber)
+           SELECT $1::bigint, id_cuenta, $2::numeric, $3::numeric FROM contabilidad.cuenta WHERE codigo = $4
+           UNION ALL SELECT $1::bigint, id_cuenta, $3::numeric, $2::numeric FROM contabilidad.cuenta WHERE codigo = '1.1.01.001'`,
+          [id, debe, haber, `1.1.02.01.E${a}`],
+        );
+      }
+      await m.query(`SET CONSTRAINTS ALL IMMEDIATE`);
+      await m.query(`ALTER TABLE contabilidad.transaccion_movimiento_cuenta ENABLE TRIGGER trg_movimiento_a_partida`);
+    });
+    expect(await s.leer(`deudas/${a}`)).toEqual(antes);
+    await s.contaOk(`deudas/${a}/cobros`, { efectivo: '5.00' });
+    expect((await s.leer(`deudas/${a}`)).movimientos.map(({ saldo }: Fila) => saldo)).toEqual(['105.00', '100.00']);
+  });
+
   it('se elige qué documento pagar; ni un centavo de más', async () => {
     const [a] = s.alumnos;
     await confirmada([{ id: a, debe: '105.00' }]);
@@ -238,6 +268,59 @@ describe('Pago a tutores', () => {
     expect(await anular()).toMatchObject({ estado: 'ANULADO' });
     await s.cuadra();
     expect((await preparar()).body.data).toMatchObject({ numero: 'LQ-2027-0002', total: '67.50' });
+  });
+
+  it('la misma persona prepara, aprueba y paga, y queda escrito; la suya no la toca en ningún paso', async () => {
+    await confirmada([{ id: s.alumnos[0], efectivo: '105.00' }]);
+    await s.e.sql(
+      `INSERT INTO seguridad.usuario_rol (id_persona, id_rol) SELECT $1, id_rol FROM seguridad.rol WHERE codigo = 'CONTADOR'`,
+      [s.ana],
+    );
+    const comoAna = (ruta: string, cuerpo: Fila) => s.conta(ruta, cuerpo, s.ana);
+    const propia = [403, 'SEPARACION_DE_FUNCIONES'];
+    expect(error(await comoAna('liquidaciones', periodo()))).toEqual(propia);
+    const { id, version_fila } = (await preparar()).body.data;
+    expect(error(await comoAna(`liquidaciones/${id}/aprobar`, { version_fila }))).toEqual(propia);
+    const aprobada = await s.contaOk(`liquidaciones/${id}/aprobar`, { version_fila });
+    const pago = { version_fila: aprobada.version_fila, medio: 'EFECTIVO', descuento_faltantes: '0' };
+    expect(error(await comoAna(`liquidaciones/${id}/pagar`, pago))).toEqual(propia);
+    const pagada = await s.contaOk(`liquidaciones/${id}/pagar`, pago);
+    expect(pagada).toMatchObject({ estado: 'PAGADO' });
+    expect(
+      await s.e.sql(
+        `SELECT id_usuario_aprobacion::int AS aprueba, id_usuario_pago::int AS paga FROM contabilidad.pago_tutor WHERE id_pago_tutor = $1`,
+        [id],
+      ),
+    ).toEqual([{ aprueba: s.contador, paga: s.contador }]);
+  });
+
+  it('el descuento de faltantes no lleva una fecha anterior al faltante que cubre', async () => {
+    const [a, b] = s.alumnos;
+    const corta = async (id: string, falta: number, fecha: string) =>
+      s.confirmar(await s.dictar([{ id, efectivo: '105.00' }], { fecha }), {
+        efectivo_recibido: (105 - falta).toFixed(2),
+      });
+    await corta(a, 10, LUNES);
+    const { id, version_fila } = (await preparar()).body.data;
+    const aprobada = await s.contaOk(`liquidaciones/${id}/aprobar`, { version_fila, fecha: LUNES });
+    await corta(b, 5, '2027-03-04');
+    const pagar = (fecha: string, descuento_faltantes: string) =>
+      s.conta(`liquidaciones/${id}/pagar`, {
+        ...{ version_fila: aprobada.version_fila, medio: 'EFECTIVO', fecha, descuento_faltantes },
+      });
+    // Los Bs 10 más antiguos son del lunes; el centavo que sigue, del jueves.
+    const mal = await pagar('2027-03-02', '10.01');
+    expect([...error(mal), mal.body.error.field]).toEqual([422, 'FECHA_INVALIDA', 'fecha']);
+    expect((await pagar('2027-03-02', '10.00')).status).toBe(200);
+    await s.contaOk(`liquidaciones/${id}/anular`, { motivo: 'Otra fecha', fecha: '2027-03-04' });
+    const otra = await s.leer(`liquidaciones/${id}`);
+    const cuerpo = {
+      version_fila: otra.version_fila,
+      medio: 'EFECTIVO',
+      fecha: '2027-03-04',
+      descuento_faltantes: '15.00',
+    };
+    expect((await s.conta(`liquidaciones/${id}/pagar`, cuerpo)).status).toBe(200);
   });
 
   it('paga hasta la primera vez que se tocó terminar; si se corrige, el contador ve la hora anotada y el motivo', async () => {

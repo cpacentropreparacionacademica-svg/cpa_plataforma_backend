@@ -1,4 +1,5 @@
 import type { Response } from 'supertest';
+import { CuentasCobrosService } from '../../src/modules/cobros/cuentas-cobros.service';
 import { descuadres } from '../etapa1/cuadre';
 import type { Fila } from '../etapa1/entorno';
 import { crearUsuario } from '../etapa2/personas';
@@ -15,7 +16,13 @@ export interface Cobros extends Escenario {
   dictar(alumnos: Fila[], opciones?: Dictado): Promise<Fila>;
   declaracion(idCita: string): Promise<Fila>;
   confirmar(declaracion: Fila, recibido?: Fila, usuario?: number): Promise<Response>;
+  /** Vende un contador y lo confirma otro: devuelve el paquete ya vigente. */
   vender(idEstudiante: string, datos?: Fila): Promise<Fila>;
+  /** Solo vende: queda por confirmar. */
+  soloVender(idEstudiante: string, datos?: Fila, usuario?: number): Promise<Fila>;
+  confirmarPaquete(paquete: Fila, datos?: Fila, usuario?: number): Promise<Response>;
+  /** Un asiento manual que le deja dinero a favor, como si hubiera pagado de más. */
+  darSaldo(idEstudiante: string, importe: number, fecha?: string): Promise<Fila>;
   /** Saldo del mayor de una cuenta, en su sentido natural. */
   saldo(codigo: string): Promise<string>;
   cuadra(): Promise<void>;
@@ -82,14 +89,38 @@ export async function crearCobros(nombre: string): Promise<Cobros> {
       usuario,
     );
   };
-  s.vender = (idEstudiante, datos = {}) =>
-    s.contaOk('paquetes', {
-      id_estudiante: idEstudiante,
-      minutos: 600,
-      precio: '500.00',
-      efectivo: '500.00',
-      ...datos,
+  s.soloVender = (idEstudiante, datos = {}, usuario = s.contador2) =>
+    s.contaOk(
+      'paquetes',
+      { id_estudiante: idEstudiante, minutos: 600, precio: '500.00', efectivo: '500.00', ...datos },
+      usuario,
+    );
+  s.confirmarPaquete = ({ id, version_fila, efectivo, qr }, datos = {}, usuario = s.contador) =>
+    s.conta(
+      `paquetes/${id}/confirmar`,
+      { version_fila, efectivo_recibido: efectivo, qr_recibido: qr, ...datos },
+      usuario,
+    );
+  s.vender = async (idEstudiante, datos = {}) => {
+    const { status, body } = await s.confirmarPaquete(await s.soloVender(idEstudiante, datos));
+    if (status !== 200) throw new Error(`confirmar el paquete respondió ${status}: ${JSON.stringify(body)}`);
+    return body.data;
+  };
+  s.darSaldo = async (idEstudiante, importe, fecha = LUNES) => {
+    const cuentas = s.e.app.get(CuentasCobrosService);
+    const [caja, alumno] = await s.e.db.transaction(async (manager) => [
+      await cuentas.operativa(manager, 'CAJA'),
+      await cuentas.de(manager, 'CXC_ALUMNO', idEstudiante),
+    ]);
+    const { transaccion } = await s.contaOk('transaccion/con-movimientos', {
+      transaccion: { tipo_transaccion: 'GENERAL', fecha_transaccion: fecha, glosa: 'Pagó de más' },
+      movimientos: [
+        { id_cuenta: caja, debe: importe, haber: 0 },
+        { id_cuenta: alumno, debe: 0, haber: importe },
+      ],
     });
+    return transaccion;
+  };
   s.saldo = async (codigo) =>
     (
       await s.e.sql(

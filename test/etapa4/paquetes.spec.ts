@@ -1,3 +1,4 @@
+import type { Fila } from '../etapa1/entorno';
 import { clave, LUNES } from '../etapa3/agenda';
 import { Cobros, crearCobros, error } from './cobros';
 
@@ -45,10 +46,50 @@ describe('Paquetes por horas', () => {
     expect((await s.confirmar(devuelta)).status).toBe(200);
     const { kardex } = await paquete(vendido.id);
     expect(kardex.map(({ tipo }: { tipo: string }) => tipo)).toEqual([
-      ...['COMPRA', 'RESERVA', 'CONSUMO', 'DEVOLUCION', 'CONSUMO'],
+      ...['COMPRA', 'CONFIRMACION', 'RESERVA', 'CONSUMO', 'DEVOLUCION', 'CONSUMO'],
     ]);
     expect(kardex.at(-1)).toMatchObject({ saldo_minutos: 330, reservados: 0 });
     expect(confirmada.numero_asiento).toBe('AS-2027-0002');
+  });
+
+  it('el asiento propuesto y el definitivo son el mismo, también si se confirman juntas y al revés', async () => {
+    const [a] = s.alumnos;
+    // Bs 100 entre 7 horas: cada hora y media vale 21,43 o 21,42 según cuándo se reservó.
+    await s.vender(a, { minutos: 420, precio: '100.00', efectivo: '100.00' });
+    const clases = [];
+    for (const [inicio, fin] of [
+      ['09:00', '10:30'],
+      ['11:00', '12:30'],
+      ['15:00', '16:30'],
+      ['17:00', '18:30'],
+    ]) {
+      clases.push(await s.dictar([{ id: a, minutos_paquete: 90 }], { inicio, fin }));
+    }
+    const lineas = async (id: string) => {
+      const vista = await s.leer(`declaraciones/${id}`);
+      return vista.asiento_propuesto.lineas;
+    };
+    const propuestas = await Promise.all(clases.map(({ id }) => lineas(id)));
+    const costos = clases.map(({ alumnos }) => alumnos[0].costo_paquete);
+    expect(costos).toEqual(['21.43', '21.43', '21.43', '21.42']);
+    const alReves = [...clases].reverse();
+    const { declaraciones } = await s.contaOk('declaraciones/confirmar', {
+      declaraciones: alReves.map(({ id, version_fila }) => ({
+        ...{ id, version_fila, efectivo_recibido: '0', qr_recibido: '0' },
+      })),
+    });
+    expect(declaraciones.map(({ alumnos }: Fila) => alumnos[0].costo_paquete)).toEqual([...costos].reverse());
+    for (const [i, { id }] of clases.entries()) {
+      const [asiento] = await s.e.sql(
+        `SELECT SUM(m.debe)::text AS importe FROM contabilidad.declaracion_cobro d
+           JOIN contabilidad.transaccion_movimiento_cuenta m USING (id_transaccion) WHERE d.id_declaracion = $1`,
+        [id],
+      );
+      expect(Number(asiento.importe)).toBe(Number(costos[i]));
+      const debe = propuestas[i].reduce((total: number, linea: Fila) => total + Number(linea.debe), 0);
+      expect(debe.toFixed(2)).toBe(costos[i]);
+    }
+    expect(await diferido()).toBe('14.29');
   });
 
   it('el libro diario también lo deshace todo: es el mismo proceso', async () => {
@@ -81,6 +122,18 @@ describe('Paquetes por horas', () => {
       [422, 'SALDO_PAQUETE_INSUFICIENTE'],
     ]);
     expect(await s.leer('paquetes')).toMatchObject({ totales: { minutos_disponibles: 30 } });
+    // La que perdió sigue abierta, y puede ser de cualquiera de los dos: se cierra como deuda.
+    const [abierta, ...mas] = await s.e.sql(
+      `SELECT c.id_cita AS id, t.id_persona AS tutor FROM servicios_educativos.cita c JOIN persona.persona_tutor t USING (id_tutor)
+        WHERE c.estado = 'EN_CURSO'`,
+    );
+    expect(mas).toEqual([]);
+    await s.e.ok(
+      'post',
+      `tutor/citas/${abierta.id}/cerrar`,
+      { version: 2, alumnos: [{ id: a, falta: false, debe: '105.00' }] },
+      { usuario: Number(abierta.tutor), clave: clave() },
+    );
     // El paquete es de un solo alumno.
     const ajeno = await s.dictar([{ id: b, minutos_paquete: 30, efectivo: '70.00' }], {
       ...{ inicio: '17:00', fin: '18:30' },

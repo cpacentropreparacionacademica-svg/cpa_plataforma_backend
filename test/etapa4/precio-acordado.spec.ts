@@ -179,6 +179,21 @@ describe('Lo que pasa del límite', () => {
     }
   });
 
+  it('rechazar quita solo el exceso: 80 acordados en 50 dejan 16 de descuento y 14 de deuda, y así se asienta', async () => {
+    const [a] = s.alumnos;
+    const declarada = await pendiente();
+    expect(declarada.alumnos).toMatchObject([{ descuento: '16.00', por_autorizar: '14.00', debe: '0.00' }]);
+    expect((await resolver(declarada.id_cita, a, { aprobar: false, motivo: 'Demasiado' })).status).toBe(200);
+    const rechazada = await s.declaracion(declarada.id_cita);
+    expect(rechazada.alumnos).toMatchObject([
+      { precio: '80.00', descuento: '16.00', por_autorizar: '0.00', debe: '14.00', efectivo: '50.00' },
+    ]);
+    expect((await s.confirmar(rechazada)).status).toBe(200);
+    expect(await s.leer(`deudas/${a}`)).toMatchObject({ saldo: '14.00', pendientes: [{ saldo: '14.00' }] });
+    expect([await s.saldo('4.1.01.001'), await s.saldo(DESCUENTOS)].map(Number).map(Math.abs)).toEqual([80, 16]);
+    expect((await s.leer('rebajas')).totales).toMatchObject({ rebajado: '16.00', rechazado: '14.00' });
+  });
+
   it('devuelta al tutor: abre con lo rechazado como deuda, y puede acordar otro total', async () => {
     const [a] = s.alumnos;
     const declarada = await pendiente();
@@ -256,7 +271,7 @@ describe('Lo que pasa del límite', () => {
 });
 
 describe('Acordar antes de cerrar y configurar', () => {
-  it('el tutor lo anota al agendar; administración puede autorizarlo ahí mismo', async () => {
+  it('el tutor lo anota al agendar; lo que pasa del límite espera a otra persona', async () => {
     const [a] = s.alumnos;
     const cita = await s.crear({ hora_inicio: '15:00', hora_fin: '17:00' });
     const id = { id_estudiante: a };
@@ -278,17 +293,66 @@ describe('Acordar antes de cerrar y configurar', () => {
       { usuario: s.ana, clave: clave() },
     );
     expect(corta.citas[0].alumnos[0].descuento).toMatchObject({ monto: '30.00', por_autorizar: '22.00' });
-    const autorizada = await acordar(`agenda/citas/${cita.id_cita}`, s.administracion, {
+    // Administración también acuerda, pero no se autoriza a sí misma.
+    const nueva = await acordar(`agenda/citas/${cita.id_cita}`, s.administracion, {
       ...id,
       version: 3,
-      total_acordado: '10',
+      total_acordado: '5',
       ...PROMO,
     });
-    expect(autorizada.body.data.alumnos[0].descuento).toMatchObject({ por_autorizar: '0.00' });
-    expect(autorizada.body.data.alumnos[0].descuento.autorizado_por).toBeTruthy();
+    expect(nueva.body.data.alumnos[0].descuento).toMatchObject({ por_autorizar: '27.00', autorizado_por: null });
+    expect(error(await resolver(cita.id_cita, a, { aprobar: true }))).toEqual([403, 'SEPARACION_DE_FUNCIONES']);
+    const otra = await crearUsuario(s.e, ['ADMINISTRACION']);
+    const { body: resuelta } = await resolver(cita.id_cita, a, { aprobar: true }, otra);
+    expect(resuelta.data.alumnos[0].descuento).toMatchObject({ por_autorizar: '0.00' });
+    expect(resuelta.data.alumnos[0].descuento.autorizado_por).toBeTruthy();
     expect(
-      (await acordar(`tutor/citas/${cita.id_cita}`, s.beto, { ...id, version: 4, total_acordado: '40' })).status,
+      (await acordar(`tutor/citas/${cita.id_cita}`, s.beto, { ...id, version: 5, total_acordado: '40' })).status,
     ).toBe(404);
+  });
+
+  it('coordinación acuerda al agendar: hasta el límite rige ya; por encima lo decide administración', async () => {
+    const [a] = s.alumnos;
+    const cita = await s.crear({ hora_inicio: '15:00', hora_fin: '17:00' });
+    const ruta = `agenda/citas/${cita.id_cita}`;
+    const cuerpo = (version: number, total_acordado: string, motivo: Fila = PROMO) => ({
+      ...{ id_estudiante: a, version, total_acordado },
+      ...motivo,
+    });
+    expect(error(await acordar(ruta, s.coordinacion, cuerpo(1, '64', {})))).toEqual([400, 'DATO_OBLIGATORIO']);
+    const justo = (await acordar(ruta, s.coordinacion, cuerpo(1, '64'))).body.data;
+    expect(justo.alumnos[0].descuento).toMatchObject({ monto: '16.00', por_autorizar: '0.00' });
+    expect(justo.acciones).toContain('DESCONTAR');
+    const pasa = (await acordar(ruta, s.coordinacion, cuerpo(2, '50'))).body.data;
+    expect(pasa.alumnos[0].descuento).toMatchObject({ monto: '30.00', por_autorizar: '14.00' });
+    // No es su función, y tampoco si además tuviera el rol: la acordó.
+    expect((await resolver(cita.id_cita, a, { aprobar: true }, s.coordinacion)).status).toBe(403);
+    await s.e.sql(
+      `INSERT INTO seguridad.usuario_rol (id_persona, id_rol) SELECT $1, id_rol FROM seguridad.rol WHERE codigo = 'ADMINISTRACION'`,
+      [s.coordinacion],
+    );
+    expect(error(await resolver(cita.id_cita, a, { aprobar: true }, s.coordinacion))).toEqual([
+      ...[403, 'SEPARACION_DE_FUNCIONES'],
+    ]);
+    // El límite es el configurado, no un 20 fijo.
+    await s.e.sql(`UPDATE servicios_educativos.agenda_regla SET rebaja_maxima_porcentaje = 10`);
+    const menos = (await acordar(ruta, s.coordinacion, cuerpo(3, '64'))).body.data;
+    expect(menos.alumnos[0].descuento).toMatchObject({ por_autorizar: '8.00' });
+    for (const usuario of [s.contador, await crearUsuario(s.e, ['CAJERO'])]) {
+      expect((await acordar(ruta, usuario, cuerpo(4, '70'))).status).toBe(403);
+    }
+  });
+
+  it('rechazada antes de cerrar: queda lo que permite el límite y el alumno paga el resto', async () => {
+    const [a] = s.alumnos;
+    const cita = await s.crear({ hora_inicio: '15:00', hora_fin: '17:00' });
+    const acuerdo = { id_estudiante: a, version: 1, total_acordado: '50', ...PROMO };
+    expect((await acordar(`agenda/citas/${cita.id_cita}`, s.coordinacion, acuerdo)).status).toBe(200);
+    const { body } = await resolver(cita.id_cita, a, { aprobar: false, motivo: 'Demasiado' });
+    expect(body.data.alumnos[0]).toMatchObject({
+      total_acordado: '64.00',
+      descuento: { monto: '16.00', por_autorizar: '0.00' },
+    });
   });
 
   it('el límite y los motivos se cambian, y lo ya acordado no se mueve', async () => {

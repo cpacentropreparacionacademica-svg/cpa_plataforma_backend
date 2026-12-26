@@ -58,7 +58,8 @@ describe('Operaciones al azar', () => {
       return {
         ...{ id, minutos_paquete: minutos, efectivo: bs(efectivo), qr: bs(qr), debe: bs(falta - efectivo - qr) },
         ...{ total_acordado: bs(acordado), motivo_rebaja: uno(['PROMOCION', 'HERMANOS']) },
-        referencia_qr: qr ? `REF-${(referencia += 1)}` : null,
+        // A veces es un pago mayor que se reparte: la siguiente clase puede usar lo que quede.
+        ...(qr ? { referencia_qr: `REF-${entero(0, 3) ? (referencia += 1) : referencia}`, qr_total: '105.00' } : {}),
       };
     };
     const distintos = () => (entero(0, 2) ? [uno(s.alumnos)] : s.alumnos.slice(0, 2));
@@ -90,8 +91,51 @@ describe('Operaciones al azar', () => {
         const [minutos, precio] = [entero(30, 700), entero(100, 90000)];
         const efectivo = entero(0, precio);
         const datos = { minutos, precio: bs(precio), efectivo: bs(efectivo), debe: bs(precio - efectivo) };
-        anotar('vender', await s.conta('paquetes', { id_estudiante: uno(s.alumnos), ...datos }));
+        const quien = uno([s.contador2, s.administracion]);
+        anotar('vender', await s.conta('paquetes', { id_estudiante: uno(s.alumnos), ...datos }, quien));
       },
+      ...[0, 1].map(() => async () => {
+        const vendido = await alguna(
+          `SELECT id_paquete_alumno AS id FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')`,
+        );
+        if (!vendido) return;
+        const paquete = await s.leer(`paquetes/${vendido.id}`);
+        const { version_fila, estado, precio, vendido: venta } = paquete;
+        if (estado === 'POR_CONFIRMAR' && entero(0, 4) === 0) {
+          const ruta = `paquetes/${vendido.id}/observar`;
+          anotar('observar paquete', await s.conta(ruta, { version_fila, motivo: 'Al azar' }));
+        } else if (estado === 'OBSERVADO' && entero(0, 1)) {
+          const pago = { version_fila, efectivo: precio };
+          anotar('corregir paquete', await s.conta(`paquetes/${vendido.id}/corregir`, pago, Number(venta.por)));
+        } else anotar('confirmar paquete', await s.confirmarPaquete(paquete));
+      }),
+      async () => {
+        // Paga todo lo que debe y algo más: lo que sobra queda a su favor.
+        const id = uno(s.alumnos);
+        const [{ debe }] = await s.e.sql(
+          `SELECT COALESCE(SUM(saldo) * 100, 0)::int AS debe FROM contabilidad.partida_abierta WHERE id_estudiante = $1 AND saldo > 0`,
+          [id],
+        );
+        const [{ hoy }] = await s.e.sql(`SELECT servicios_educativos.fn_agenda_ahora()::date::text AS hoy`);
+        await s.darSaldo(id, (debe + entero(1, 20000)) / 100, hoy);
+      },
+      ...[0, 1].map(() => async () => {
+        const viva = await alguna(
+          `SELECT d.id_declaracion AS id, a.id_estudiante FROM contabilidad.declaracion_cobro d
+             JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
+            WHERE d.estado IN ('POR_CONFIRMAR', 'OBSERVADA') AND a.debe > 0
+              AND contabilidad.fn_saldo_a_favor(a.id_estudiante, d.fecha, d.id_cita) > 0`,
+        );
+        if (!viva) return;
+        const { version_fila, alumnos } = await s.leer(`declaraciones/${viva.id}`);
+        const alumno = alumnos.find(({ id }: Fila) => id === String(viva.id_estudiante));
+        const hasta = Math.min(
+          Number(alumno.saldo_a_favor_disponible),
+          Number(alumno.debe) + Number(alumno.saldo_a_favor),
+        );
+        const cuerpo = { version_fila, id_estudiante: alumno.id, importe: bs(entero(0, Math.round(hasta * 100))) };
+        anotar('usar saldo', await s.conta(`declaraciones/${viva.id}/saldo-a-favor`, cuerpo));
+      }),
       ...[0, 1, 2].map(() => async () => {
         const viva = await alguna(
           `SELECT id_declaracion AS id FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
@@ -112,6 +156,10 @@ describe('Operaciones al azar', () => {
           anotar(aprobar ? 'aprobar rebaja' : 'rechazar rebaja', await s.e.llamar('post', ruta, decision, sesion));
           return;
         }
+        const esperan = new Set<string>(
+          declaracion.alumnos.flatMap((a: Fila) => a.paquetes_sin_confirmar.map(({ id }: Fila) => id)),
+        );
+        for (const id of esperan) anotar('confirmar paquete', await s.confirmarPaquete(await s.leer(`paquetes/${id}`)));
         const efectivo = declaracion.alumnos.reduce(
           (t: number, a: Fila) => t + Math.round(Number(a.efectivo) * 100),
           0,
@@ -119,10 +167,16 @@ describe('Operaciones al azar', () => {
         const recibido = {
           efectivo_recibido: bs(Math.max(efectivo + uno([0, 0, 0, -entero(0, 500), entero(0, 300)]), 0)),
         };
+        const [{ hoy }] = await s.e.sql(`SELECT servicios_educativos.fn_agenda_ahora()::date::text AS hoy`);
+        if (hoy > declaracion.fecha && entero(0, 3) === 0) Object.assign(recibido, { fecha_contable: hoy });
         const personas = [s.contador, s.contador2];
         const respuestas = await Promise.all(personas.map((quien) => s.confirmar(declaracion, recibido, quien)));
         respuestas.forEach((respuesta) => anotar('confirmar', respuesta));
-        expect(respuestas.filter(({ status }) => status === 200)).toHaveLength(1);
+        const codigos = respuestas.map(({ status, body }) => (status === 200 ? 'ok' : body.error.code));
+        // El saldo a favor pudo anularse, o el paquete asentarse otro día: ninguno de los dos la confirma.
+        const impide = ['SALDO_A_FAVOR_INSUFICIENTE', 'FECHA_INVALIDA'].find((codigo) => codigos.includes(codigo));
+        if (impide) expect(codigos).toEqual([impide, impide]);
+        else expect(codigos.sort()).toEqual(['VERSION_DESACTUALIZADA', 'ok']);
       }),
       async () => {
         const viva = await alguna(
@@ -163,7 +217,13 @@ describe('Operaciones al azar', () => {
         );
         if (!deuda) return;
         const ruta = deuda.id_tutor ? `rendicion/${deuda.id_tutor}` : `deudas/${deuda.id_estudiante}`;
-        anotar('cobrar', await s.conta(`${ruta}/cobros`, { efectivo: bs(entero(1, deuda.saldo)) }));
+        const [{ favor }] = await s.e.sql(
+          `SELECT (contabilidad.fn_saldo_a_favor($1, servicios_educativos.fn_agenda_ahora()::date) * 100)::int AS favor`,
+          [deuda.id_estudiante],
+        );
+        const usa = deuda.id_tutor || !favor ? 0 : entero(0, Math.min(favor, deuda.saldo));
+        const pago = { efectivo: bs(entero(usa ? 0 : 1, deuda.saldo - usa)), saldo_a_favor: bs(usa) };
+        anotar(usa ? 'cobrar con saldo' : 'cobrar', await s.conta(`${ruta}/cobros`, pago));
       }),
       async () => {
         const recibo = await alguna(`SELECT id_recibo AS id FROM contabilidad.recibo_cobro`);
@@ -231,6 +291,11 @@ describe('Operaciones al azar', () => {
     for (const paso of [
       'cerrar',
       'vender',
+      'confirmar paquete',
+      'observar paquete',
+      'corregir paquete',
+      'usar saldo',
+      'cobrar con saldo',
       'confirmar',
       'corregir',
       'devolver',
