@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { EstadoCita } from '../dominio/tipos';
-import { UnionCobro } from '../union-cobro';
+import { llaveDeSaldo, UnionCobro } from '../union-cobro';
 import { noEncontrado } from '../agenda.errores';
 import type { Db, SesionAgenda } from './sesion-agenda.service';
 
@@ -114,7 +114,10 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
 const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
 
 /** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
-export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino'>): string[] {
+export function accionesDe(
+  sesion: SesionAgenda,
+  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino'> & { cargo_observado: boolean },
+): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
   const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
   const edita = puede('TUTORIA.CITAS.EDITAR', `${CITA}.UPDATE`);
@@ -133,7 +136,7 @@ export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | '
       ['NADIE_VINO', programada && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta],
-      ['CORREGIR', estado === 'OBSERVADA' && dicta],
+      ['CORREGIR', (estado === 'OBSERVADA' || (estado === 'CANCELADA' && cita.cargo_observado)) && dicta],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
     ] as Array<[string, boolean]>
   )
@@ -152,19 +155,31 @@ export class CitasLectura {
       consulta(`(${condicion})${mia}`),
       sesion.soloLoMio ? [...valores, sesion.idTutor] : valores,
     )) as Fila[];
-    const estudiantes = [...new Set(filas.flatMap(({ alumnos }) => alumnos.map(({ id }) => id)))];
     const [declaraciones, saldos] = await Promise.all([
       this.union.leer(
         db,
         filas.map(({ id_cita }) => id_cita),
       ),
-      this.union.saldos(db, estudiantes),
+      this.union.saldos(
+        db,
+        filas.flatMap(({ id_cita, fecha, alumnos }) =>
+          alumnos.map(({ id }) => ({ idCita: id_cita, idEstudiante: id, fecha })),
+        ),
+      ),
     ]);
     return filas.map(({ id_tutor, ya_termino, ...cita }) => ({
       ...cita,
-      acciones: accionesDe(sesion, { id_tutor, ya_termino, estado: cita.estado }),
+      acciones: accionesDe(sesion, {
+        id_tutor,
+        ya_termino,
+        estado: cita.estado,
+        cargo_observado: declaraciones.get(cita.id_cita)?.observada ?? false,
+      }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',
-      alumnos: cita.alumnos.map((alumno) => ({ ...alumno, saldo_paquete_minutos: saldos.get(alumno.id) ?? 0 })),
+      alumnos: cita.alumnos.map((alumno) => ({
+        ...alumno,
+        saldo_paquete_minutos: saldos.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? 0,
+      })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,
       numero_asiento: declaraciones.get(cita.id_cita)?.numero_asiento ?? null,
     }));

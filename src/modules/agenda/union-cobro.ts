@@ -1,4 +1,3 @@
-import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { AlumnoCierreDto } from './dto/dictado.dto';
 import type { Db } from './servicios/sesion-agenda.service';
@@ -19,36 +18,35 @@ export interface HechoAgenda {
 export interface DeclaracionDeCita {
   declaracion: { id: string; numero: string; version: number; observacion: string | null } | null;
   numero_asiento: string | null;
+  /** Una cancelación tardía observada se corrige aunque su cita siga cancelada. */
+  observada: boolean;
 }
 
+/** Para saber cuántos minutos de paquete tiene un alumno el día de esa clase. */
+export interface AlumnoDeCita {
+  idCita: string;
+  idEstudiante: string;
+  fecha: string;
+}
+export const llaveDeSaldo = (idCita: string, idEstudiante: string) => `${idCita}:${idEstudiante}`;
+
 /**
- * Punto de unión con la declaración de cobro (etapa 4).
+ * Punto de unión entre la agenda y los cobros. La implementa `modules/cobros`.
  *
  * Todo método que escribe recibe el `manager` de la transacción de la agenda: la clase se
  * cierra y su declaración se registra juntas, o no pasa ninguna de las dos. Lanzar un
- * `ErrorNegocio` desde `registrar` (no cuadra, sin saldo) deshace también el cierre.
- *
- * Para conectarla: una clase que la extienda y `{ provide: UnionCobro, useClass: … }` en
- * `AgendaModule`. Cuando se llama, la transacción ya tiene el turno de la agenda.
+ * `ErrorNegocio` desde `registrar` (no cuadra, sin saldo) deshace también el cierre. Cuando se
+ * llama, la transacción ya tiene el turno de la agenda.
  */
 export abstract class UnionCobro {
+  /** Primera declaración o corrección de una observada: lo decide quien la registra. */
   abstract registrar(manager: EntityManager, hecho: HechoAgenda): Promise<void>;
-  /** Se deshizo la cancelación que originó el cargo. */
+  /** Se deshizo la cancelación que originó el cargo. Sin declaración, no hace nada. */
   abstract retirar(manager: EntityManager, idsCita: string[]): Promise<void>;
   abstract leer(db: Db, idsCita: string[]): Promise<Map<string, DeclaracionDeCita>>;
-  /** Minutos de paquete disponibles por estudiante. */
-  abstract saldos(db: Db, idsEstudiante: string[]): Promise<Map<string, number>>;
-}
-
-/** Mientras no existe la declaración: lo enviado queda guardado en `cita_cierre.enviado`. */
-@Injectable()
-export class SinDeclaracion extends UnionCobro {
-  async registrar(): Promise<void> {}
-  async retirar(): Promise<void> {}
-  async leer(): Promise<Map<string, DeclaracionDeCita>> {
-    return new Map();
-  }
-  async saldos(): Promise<Map<string, number>> {
-    return new Map();
-  }
+  /**
+   * Minutos de paquete que cada alumno puede usar en cada cita, con la llave `llaveDeSaldo`.
+   * Lo que esa misma cita tiene reservado cuenta como disponible: al corregirla puede reusarlo.
+   */
+  abstract saldos(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, number>>;
 }

@@ -7,7 +7,7 @@ import { etiquetaOpcion } from '../../catalogos/opciones-etiquetas';
 import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { parametro } from '../agenda.errores';
 import { diasEntre } from '../dominio/fechas';
-import { UnionCobro } from '../union-cobro';
+import { llaveDeSaldo, UnionCobro } from '../union-cobro';
 import { AHORA, AHORA_INSTANTE, CitasLectura } from './citas.lectura';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
@@ -165,11 +165,15 @@ export class AgendaConsultaService {
         ORDER BY 2, 1 LIMIT ${limite}`,
       [sesion.soloLoMio ? sesion.idTutor : null, texto],
     )) as Array<{ id: string; nombre: string }>;
+    // Todavía no hay cita: lo que podría usar hoy.
+    const [{ fecha }] = (await this.dataSource.query(`SELECT ${AHORA}::date::text AS fecha`)) as Array<{
+      fecha: string;
+    }>;
     const saldos = await this.union.saldos(
       this.dataSource,
-      filas.map(({ id }) => id),
+      filas.map(({ id }) => ({ idCita: '0', idEstudiante: id, fecha })),
     );
-    return filas.map((fila) => ({ ...fila, saldo_paquete_minutos: saldos.get(fila.id) ?? 0 }));
+    return filas.map((fila) => ({ ...fila, saldo_paquete_minutos: saldos.get(llaveDeSaldo('0', fila.id)) ?? 0 }));
   }
 
   /** El tutor ve sus bloqueos y los de las aulas, que también le impiden agendar. */

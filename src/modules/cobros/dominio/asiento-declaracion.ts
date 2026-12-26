@@ -1,0 +1,71 @@
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+
+export type Concepto =
+  | 'CAJA'
+  | 'BANCO_QR'
+  | 'PAQUETE'
+  | 'CXC_ALUMNO'
+  | 'CXC_TUTOR'
+  | 'DESCUENTO'
+  | 'INGRESO'
+  | 'SOBRANTE';
+
+/** Una línea del asiento antes de saber su cuenta. */
+export interface LineaAsiento {
+  concepto: Concepto;
+  /** Titular de la subcuenta, en las de alumno y tutor. */
+  titular: string | null;
+  debe: string;
+  haber: string;
+}
+
+export interface AlumnoDelAsiento {
+  id: string;
+  precio: string;
+  efectivo: string;
+  qr: string;
+  valor_paquete: string;
+  /** Lo que costaron esas horas al comprarlas: es lo que se libera del ingreso diferido. */
+  costo_paquete: string;
+  debe: string;
+  descuento: string;
+}
+
+/**
+ * El asiento de una declaración. Es una función pura y única: la usan la vista previa y la
+ * confirmación, así el contador confirma exactamente lo que vio.
+ *
+ * El ingreso no es siempre el precio de la clase. Si el alumno paga con un paquete, el centro
+ * gana lo que cobró por esas horas, no la tarifa del día: la rebaja por comprar un paquete ya
+ * ocurrió al venderlo.
+ */
+export function lineasDeDeclaracion(
+  alumnos: AlumnoDelAsiento[],
+  idTutor: string,
+  efectivoRecibido: string,
+): LineaAsiento[] {
+  const suma = (campo: Exclude<keyof AlumnoDelAsiento, 'id'>) =>
+    alumnos.reduce((total, alumno) => total + aCentavos(alumno[campo]), 0);
+  const recibido = aCentavos(efectivoRecibido);
+  const diferencia = recibido - suma('efectivo');
+  const ingreso = suma('precio') - suma('valor_paquete') + suma('costo_paquete');
+
+  const lineas: Array<[Concepto, string | null, number, number]> = [
+    ['CAJA', null, recibido, 0],
+    ['BANCO_QR', null, suma('qr'), 0],
+    ...alumnos.map(({ id, costo_paquete }): [Concepto, string, number, number] => [
+      'PAQUETE',
+      id,
+      aCentavos(costo_paquete),
+      0,
+    ]),
+    ...alumnos.map(({ id, debe }): [Concepto, string, number, number] => ['CXC_ALUMNO', id, aCentavos(debe), 0]),
+    ['CXC_TUTOR', idTutor, Math.max(-diferencia, 0), 0],
+    ['DESCUENTO', null, suma('descuento'), 0],
+    ['INGRESO', null, 0, ingreso],
+    ['SOBRANTE', null, 0, Math.max(diferencia, 0)],
+  ];
+  return lineas
+    .filter(([, , debe, haber]) => debe + haber > 0)
+    .map(([concepto, titular, debe, haber]) => ({ concepto, titular, debe: aImporte(debe), haber: aImporte(haber) }));
+}

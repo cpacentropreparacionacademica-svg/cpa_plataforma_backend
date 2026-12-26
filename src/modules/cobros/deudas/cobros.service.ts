@@ -1,0 +1,157 @@
+import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
+import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+import { AsientoService } from '../../contabilidad/asiento/asiento.service';
+import {
+  anotarReferencia,
+  bloquearAlumnos,
+  bloquearTutor,
+  conflicto,
+  exigirClave,
+  exigirId,
+  falta,
+  fechaDeDocumento,
+  numerarAsientos,
+  regla,
+  separacion,
+  siguienteNumero,
+} from '../cobros.comun';
+import { CuentasCobrosService } from '../cuentas-cobros.service';
+import type { CobrarDto } from './deudas.dto';
+import { DeudasLectura, Partida } from './deudas.lectura';
+
+/** De quién es la deuda que se cobra. */
+type Deudor = { tipo: 'ALUMNO' | 'TUTOR'; id: string };
+
+/** Recibos: un alumno paga lo que debe, o un tutor entrega el efectivo que faltaba. */
+@Injectable()
+export class CobrosService {
+  constructor(
+    private readonly idempotencia: IdempotenciaService,
+    private readonly asientos: AsientoService,
+    private readonly cuentas: CuentasCobrosService,
+    private readonly lectura: DeudasLectura,
+  ) {}
+
+  cobrar(idPersona: string, deudor: Deudor, cuerpo: CobrarDto, solicitud: SolicitudIdempotente) {
+    exigirClave(solicitud);
+    exigirId(deudor.id, 'No se encontró a quien debe.');
+    return this.idempotencia.ejecutar('deuda.cobrar', solicitud, { deudor, ...cuerpo }, async (manager) => {
+      const esAlumno = deudor.tipo === 'ALUMNO';
+      const [efectivo, qr] = [cuerpo.efectivo, cuerpo.qr].map(aCentavos);
+      const total = efectivo + qr;
+      const referencia = cuerpo.referencia_qr?.trim() || null;
+      if (total === 0) throw falta('efectivo', 'Indica cuánto paga en efectivo o por QR.');
+      if (qr > 0 && !referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.');
+      const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+
+      if (esAlumno) await bloquearAlumnos(manager, [deudor.id]);
+      else {
+        await bloquearTutor(manager, deudor.id);
+        await this.exigirOtraPersona(manager, idPersona, deudor.id);
+      }
+      const pendientes = (
+        await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
+      ).filter(({ saldo }) => !saldo.startsWith('-'));
+      const elegidas = this.repartir(cuerpo, pendientes, total);
+      const reciente = pendientes.filter(({ id }) => elegidas[id]).at(-1);
+      if (reciente && fecha < reciente.fecha) {
+        throw regla('FECHA_INVALIDA', 'fecha', `El pago no puede ser anterior a la deuda (${reciente.fecha}).`);
+      }
+
+      const numero = await siguienteNumero(manager, 'RC', fecha);
+      if (qr > 0 && referencia) await anotarReferencia(manager, referencia, numero);
+      const movimientos = [];
+      if (efectivo) {
+        movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'CAJA'), debe: efectivo / 100, haber: 0 });
+      }
+      if (qr) {
+        movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'BANCO_QR'), debe: qr / 100, haber: 0 });
+      }
+      movimientos.push({
+        id_cuenta: await this.cuentas.de(manager, esAlumno ? 'CXC_ALUMNO' : 'CXC_TUTOR', deudor.id),
+        debe: 0,
+        haber: total / 100,
+      });
+      // El mayor cancela exactamente estas partidas al recibir el asiento.
+      await manager.query(`SELECT set_config('cpa.partidas', $1, true)`, [JSON.stringify(elegidas)]);
+      const { transaccion } = await this.asientos.crear(
+        manager,
+        {
+          tipo_transaccion: 'GENERAL',
+          sub_tipo_transaccion: esAlumno ? 'COBRO_DEUDA_ALUMNO' : 'ENTREGA_EFECTIVO_TUTOR',
+          fecha_transaccion: fecha,
+          glosa: `${numero} · ${esAlumno ? 'Cobro de deuda' : 'Entrega de efectivo pendiente'}`,
+          id_cliente: esAlumno ? deudor.id : null,
+        },
+        movimientos,
+        idPersona,
+      );
+      await manager.query(`SELECT set_config('cpa.partidas', '', true)`);
+      const [{ id }] = (await manager.query(
+        `INSERT INTO contabilidad.recibo_cobro
+           (numero, id_estudiante, id_tutor, fecha, efectivo, qr, referencia_qr, observacion, id_transaccion, id_usuario_creador)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id_recibo::text AS id`,
+        [
+          numero,
+          esAlumno ? deudor.id : null,
+          esAlumno ? null : deudor.id,
+          fecha,
+          aImporte(efectivo),
+          aImporte(qr),
+          qr > 0 ? referencia : null,
+          cuerpo.observacion?.trim() || null,
+          transaccion.id_transaccion,
+          idPersona,
+        ],
+      )) as Array<{ id: string }>;
+      await numerarAsientos(manager);
+      return this.lectura.recibo(manager, id);
+    });
+  }
+
+  /** Cuánto va a cada partida. No se admite pagar de más: ese dinero sería un anticipo sin destino. */
+  private repartir({ aplicar }: CobrarDto, pendientes: Partida[], total: number): Record<string, string> {
+    const saldos = new Map(pendientes.map(({ id, saldo }) => [id, aCentavos(saldo)]));
+    const deuda = [...saldos.values()].reduce((suma, saldo) => suma + saldo, 0);
+    if (deuda === 0) throw conflicto('SIN_DEUDA', 'No tiene nada pendiente de pago.');
+    if (total > deuda) {
+      throw regla('PAGO_MAYOR_A_LA_DEUDA', 'efectivo', `Debe Bs ${aImporte(deuda)} y paga Bs ${aImporte(total)}.`);
+    }
+    const reparto: Record<string, string> = {};
+    if (!aplicar) {
+      let queda = total;
+      for (const [id, saldo] of saldos) {
+        const parte = Math.min(saldo, queda);
+        if (parte) reparto[id] = aImporte(parte);
+        queda -= parte;
+      }
+      return reparto;
+    }
+    aplicar.forEach(({ id_partida, importe }, index) => {
+      const saldo = saldos.get(id_partida);
+      if (!saldo || reparto[id_partida]) {
+        throw regla('REFERENCIA_INEXISTENTE', 'id_partida', 'Ese saldo ya no está pendiente.', index);
+      }
+      if (!aCentavos(importe) || aCentavos(importe) > saldo) {
+        throw regla('PAGO_MAYOR_A_LA_DEUDA', 'importe', `De ese documento debe Bs ${aImporte(saldo)}.`, index);
+      }
+      reparto[id_partida] = importe;
+    });
+    const suma = aplicar.reduce((acumulado, { importe }) => acumulado + aCentavos(importe), 0);
+    if (suma !== total) {
+      throw regla('PAGO_NO_CUADRA', 'aplicar', `Paga Bs ${aImporte(total)} y repartiste Bs ${aImporte(suma)}.`);
+    }
+    return reparto;
+  }
+
+  private async exigirOtraPersona(manager: EntityManager, idPersona: string, idTutor: string): Promise<void> {
+    const propio = (await manager.query(`SELECT 1 FROM persona.persona_tutor WHERE id_tutor = $1 AND id_persona = $2`, [
+      idTutor,
+      idPersona,
+    ])) as unknown[];
+    if (propio.length) throw separacion('Es tu propio efectivo: tiene que recibirlo otra persona.');
+  }
+}

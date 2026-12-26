@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CommonModule } from '../../common/common.module';
+import { CobrosModule } from '../cobros/cobros.module';
+import { DeclaracionesService } from '../cobros/declaraciones/declaraciones.service';
 import { AgendaFondoController } from './agenda-fondo.controller';
 import { AgendaController } from './agenda.controller';
 import { MiCalendarioController } from './mi-calendario.controller';
@@ -13,7 +15,6 @@ import { CitasRepository } from './servicios/citas.repository';
 import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
-import { EstadoCitaService } from './servicios/estado-cita.service';
 import { MotorAgendaService } from './servicios/motor-agenda.service';
 import { OcupacionService } from './servicios/ocupacion.service';
 import { OperacionesService } from './servicios/operaciones.service';
@@ -21,13 +22,13 @@ import { PedidoService } from './servicios/pedido.service';
 import { PreciosService } from './servicios/precios.service';
 import { ReglasService } from './servicios/reglas.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
-import { SinDeclaracion, UnionCobro } from './union-cobro';
+import { UnionCobro } from './union-cobro';
 
 @Module({
-  imports: [CommonModule],
+  imports: [CommonModule, CobrosModule],
   controllers: [AgendaController, AgendaFondoController, MiCalendarioController],
   providers: [
-    { provide: UnionCobro, useClass: SinDeclaracion },
+    { provide: UnionCobro, useExisting: DeclaracionesService },
     AgendaConsultaService,
     AvisosService,
     CambiarCitasService,
@@ -38,7 +39,6 @@ import { SinDeclaracion, UnionCobro } from './union-cobro';
     CrearCitasService,
     DictadoService,
     DisponibilidadService,
-    EstadoCitaService,
     MotorAgendaService,
     OcupacionService,
     OperacionesService,
@@ -47,6 +47,5 @@ import { SinDeclaracion, UnionCobro } from './union-cobro';
     ReglasService,
     SesionAgendaService,
   ],
-  exports: [EstadoCitaService],
 })
 export class AgendaModule {}
