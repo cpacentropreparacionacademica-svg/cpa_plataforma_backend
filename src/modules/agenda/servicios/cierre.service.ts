@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { noEncontrado, regla, sinTransicion } from '../agenda.errores';
+import { aCentavos, aImporte } from '../dominio/dinero';
 import type {
   AlumnoCierreDto,
   BorradorCierreDto,
@@ -8,15 +9,19 @@ import type {
   CorregirAgendaDto,
   RegistrarDictadaDto,
 } from '../dto/dictado.dto';
-import { UnionCobro } from '../union-cobro';
+import { OrigenCobro, UnionCobro } from '../union-cobro';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { DictadoService, EnLugar } from './dictado.service';
 import { conSegundos, HoraFinService } from './hora-fin.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
+import { RebajasService } from './rebajas.service';
 import { ReglasService } from './reglas.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
-const EN_BLANCO = { falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, minutos_paquete: 0, debe: '0.00' };
+const EN_BLANCO = {
+  ...{ falta: false, efectivo: '0.00', qr: '0.00', referencia_qr: null, qr_total: null, minutos_paquete: 0 },
+  ...{ saldo_a_favor: '0.00', debe: '0.00', queda_a_favor: '0.00' },
+};
 const ABIERTAS: Array<'EN_CURSO' | 'OBSERVADA'> = ['EN_CURSO', 'OBSERVADA'];
 const nadieVino = (alumnos: AlumnoCierreDto[]) => alumnos.every(({ falta: falto }) => falto);
 
@@ -30,6 +35,7 @@ export class CierreService {
     private readonly union: UnionCobro,
     private readonly reglas: ReglasService,
     private readonly horas: HoraFinService,
+    private readonly rebajas: RebajasService,
   ) {}
 
   /**
@@ -41,8 +47,10 @@ export class CierreService {
       const { manager } = turno;
       const cita = await this.abierta(turno, id);
       const vista = await this.motor.vista(turno, id);
-      const previo = await this.ultimo(turno, id, cita.estado === 'OBSERVADA' ? 'enviado' : 'borrador');
-      const horaFin = vista.hora_fin_real ?? (await this.horas.alAbrir(turno, id, vista.hora_inicio_real as string));
+      const previo = await this.ultimo(turno, id, cita.estado === 'EN_CURSO' ? 'borrador' : 'enviado');
+      const inicio = vista.hora_inicio_real;
+      // Una falta o una cancelación observada no tuvo clase: no hay hora de fin que anotar.
+      const horaFin = vista.hora_fin_real ?? (inicio ? await this.horas.alAbrir(turno, id, inicio) : turno.ahora);
       const [{ id_cierre }] = (await manager.query(
         `INSERT INTO servicios_educativos.cita_cierre (id_cita, id_usuario, hora_fin, borrador)
          VALUES ($1, $2, $3, $4) RETURNING id_cierre::text`,
@@ -56,8 +64,12 @@ export class CierreService {
         observacion: vista.declaracion?.observacion ?? vista.observacion,
         alumnos: vista.alumnos.map((alumno) => ({
           ...EN_BLANCO,
+          ...(inicio ? {} : { falta: true, debe: alumno.cargo ?? '0.00' }),
           ...alumno,
-          ...previo?.find(({ id: idAlumno }) => idAlumno === alumno.id),
+          ...conRechazo(
+            previo?.find(({ id: idAlumno }) => idAlumno === alumno.id),
+            cita.estado === 'EN_CURSO' ? null : alumno.total_acordado,
+          ),
         })),
       };
     });
@@ -95,7 +107,7 @@ export class CierreService {
         await this.asistencia(turno, id, cuerpo.alumnos);
         await this.dictado.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
         if (cuerpo.motivo_en_lugar && tarde) await this.dictado.marcarAtraso(turno, id, cuerpo.motivo_en_lugar);
-        return this.declarar(turno, id, fin, cuerpo, true);
+        return this.declarar(turno, id, fin, cuerpo, 'FALTA');
       }
       await manager.query(`SELECT set_config('cpa.agenda_motor', 'si', true)`);
       await manager.query(
@@ -105,6 +117,7 @@ export class CierreService {
       );
       await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
       await this.asistencia(turno, id, cuerpo.alumnos);
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await manager.query(
         `UPDATE servicios_educativos.cita
             SET estado = 'POR_CONFIRMAR', fin_sin_confirmar = $2, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3,
@@ -117,27 +130,37 @@ export class CierreService {
     });
   }
 
-  /** Reenvía lo declarado de una clase observada. Las horas reales no cambian. */
+  /**
+   * Reenvía lo declarado de una clase observada. Las horas reales no cambian. Una cancelación
+   * tardía también se corrige aquí: su cita sigue cancelada y solo cambia lo declarado.
+   */
   corregir(sesion: SesionAgenda, id: string, cuerpo: EnLugar<CorregirAgendaDto>, solicitud: SolicitudIdempotente) {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'corregir', solicitud, { id, ...cuerpo }, async (turno) => {
       const mensaje = 'Solo se corrige una clase observada.';
-      const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA'], mensaje);
-      await this.dictado.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
-      this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
+      const cita = await this.motor.tomar(turno, id, cuerpo.version, ['OBSERVADA', 'CANCELADA'], mensaje);
       const vista = await this.motor.vista(turno, id);
-      await this.asistencia(turno, id, cuerpo.alumnos);
-      const soloFalta = nadieVino(cuerpo.alumnos);
-      if (soloFalta)
-        await this.dictado.dejarSinClase(turno, cita, vista.hora_fin_real ?? cita.fin, cuerpo.motivo_en_lugar);
-      else {
-        await turno.manager.query(
-          `UPDATE servicios_educativos.cita
-              SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2 WHERE id_cita = $1`,
-          [id, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
-        );
+      // La que nunca se declaró pudo quedar en un mes ya cerrado: su asiento irá con otra fecha contable.
+      if ((await this.union.leer(turno.manager, [id])).has(id)) {
+        await this.dictado.exigirPeriodoAbierto(turno, (vista.hora_inicio_real ?? cita.inicio).slice(0, 10));
       }
-      return this.declarar(turno, id, vista.hora_fin_real ?? cita.fin, cuerpo, soloFalta);
+      const fin = vista.hora_fin_real ?? cita.fin;
+      const cancelada = cita.estado === 'CANCELADA';
+      if (cancelada && !(await this.cargoObservado(turno, id))) throw sinTransicion(mensaje);
+      this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
+      if (cancelada) return this.declarar(turno, id, fin, cuerpo, 'CANCELACION_TARDIA');
+      await this.asistencia(turno, id, cuerpo.alumnos);
+      if (nadieVino(cuerpo.alumnos)) {
+        await this.dictado.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
+        return this.declarar(turno, id, fin, cuerpo, 'FALTA');
+      }
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
+      await turno.manager.query(
+        `UPDATE servicios_educativos.cita
+            SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2 WHERE id_cita = $1`,
+        [id, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
+      );
+      return this.declarar(turno, id, fin, cuerpo);
     });
   }
 
@@ -163,6 +186,7 @@ export class CierreService {
       await this.dictado.exigirPeriodoAbierto(turno, fecha);
       const idClase = await this.dictado.crearClase(turno, cita, desde, hasta);
       await this.asistencia(turno, id, cuerpo.alumnos);
+      await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await manager.query(
         `UPDATE servicios_educativos.cita
             SET estado = 'POR_CONFIRMAR', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', inicio::date),
@@ -175,11 +199,19 @@ export class CierreService {
     });
   }
 
-  private async abierta({ manager, sesion }: Turno, id: string): Promise<CitaFila> {
+  private async abierta(turno: Turno, id: string): Promise<CitaFila> {
+    const { manager, sesion } = turno;
     const cita = await this.repositorio.una(manager, sesion, id);
     if (!cita) throw noEncontrado();
-    if (!ABIERTAS.some((estado) => estado === cita.estado)) throw sinTransicion('Solo se cierra una clase en curso.');
+    const abierta = ABIERTAS.some((estado) => estado === cita.estado);
+    if (!abierta && !(cita.estado === 'CANCELADA' && (await this.cargoObservado(turno, id)))) {
+      throw sinTransicion('Solo se cierra una clase en curso.');
+    }
     return cita;
+  }
+
+  private async cargoObservado({ manager }: Turno, id: string): Promise<boolean> {
+    return (await this.union.leer(manager, [id])).get(id)?.observada ?? false;
   }
 
   /** Guarda lo enviado y registra la declaración en la misma transacción que el cierre. */
@@ -188,10 +220,12 @@ export class CierreService {
     id: string,
     fin: string,
     cuerpo: { id_cierre?: string | null; alumnos: AlumnoCierreDto[]; motivo_en_lugar?: string },
-    soloFalta = false,
+    origen: OrigenCobro = 'CLASE',
   ) {
     const { manager, sesion } = turno;
-    const enviado = JSON.stringify(cuerpo.alumnos);
+    const { alumnos } = await this.motor.vista(turno, id);
+    const acordado = new Map(alumnos.map((alumno) => [alumno.id, alumno.total_acordado]));
+    const enviado = JSON.stringify(cuerpo.alumnos.map((a) => ({ ...a, total_acordado: acordado.get(a.id) })));
     await manager.query(
       cuerpo.id_cierre
         ? `UPDATE servicios_educativos.cita_cierre SET hora_fin = $2, enviado = $3, borrador = NULL, fecha_envio = now() WHERE id_cierre = $1`
@@ -200,7 +234,7 @@ export class CierreService {
       cuerpo.id_cierre ? [cuerpo.id_cierre, fin, enviado] : [id, fin, enviado, sesion.idPersona],
     );
     await this.union.registrar(manager, {
-      origen: soloFalta ? 'FALTA' : 'CLASE',
+      origen,
       idCita: id,
       idPersona: sesion.idPersona,
       motivoEnLugar: cuerpo.motivo_en_lugar ?? null,
@@ -229,6 +263,20 @@ export class CierreService {
     )) as Array<{ alumnos: AlumnoCierreDto[] }>;
     return fila?.alumnos ?? null;
   }
+}
+
+/** Si administración rechazó parte de la rebaja, lo que se envió ya no suma: sale de lo que pagó de más o se debe. */
+function conRechazo(enviado: AlumnoCierreDto | undefined, acordado: string | null): AlumnoCierreDto | undefined {
+  if (!enviado?.total_acordado || enviado.falta || acordado === null) return enviado;
+  const rechazado = aCentavos(acordado) - aCentavos(enviado.total_acordado);
+  if (rechazado <= 0) return enviado;
+  const cubre = Math.min(rechazado, aCentavos(enviado.queda_a_favor));
+  return {
+    ...enviado,
+    total_acordado: acordado,
+    queda_a_favor: aImporte(aCentavos(enviado.queda_a_favor) - cubre),
+    debe: aImporte(aCentavos(enviado.debe) + rechazado - cubre),
+  };
 }
 
 /** Un borrador puede estar a medias. */

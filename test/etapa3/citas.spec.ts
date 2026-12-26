@@ -44,7 +44,7 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
         ['90.00', '45.00'],
       ],
     );
-    expect(cita.acciones).toEqual(['EDITAR', 'REPROGRAMAR', 'CANCELAR', 'INICIAR', 'NADIE_VINO']);
+    expect(cita.acciones).toEqual(['EDITAR', 'REPROGRAMAR', 'CANCELAR', 'INICIAR', 'NADIE_VINO', 'DESCONTAR']);
     expect(await ocupacionDe(s.e, cita.id_cita)).toBe(4);
   });
 

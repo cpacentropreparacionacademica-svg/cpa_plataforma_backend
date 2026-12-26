@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { EstadoCita } from '../dominio/tipos';
-import { UnionCobro } from '../union-cobro';
+import { llaveDeSaldo, UnionCobro } from '../union-cobro';
 import { noEncontrado } from '../agenda.errores';
 import type { Db, SesionAgenda } from './sesion-agenda.service';
 
@@ -20,7 +20,15 @@ export interface Fila {
   aula: Referencia;
   materia: Referencia;
   motivo: string;
-  alumnos: Array<Referencia & { precio: string; precio_si_falta: string; cargo: string | null; falta: boolean }>;
+  alumnos: Array<
+    Referencia & {
+      precio: string;
+      precio_si_falta: string;
+      cargo: string | null;
+      falta: boolean;
+      total_acordado: string | null;
+    }
+  >;
   hora_inicio_real: string | null;
   hora_fin_real: string | null;
   numero_clase: string | null;
@@ -55,6 +63,10 @@ const LIMITE = (cita: string) => `(SELECT servicios_educativos.fn_limite_de_la_c
 /** Para una cita en curso: ese momento ya pasó y nadie la cerró. */
 export const POR_REGULARIZAR = (cita: string) => `${AHORA} > ${LIMITE(cita)}`;
 
+/** Se cerró antes de que existieran las declaraciones: falta que el tutor revise lo cobrado y lo reenvíe. */
+export const SIN_DECLARAR = (cita: string) =>
+  `EXISTS (SELECT 1 FROM contabilidad.v_clase_sin_declarar v WHERE v.id_cita = ${cita}.id_cita)`;
+
 /**
  * La cita tal como sale de la API. `condicion` elige cuáles; `$1` son los valores.
  * Una sola consulta: 300 citas con sus alumnos y totales de serie.
@@ -76,11 +88,16 @@ alumnos AS (
            'id', e.id_estudiante::text, 'nombre', ${nombre('p')},
            'precio', e.precio::text, 'precio_si_falta', e.precio_si_falta::text, 'cargo', e.cargo::text,
            'descuento', CASE WHEN e.descuento_monto IS NOT NULL THEN json_build_object(
-             'monto', e.descuento_monto::text, 'motivo', e.descuento_motivo, 'autorizado_por', ${nombre('a')}) END,
+             'monto', e.descuento_monto::text, 'motivo', e.descuento_motivo, 'motivo_rebaja', e.descuento_motivo_codigo,
+             'por', ${nombre('a')}, 'en', ${instante('e.descuento_en')}, 'por_autorizar', e.descuento_por_autorizar::text,
+             'rechazado', e.descuento_rechazado::text,
+             'autorizado_por', CASE WHEN e.descuento_autorizado IS NOT NULL THEN ${nombre('ra')} END) END,
+           'total_acordado', CASE WHEN e.estado <> 'FALTO' THEN (e.precio - COALESCE(e.descuento_monto, 0))::text END,
            'falta', e.estado = 'FALTO') ORDER BY e.id_cita_estudiante) AS lista
     FROM servicios_educativos.cita_estudiante e
     JOIN persona.persona p ON p.id_persona = e.id_estudiante
     LEFT JOIN persona.persona a ON a.id_persona = e.descuento_por
+    LEFT JOIN persona.persona ra ON ra.id_persona = e.descuento_resuelto_por
    WHERE e.id_cita IN (SELECT id_cita FROM elegidas) AND e.estado <> 'RETIRADO'
    GROUP BY e.id_cita)
 SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::text,
@@ -109,7 +126,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
          'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n
                             WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
        c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia,
-       CASE WHEN c.estado = 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} ELSE false END AS por_regularizar,
+       CASE c.estado WHEN 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} WHEN 'OBSERVADA' THEN ${SIN_DECLARAR('c')} ELSE false END AS por_regularizar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
          WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
   FROM elegidas c CROSS JOIN ahora
@@ -131,7 +148,9 @@ const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
 /** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
 export function accionesDe(
   sesion: SesionAgenda,
-  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'>,
+  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'> & {
+    cargo_observado: boolean;
+  },
 ): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
   const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
@@ -139,7 +158,7 @@ export function accionesDe(
   const cancela = puede('TUTORIA.CITAS.CANCELAR', `${CITA}.CANCEL`);
   const dicta = puede('TUTORIA.CITAS.DICTAR', `${CITA}.DICTAR_POR_TUTOR`);
   const registraPasada = sesion.puede(`${CITA}.REGISTRAR_PASADA`);
-  const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR');
+  const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR');
   const { estado } = cita;
   // Lo que no se registró en su día lo resuelve coordinación.
   const programada = estado === 'PROGRAMADA' && !(sesion.soloLoMio && cita.de_otro_dia);
@@ -152,7 +171,7 @@ export function accionesDe(
       ['NADIE_VINO', programada && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta && (!sesion.soloLoMio || !cita.por_regularizar || cita.fin_anotado)],
-      ['CORREGIR', estado === 'OBSERVADA' && dicta],
+      ['CORREGIR', (estado === 'OBSERVADA' || (estado === 'CANCELADA' && cita.cargo_observado)) && dicta],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
     ] as Array<[string, boolean]>
   )
@@ -171,19 +190,34 @@ export class CitasLectura {
       consulta(`(${condicion})${mia('c')}`, mia('m')),
       sesion.soloLoMio ? [...valores, sesion.idTutor] : valores,
     )) as Fila[];
-    const estudiantes = [...new Set(filas.flatMap(({ alumnos }) => alumnos.map(({ id }) => id)))];
-    const [declaraciones, saldos] = await Promise.all([
+    const deCadaCita = filas.flatMap(({ id_cita, fecha, hora_inicio_real, alumnos }) =>
+      alumnos.map(({ id }) => ({
+        idCita: id_cita,
+        idEstudiante: id,
+        fecha: hora_inicio_real?.slice(0, 10) ?? fecha,
+      })),
+    );
+    const [declaraciones, saldos, aFavor] = await Promise.all([
       this.union.leer(
         db,
         filas.map(({ id_cita }) => id_cita),
       ),
-      this.union.saldos(db, estudiantes),
+      this.union.saldos(db, deCadaCita),
+      this.union.saldosAFavor(db, deCadaCita),
     ]);
     return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, ...cita }) => ({
       ...cita,
-      acciones: accionesDe(sesion, { ...cita, id_tutor, ya_termino, de_otro_dia, fin_anotado }),
+      acciones: accionesDe(sesion, {
+        ...cita,
+        ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado },
+        cargo_observado: declaraciones.get(cita.id_cita)?.observada ?? false,
+      }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',
-      alumnos: cita.alumnos.map((alumno) => ({ ...alumno, saldo_paquete_minutos: saldos.get(alumno.id) ?? 0 })),
+      alumnos: cita.alumnos.map((alumno) => ({
+        ...alumno,
+        saldo_paquete_minutos: saldos.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? 0,
+        saldo_a_favor_disponible: aFavor.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? '0.00',
+      })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,
       numero_asiento: declaraciones.get(cita.id_cita)?.numero_asiento ?? null,
     }));

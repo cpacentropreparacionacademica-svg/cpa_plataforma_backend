@@ -138,7 +138,13 @@ describe('Nada entra en un periodo cerrado', () => {
        VALUES ($1, $2, $3, $4, $5, 'ABIERTO') RETURNING id_periodo`,
       [ultimoDia.slice(0, 7), anio, numero, `${ultimoDia.slice(0, 7)}-01`, ultimoDia],
     );
-    const cerrar = () => s.e.llamar('post', `contabilidad/reportes/periodos/${id_periodo}/cerrar`, {}, usuario);
+    const cerrar = () =>
+      s.e.llamar(
+        'post',
+        `contabilidad/reportes/periodos/${id_periodo}/cerrar`,
+        { motivo_pendientes: 'Se revisa el lunes' },
+        usuario,
+      );
     const { status, body } = await cerrar();
     expect([status, body.message]).toEqual([409, expect.stringContaining('1 clase(s) del calendario en curso')]);
     await s.reloj(`${ultimoDia}T21:00:00`);

@@ -8,7 +8,7 @@ import type { Plan, Reglas } from '../dominio/tipos';
 import type { CancelarCitaDto, ReprogramarCitaAgendaDto } from '../dto/citas.dto';
 import { UnionCobro } from '../union-cobro';
 import { CambiarCitasService } from './cambiar-citas.service';
-import { alumnoNuevo, cambiaPago, columnasDe, planDe, presentes, SIN_NOVEDAD } from './cita-plan';
+import { alumnoNuevo, cambiaPago, columnasDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { OcupacionService } from './ocupacion.service';
@@ -128,12 +128,7 @@ export class CancelarCitasService {
             'El descuento autorizado sería mayor que el nuevo precio.',
           );
         }
-        return {
-          ...nuevo,
-          descuento_monto: actual?.descuento_monto ?? null,
-          descuento_motivo: actual?.descuento_motivo ?? null,
-          descuento_por: actual?.descuento_por ?? null,
-        };
+        return { ...nuevo, ...rebajaDe(actual) };
       });
 
       const pago = await this.precios.pagos(manager, [plan]);

@@ -53,13 +53,13 @@ export class RevisionCierresService {
       : [];
     if (!cierre) throw noEncontrado();
     const movimientos: unknown = await db.query(
-      `SELECT d.id_transaccion AS id_movimiento, d.tipo, m.id_venta, m.glosa AS detalle, d.efectivo, d.qr,
+      `SELECT d.id_transaccion AS id_movimiento, d.tipo, m.id_venta, m.id_paquete_alumno AS id_paquete, m.glosa AS detalle, d.efectivo, d.qr,
               to_char(m.fecha_registro, 'YYYY-MM-DD"T"HH24:MI:SS') AS registrado, false AS posterior_al_cierre
          FROM contabilidad.cierre_caja_movimiento d
          LEFT JOIN contabilidad.v_movimiento_caja m ON m.id = d.id_transaccion
         WHERE d.id_cierre = $1
        UNION ALL
-       SELECT m.id, m.tipo, m.id_venta, m.glosa, m.efectivo::numeric(14,2), m.qr::numeric(14,2),
+       SELECT m.id, m.tipo, m.id_venta, m.id_paquete_alumno, m.glosa, m.efectivo::numeric(14,2), m.qr::numeric(14,2),
               to_char(m.fecha_registro, 'YYYY-MM-DD"T"HH24:MI:SS'), true
          FROM contabilidad.v_movimiento_caja m
         WHERE m.cajero = $2 AND m.id_tienda = $3 AND m.fecha = $4::date AND m.id_cierre = $1 AND m.posterior

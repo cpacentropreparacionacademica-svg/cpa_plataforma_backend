@@ -2,6 +2,8 @@ import { crearEstudiante } from '../etapa1/datos';
 import { Fila } from '../etapa1/entorno';
 import { clave, crearAula, crearCurso, crearEscenario, LUNES, pago } from './agenda';
 
+const UNA_HORA = { efectivo: '70.00' };
+
 jest.setTimeout(240000);
 
 /** Las reglas que impiden registrar dos veces no deben estorbar un día normal de trabajo. */
@@ -100,11 +102,11 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
     await tutor(beto1, 'iniciar', { version: 1 }, s.beto);
     // Ana se pasa cinco minutos y en el mismo instante empieza con el grupo.
     await s.reloj(`${LUNES}T09:20:00`);
-    await tutor(ana1, 'cerrar', { version: 2, alumnos: [pago(a)] });
+    await tutor(ana1, 'cerrar', { version: 2, alumnos: [pago(a, UNA_HORA)] });
     await tutor(grupo, 'iniciar', { version: 1 });
     const { id_cierre } = await tutor(beto1, 'cierre', {}, s.beto);
     await s.reloj(`${LUNES}T09:31:00`);
-    const cerrada = await tutor(beto1, 'cerrar', { version: 2, id_cierre, alumnos: [pago(f)] }, s.beto);
+    const cerrada = await tutor(beto1, 'cerrar', { version: 2, id_cierre, alumnos: [pago(f, UNA_HORA)] }, s.beto);
     expect(cerrada.hora_fin_real).toBe(`${LUNES}T09:20:00`);
     await tutor(ausente, 'nadie-vino', { version: 1 }, s.beto);
     // El grupo termina antes, faltó uno, y la siguiente empieza antes de su hora.
@@ -113,7 +115,7 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
     await tutor(grupo, 'cerrar', { version: 2, alumnos: [pago(b), pago(c), falta] });
     await tutor(ana3, 'iniciar', { version: 1 });
     await s.reloj(`${LUNES}T11:50:00`);
-    await tutor(ana3, 'cerrar', { version: 2, alumnos: [pago(a)] });
+    await tutor(ana3, 'cerrar', { version: 2, alumnos: [pago(a, UNA_HORA)] });
 
     const cambios = { hora_inicio: '14:30', hora_fin: '15:30' };
     const { operacion } = await e.ok(
@@ -135,7 +137,7 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
       await e.ok('post', 'servicios_educativos/asistencia-clase-curso', asistencia, { usuario: s.administracion });
     }
     await s.reloj(`${LUNES}T16:05:00`);
-    await coordinacion(tarde, 'cerrar', { version: 4, alumnos: [pago(f), pago(g)] });
+    await coordinacion(tarde, 'cerrar', { version: 4, alumnos: [pago(f, UNA_HORA), pago(g, UNA_HORA)] });
 
     // Una clase suelta en un hueco: el parte de la noche cobra esa y agrega otra más.
     const { id_clase } = await porHora({
@@ -145,13 +147,14 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
     const noche = await parte(LUNES, [d, '12:00', '13:00'], [d, '19:00', '20:00', { id_tutor: s.tutorBeto }]);
     expect(noche.registros[0].clase_por_hora.id_clase).toBe(id_clase);
 
-    // Ana: 4 del viernes, 4 citas dictadas y la suelta. Beto: 2 del viernes, la temprana, una cita y la de la noche.
+    // Ana: 4 del viernes, 4 citas dictadas y la suelta. Beto: 2 del viernes, la temprana, una cita, la de la noche
+    // y el cargo por el alumno que no vino.
     const porPagar = await e.sql(
       `SELECT id_tutor::text, count(*)::int AS n FROM contabilidad.v_pendientes_pago_tutor GROUP BY 1 ORDER BY 1`,
     );
     expect(porPagar).toEqual([
       { id_tutor: s.tutorAna, n: 9 },
-      { id_tutor: s.tutorBeto, n: 5 },
+      { id_tutor: s.tutorBeto, n: 6 },
     ]);
   } finally {
     await s.e.cerrar();

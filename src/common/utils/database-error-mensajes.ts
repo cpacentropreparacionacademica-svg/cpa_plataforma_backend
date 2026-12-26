@@ -7,13 +7,14 @@
 export interface MensajeRestriccion {
   message?: string;
   code?: string;
-  status?: 409 | 422;
+  status?: 403 | 409 | 422;
   field?: string;
   fields?: string[];
 }
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
+  ck_declaraciones_pendientes: { code: 'DECLARACIONES_PENDIENTES', status: 409, field: 'motivo_pendientes' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },
   ck_documento_contabilizado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_movimiento_cuenta_activa: { code: 'CUENTA_INACTIVA', status: 422, field: 'id_cuenta' },
@@ -27,6 +28,46 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_cuenta_operativa_tipo: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'id_cuenta' },
   ck_saldo_paquete: { code: 'SALDO_PAQUETE_INSUFICIENTE', status: 422, field: 'monto_paquete' },
   ux_venta_vigente_por_clase: { code: 'CLASE_YA_COBRADA', status: 409, field: 'id_clase_por_hora' },
+
+  // Cobros
+  ck_auxiliar_derivado: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
+  ck_titular_estable: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
+  ck_auxiliar_paquete: { code: 'AUXILIAR_NO_CUADRA', status: 409 },
+  ck_clase_sin_declaracion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_declaracion_motivo_diferencia: { code: 'DATO_OBLIGATORIO', status: 422, field: 'motivo_diferencia' },
+  ck_declaracion_qr: { code: 'QR_NO_COINCIDE', status: 422, field: 'qr_recibido' },
+  ck_declaracion_rebaja: { code: 'REBAJA_POR_AUTORIZAR', status: 409 },
+  ck_declaracion_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_historial_inmutable: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
+  ck_liquidacion_cerrada: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_liquidacion_cuadra: { code: 'AUXILIAR_NO_CUADRA', status: 409 },
+  ck_paquete_separacion: { code: 'SEPARACION_DE_FUNCIONES', status: 403 },
+  ck_paquete_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
+  ck_pago_qr_alcanza: { code: 'QR_EXCEDE_DISPONIBLE', status: 409, field: 'qr' },
+  ck_saldo_a_favor: { code: 'SALDO_A_FAVOR_INSUFICIENTE', status: 422, field: 'saldo_a_favor' },
+  ck_paquete_en_uso: { code: 'PAQUETE_USADO', status: 409 },
+  ck_paquete_minutos: {
+    message: 'Al paquete no le quedan tantos minutos. Actualiza la pantalla.',
+    code: 'SALDO_PAQUETE_INSUFICIENTE',
+    status: 422,
+    field: 'minutos_paquete',
+  },
+  ck_partida_con_cobros: { code: 'DOCUMENTO_CON_COBROS', status: 409 },
+  ux_declaracion_por_cita: {
+    message: 'Esta clase ya tiene su declaración de cobro.',
+    code: 'TRANSICION_NO_PERMITIDA',
+    status: 409,
+  },
+  ux_pago_tutor_detalle_cita: {
+    message: 'Una de las clases ya está en otra liquidación.',
+    code: 'CLASE_EN_PLANILLA',
+    status: 409,
+  },
+  ux_pago_tutor_detalle_clase: {
+    message: 'Una de las clases ya está en otra liquidación.',
+    code: 'CLASE_EN_PLANILLA',
+    status: 409,
+  },
 
   // Agenda
   ex_agenda_ocupacion: {
