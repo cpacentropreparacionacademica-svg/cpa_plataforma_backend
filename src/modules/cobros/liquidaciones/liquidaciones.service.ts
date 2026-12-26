@@ -25,6 +25,7 @@ import type {
   PeriodoLiquidacionDto,
   PrepararLiquidacionDto,
 } from './liquidaciones.dto';
+import { exigirDescuentoPosible } from './descuento-faltantes';
 import { LiquidacionesLectura, LiquidacionFila, Renglon } from './liquidaciones.lectura';
 
 const MAXIMO_DIAS = 92;
@@ -158,14 +159,7 @@ export class LiquidacionesService {
       }
       const total = aCentavos(fila.total);
       const descuento = aCentavos(cuerpo.descuento_faltantes);
-      const pendiente = aCentavos(await this.lectura.faltantes(manager, fila.tutor.id));
-      if (descuento > Math.min(pendiente, total)) {
-        throw regla(
-          'REGLA_NO_CUMPLIDA',
-          'descuento_faltantes',
-          `Se pueden descontar hasta Bs ${aImporte(Math.min(pendiente, total))}: es lo que falta entregar.`,
-        );
-      }
+      await exigirDescuentoPosible(manager, fila.tutor.id, { descuento, total, fecha });
       const entregar = total - descuento;
       const referencia = cuerpo.referencia?.trim() || null;
       if (entregar && cuerpo.medio === 'TRANSFERENCIA' && !referencia) {
