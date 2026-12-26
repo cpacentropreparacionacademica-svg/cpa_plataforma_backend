@@ -148,6 +148,25 @@ async function runMigration(client, migrationsDirectory, filename, legacyChecksu
   }
 }
 
+/**
+ * Las migraciones 070-079 pueden llegar después que la 080. Sus disparadores necesitan una excepción
+ * para los asientos de cierre, y solo aquí se sabe que ya no falta ninguna.
+ */
+async function ajustarAGestion(client) {
+  const existe = await client.query(`SELECT to_regprocedure('contabilidad.fn_ajustar_a_gestion()') IS NOT NULL AS si`);
+  if (!existe.rows[0].si) return;
+  const ajustada = await client.query('SELECT contabilidad.fn_gestion_ajustada() AS si');
+  if (ajustada.rows[0].si) return;
+  await client.query('BEGIN');
+  try {
+    await client.query('SELECT contabilidad.fn_ajustar_a_gestion()');
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
 async function main() {
   const rootDirectory = path.resolve(__dirname, '..');
   loadProjectEnv(rootDirectory);
@@ -171,6 +190,7 @@ async function main() {
     }
     const legacyChecksums = loadLegacyChecksums(rootDirectory);
     for (const filename of filenames) await runMigration(client, migrationsDirectory, filename, legacyChecksums);
+    await ajustarAGestion(client);
     console.log('Migraciones de producción finalizadas correctamente.');
   } finally {
     await client.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]).catch(() => undefined);
