@@ -4,6 +4,7 @@ import { CommonModule } from '../../common/common.module';
 import { CobrosModule } from '../cobros/cobros.module';
 import { DeclaracionesService } from '../cobros/declaraciones/declaraciones.service';
 import { AgendaFondoController } from './agenda-fondo.controller';
+import { CursosSinAsistenciaController } from './cursos-sin-asistencia.controller';
 import { AgendaController } from './agenda.controller';
 import { CitaDelChoqueInterceptor } from './cita-del-choque.interceptor';
 import { MiCalendarioController } from './mi-calendario.controller';
@@ -31,7 +32,7 @@ import { UnionCobro } from './union-cobro';
 
 @Module({
   imports: [CommonModule, CobrosModule],
-  controllers: [AgendaController, AgendaFondoController, MiCalendarioController],
+  controllers: [CursosSinAsistenciaController, AgendaController, AgendaFondoController, MiCalendarioController],
   providers: [
     { provide: UnionCobro, useExisting: DeclaracionesService },
     { provide: APP_INTERCEPTOR, useClass: CitaDelChoqueInterceptor },

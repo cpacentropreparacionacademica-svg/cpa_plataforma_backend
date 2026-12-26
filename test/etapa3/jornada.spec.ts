@@ -147,14 +147,14 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
     const noche = await parte(LUNES, [d, '12:00', '13:00'], [d, '19:00', '20:00', { id_tutor: s.tutorBeto }]);
     expect(noche.registros[0].clase_por_hora.id_clase).toBe(id_clase);
 
-    // Ana: 4 del viernes, 4 citas dictadas y la suelta. Beto: 2 del viernes, la temprana, una cita, la de la noche
-    // y el cargo por el alumno que no vino.
+    // Ana: 4 del viernes, 4 citas dictadas y la suelta. Beto: 2 del viernes, la temprana, una cita, la de la noche,
+    // el cargo por el alumno que no vino y su sesión de curso.
     const porPagar = await e.sql(
       `SELECT id_tutor::text, count(*)::int AS n FROM contabilidad.v_pendientes_pago_tutor GROUP BY 1 ORDER BY 1`,
     );
     expect(porPagar).toEqual([
       { id_tutor: s.tutorAna, n: 9 },
-      { id_tutor: s.tutorBeto, n: 6 },
+      { id_tutor: s.tutorBeto, n: 7 },
     ]);
   } finally {
     await s.e.cerrar();

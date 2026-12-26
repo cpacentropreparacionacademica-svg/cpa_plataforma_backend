@@ -8,7 +8,10 @@ export interface Renglon {
   id_cita: string | null;
   id_clase: string | null;
   numero_clase: string | null;
-  concepto: 'CLASE' | 'FALTA' | 'CANCELACION_TARDIA';
+  /** Solo en una sesión de curso. */
+  id_clase_curso: string | null;
+  curso: string | null;
+  concepto: 'CLASE' | 'FALTA' | 'CANCELACION_TARDIA' | 'CURSO';
   fecha: string;
   segundos: number | null;
   tarifa_hora: string;
@@ -38,13 +41,15 @@ export interface LiquidacionFila {
  * agendar y en el día en que la clase empezó de verdad. Con calendario, solo lo que contabilidad ya confirmó: hasta entonces puede observarse.
  */
 const PENDIENTES = `
-  SELECT v.id_cita::text, v.id_clase::text, c.numero AS numero_clase, v.concepto, v.hora_llegada::date::text AS fecha,
+  SELECT v.id_cita::text, v.id_clase::text, v.id_clase_curso::text, cv.nombre_version AS curso, c.numero AS numero_clase, v.concepto, v.hora_llegada::date::text AS fecha,
          v.segundos, v.tarifa_hora_actual::text AS tarifa_hora, v.importe::text,
-         COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN}, v.id_cita IS NOT NULL AS con_calendario
+         COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN}, num_nonnulls(v.id_cita, v.id_clase_curso) > 0 AS con_calendario
     FROM contabilidad.v_pendientes_pago_tutor v LEFT JOIN servicios_educativos.cita c USING (id_cita)
+    LEFT JOIN servicios_educativos.clase_curso k ON k.id_clase_curso = v.id_clase_curso
+    LEFT JOIN servicios_educativos.curso_version cv ON cv.id_curso_version = k.id_curso_version
    WHERE v.id_tutor = $1 AND v.hora_llegada::date BETWEEN $2 AND $3
-     AND CASE WHEN v.id_cita IS NULL THEN v.segundos > 0 ELSE v.confirmada END
-   ORDER BY 5, 2`;
+     AND COALESCE(v.confirmada, v.segundos > 0)
+   ORDER BY v.hora_llegada, v.id_clase, v.id_clase_curso`;
 
 const COLUMNAS = `p.id_pago_tutor::text AS id, p.numero, p.version_registro AS version_fila,
   json_build_object('id', p.id_tutor::text, 'nombre', ${nombreDe('per')}) AS tutor, p.estado_pago AS estado,
@@ -121,14 +126,17 @@ export class LiquidacionesLectura {
     const fila = await this.fila(db, id);
     const [clases, faltantes] = await Promise.all([
       db.query(
-        `SELECT d.id_cita::text, d.id_clase::text, c.numero AS numero_clase, d.concepto,
-                COALESCE(k.hora_llegada, c.inicio)::date::text AS fecha, d.segundos, d.tarifa_hora_aplicada::text AS tarifa_hora,
+        `SELECT d.id_cita::text, d.id_clase::text, d.id_clase_curso::text, cv.nombre_version AS curso, c.numero AS numero_clase, d.concepto,
+                COALESCE(k.hora_llegada, c.inicio, kc.fecha)::date::text AS fecha, d.segundos, d.tarifa_hora_aplicada::text AS tarifa_hora,
                 d.importe::text, COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN},
-                to_char(k.hora_llegada, 'HH24:MI:SS') AS hora_inicio_real, to_char(k.hora_salida, 'HH24:MI:SS') AS hora_fin_real
+                COALESCE(to_char(k.hora_llegada, 'HH24:MI:SS'), kc.hora_inicio_real::text) AS hora_inicio_real,
+                COALESCE(to_char(k.hora_salida, 'HH24:MI:SS'), kc.hora_fin_real::text) AS hora_fin_real
            FROM contabilidad.pago_tutor_detalle d
            LEFT JOIN servicios_educativos.cita c USING (id_cita)
            LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = d.id_clase
-          WHERE d.id_pago_tutor = $1 ORDER BY 5, d.id_pago_tutor_detalle`,
+           LEFT JOIN servicios_educativos.clase_curso kc ON kc.id_clase_curso = d.id_clase_curso
+           LEFT JOIN servicios_educativos.curso_version cv ON cv.id_curso_version = kc.id_curso_version
+          WHERE d.id_pago_tutor = $1 ORDER BY 7, d.id_pago_tutor_detalle`,
         [id],
       ) as Promise<Renglon[]>,
       this.faltantes(db, fila.tutor.id),

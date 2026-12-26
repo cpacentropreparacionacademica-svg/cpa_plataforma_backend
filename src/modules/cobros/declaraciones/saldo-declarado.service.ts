@@ -25,7 +25,7 @@ export class SaldoDeclaradoService {
       const fila = await this.confirmacion.tomar(manager, sesion, id, cuerpo.version_fila);
       const { id_estudiante: idEstudiante } = cuerpo;
       const alumno = fila.alumnos.find((uno) => uno.id === idEstudiante);
-      if (!alumno) throw regla('REFERENCIA_INEXISTENTE', 'id_estudiante', 'Ese alumno no está en la clase.');
+      if (!alumno) throw regla('REFERENCIA_INEXISTENTE', 'id_estudiante', 'Ese alumno no está en este cobro.');
       const importe = aCentavos(cuerpo.importe);
       const cambio = importe - aCentavos(alumno.saldo_a_favor);
       if (cambio > aCentavos(alumno.debe)) {
@@ -33,13 +33,13 @@ export class SaldoDeclaradoService {
         throw regla(
           'PAGO_MAYOR_A_LA_DEUDA',
           'importe',
-          `De esta clase se pueden pagar hasta Bs ${hasta} con su saldo.`,
+          `De este cobro se pueden pagar hasta Bs ${hasta} con su saldo.`,
         );
       }
       if (cambio !== 0) {
         await bloquearAlumnos(manager, [idEstudiante]);
-        const { fecha, id_cita: idCita } = fila;
-        await exigirSaldoAFavor(manager, { idEstudiante, fecha, idCita }, importe);
+        const { fecha } = fila;
+        await exigirSaldoAFavor(manager, { idEstudiante, fecha, idDeclaracion: id }, importe);
         const [de, a] = cambio > 0 ? (['debe', 'saldo_a_favor'] as const) : (['saldo_a_favor', 'debe'] as const);
         await otraVersion(
           manager,

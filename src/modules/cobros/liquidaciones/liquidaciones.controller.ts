@@ -7,8 +7,10 @@ import type { SolicitudIdempotente } from '../../../common/idempotencia/idempote
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
 import { ReversionService } from '../reversion.service';
+import { CursosEnLiquidacion } from './cursos-en-liquidacion';
 import {
   AprobarLiquidacionDto,
+  CursoPagadoAparteDto,
   PagarLiquidacionDto,
   PeriodoLiquidacionDto,
   PrepararLiquidacionDto,
@@ -24,6 +26,7 @@ export class LiquidacionesController {
     private readonly dataSource: DataSource,
     private readonly lectura: LiquidacionesLectura,
     private readonly liquidaciones: LiquidacionesService,
+    private readonly cursos: CursosEnLiquidacion,
     private readonly reversion: ReversionService,
   ) {}
 
@@ -38,6 +41,27 @@ export class LiquidacionesController {
   @RequirePermission('CONTABILIDAD.PAGO_TUTOR.READ')
   previa(@Body(cuerpo(PeriodoLiquidacionDto)) datos: Readonly<PeriodoLiquidacionDto>) {
     return this.liquidaciones.previa(datos);
+  }
+
+  /** Horas de curso que ya se pagaron con un ajuste: dejan de estar por pagar. */
+  @Post('cursos-pagados')
+  @HttpCode(200)
+  @RequirePermission('CONTABILIDAD.LIQUIDACION.GESTIONAR')
+  marcarPagadas(
+    @Body(cuerpo(CursoPagadoAparteDto)) datos: Readonly<CursoPagadoAparteDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.cursos.marcar(String(solicitud.idUsuario), datos, solicitud);
+  }
+
+  @Post('cursos-por-pagar')
+  @HttpCode(200)
+  @RequirePermission('CONTABILIDAD.LIQUIDACION.GESTIONAR')
+  volverAPagar(
+    @Body(cuerpo(CursoPagadoAparteDto)) datos: Readonly<CursoPagadoAparteDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.cursos.quitar(String(solicitud.idUsuario), datos, solicitud);
   }
 
   @Get(':id')

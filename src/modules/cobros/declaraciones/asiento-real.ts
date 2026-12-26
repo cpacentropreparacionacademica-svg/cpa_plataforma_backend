@@ -23,7 +23,7 @@ export interface AsientoVisto {
 export const sumaDebe = (lineas: Array<{ debe: string }>): string =>
   aImporte(lineas.reduce((total, { debe }) => total + aCentavos(debe), 0));
 
-const DE_CLASE = (['CAJA', 'BANCO_QR', 'DESCUENTO', 'INGRESO', 'SOBRANTE'] as const)
+const DE_CLASE = (['CAJA', 'BANCO_QR', 'DESCUENTO', 'INGRESO', 'INGRESO_CURSO', 'SOBRANTE'] as const)
   .map((concepto) => `('${concepto}', '${CONFIGURACION[concepto]}')`)
   .join(', ');
 

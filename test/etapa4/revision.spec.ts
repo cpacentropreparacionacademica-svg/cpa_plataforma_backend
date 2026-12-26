@@ -159,7 +159,7 @@ it('volver a aplicar la 065 después de la 073 no recorta la vista: la base lo r
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'v_pendientes_pago_tutor' ORDER BY ordinal_position`,
     );
   const antes = await columnas();
-  expect(antes).toHaveLength(11);
+  expect(antes).toHaveLength(12);
   const archivo = path.resolve(__dirname, '../../docs/db/migrations/065_tarifa_y_pago_por_hora.sql');
   await expect(s.e.db.transaction((m) => m.query(readFileSync(archivo, 'utf8')))).rejects.toThrow(/drop columns/);
   expect(await columnas()).toEqual(antes);

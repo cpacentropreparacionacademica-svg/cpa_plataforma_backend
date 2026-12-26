@@ -74,12 +74,6 @@ export class RegistrosController {
     return this.cursos.registrar(datos, solicitud);
   }
 
-  @Post('matricula')
-  @RequirePermission('SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE')
-  matricula(@Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
-    return this.cursos.matricular(datos, solicitud);
-  }
-
   @Get('existencias')
   @RequirePermission('INVENTARIO.BIEN_LOTE.CREATE')
   existencias() {

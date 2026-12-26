@@ -100,7 +100,9 @@ export class ReportesCobrosService {
             FROM contabilidad.declaracion_cobro d CROSS JOIN LATERAL (SELECT SUM(a.precio - a.descuento) AS precio FROM contabilidad.declaracion_alumno a
                    WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version) i WHERE ${PENDIENTE}) AS por_confirmar,
          (SELECT COALESCE(SUM(e.efectivo), 0)::numeric(14,2)::text FROM contabilidad.declaracion_cobro d CROSS JOIN LATERAL (${DECLARADO}) e
-           WHERE ${PENDIENTE}) AS efectivo_por_rendir,
+           WHERE ${PENDIENTE} AND d.id_tutor IS NOT NULL) AS efectivo_por_rendir,
+         (SELECT COALESCE(SUM(e.efectivo), 0)::numeric(14,2)::text FROM contabilidad.declaracion_cobro d CROSS JOIN LATERAL (${DECLARADO}) e
+           WHERE ${PENDIENTE} AND d.id_inscripcion IS NOT NULL) AS efectivo_de_matriculas,
          (SELECT COALESCE(SUM(saldo), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta WHERE entidad_tipo = 'TUTOR_CXC') AS faltantes_de_tutores,
          (SELECT COALESCE(SUM(saldo), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta WHERE entidad_tipo = 'ESTUDIANTE_CXC') AS deuda_de_alumnos,
          (SELECT COALESCE(SUM(abs(saldo)), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta

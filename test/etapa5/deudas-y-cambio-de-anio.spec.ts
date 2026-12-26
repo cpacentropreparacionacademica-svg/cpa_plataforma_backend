@@ -91,7 +91,9 @@ conPartidas.each(['070 antes que 080', '080 antes que 070', '080, se cierra el a
     fijarHoy('2027-01-15T10:00:00-04:00');
     const tarde = orden.startsWith('080, ');
     const preparar = (cliente: Client) =>
-      orden.startsWith('070') ? migrarHastaAntesDe(cliente, '080') : migrarHastaAntesDe(cliente, '999', /^0[67]\d_/);
+      orden.startsWith('070')
+        ? migrarHastaAntesDe(cliente, '080')
+        : migrarHastaAntesDe(cliente, '999', /^(0[67]|1\d)\d_/);
     e = await crearEntorno('gestion_deudas', { preparar });
     const alumno = await clase(80);
     const { gestion, contador, direccion } = await prepararCierre();

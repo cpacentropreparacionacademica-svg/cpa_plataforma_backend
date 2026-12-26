@@ -6,7 +6,7 @@ import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
 import { avisosDeFeriados, columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
 import { Dia, DIAS, Sesion, sesionesDe, Turno } from './dominio/sesiones';
-import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
+import { comparable, Fila, RegistroService, Tarea } from './registro.service';
 
 const { CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 const TIPOS = ['CURSO', 'TALLER'] as const;
@@ -81,79 +81,6 @@ export class CursosService {
       };
     });
     return { success: true, message: `${data.curso} quedó listo con ${data.clases} clases.`, data };
-  }
-
-  async matricular(datos: unknown, solicitud: SolicitudIdempotente) {
-    const data = await this.registro.ejecutar('matricula', datos, solicitud, async ({ manager, actor }, cuerpo) => {
-      const idCurso = cuerpo.idObligatorio('id_curso_version', 'Elige el curso.');
-      const idEstudiante = cuerpo.idObligatorio('id_estudiante', 'Elige al estudiante.');
-      const observaciones = cuerpo.texto('observaciones', 500);
-      // El curso queda bloqueado: dos matrículas a la vez no pueden tomar el mismo último lugar.
-      const [curso] = (await manager.query(
-        `SELECT pe.nombre, cv.nombre_version, cv.fecha_fin, pe.lim_sup_estudiantes AS cupo,
-                COALESCE(cv.precio_version, pe.precio_base) AS precio
-           FROM servicios_educativos.curso_version cv JOIN servicios_educativos.producto_educativo pe USING (id_producto_educativo)
-          WHERE cv.id_curso_version = $1 AND COALESCE(cv.estado_registro, true) AND COALESCE(pe.estado_registro, true)
-            FOR UPDATE OF cv`,
-        [idCurso],
-      )) as Fila[];
-      if (!curso)
-        throw cuerpo.error(
-          'id_curso_version',
-          'El curso elegido ya no está disponible.',
-          'REFERENCIA_INEXISTENTE',
-          UNPROCESSABLE_ENTITY,
-        );
-      if (curso.fecha_fin && String(curso.fecha_fin) < hoyLaPaz()) {
-        throw cuerpo.error('id_curso_version', 'Este curso ya terminó.', 'CURSO_TERMINADO', UNPROCESSABLE_ENTITY);
-      }
-      const [alumno] = (await manager.query(
-        `SELECT CONCAT_WS(' ', p.nombres, p.apellidos) AS nombre FROM persona.persona_estudiante e JOIN persona.persona p USING (id_persona)
-          WHERE e.id_persona = $1 AND ${activo('e')}`,
-        [idEstudiante],
-      )) as Fila[];
-      if (!alumno)
-        throw cuerpo.error(
-          'id_estudiante',
-          'El estudiante elegido no existe o está inactivo.',
-          'REFERENCIA_INEXISTENTE',
-          UNPROCESSABLE_ENTITY,
-        );
-      const [{ inscritos, ya }] = (await manager.query(
-        `SELECT count(*)::int AS inscritos, COALESCE(bool_or(id_estudiante = $2), false) AS ya
-           FROM servicios_educativos.inscripcion_curso
-          WHERE id_curso_version = $1 AND estado = 'ACTIVA' AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo'`,
-        [idCurso, idEstudiante],
-      )) as Fila[];
-      if (ya) throw cuerpo.error('id_estudiante', `${alumno.nombre} ya está en este curso.`, 'YA_EXISTE', CONFLICT);
-      if (Number(inscritos) >= Number(curso.cupo)) {
-        throw cuerpo.error(
-          'id_curso_version',
-          `El curso está lleno: sus ${curso.cupo} lugares están ocupados.`,
-          'SIN_CUPO',
-          CONFLICT,
-        );
-      }
-      const [inscripcion] = (await manager.query(
-        `INSERT INTO servicios_educativos.inscripcion_curso
-           (id_curso_version, id_estudiante, fecha_inscripcion, observaciones, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (id_curso_version, id_estudiante) DO UPDATE
-           SET estado = 'ACTIVA', fecha_inscripcion = EXCLUDED.fecha_inscripcion, fecha_baja = NULL, motivo_baja = NULL,
-               observaciones = COALESCE(EXCLUDED.observaciones, inscripcion_curso.observaciones), estado_registro = 'Activo'
-         RETURNING id_inscripcion`,
-        [idCurso, idEstudiante, hoyLaPaz(), observaciones, actor ?? null],
-      )) as Fila[];
-      return {
-        id_inscripcion: String(inscripcion.id_inscripcion),
-        estudiante: alumno.nombre,
-        curso: curso.nombre,
-        grupo: grupoDe(String(curso.nombre), String(curso.nombre_version)),
-        precio: curso.precio,
-        lugares_libres: Number(curso.cupo) - Number(inscritos) - 1,
-      };
-    });
-    return { success: true, message: `${data.estudiante} quedó matriculado en ${data.curso}.`, data };
   }
 
   private leerHorario(cuerpo: Cuerpo): Turno[] {

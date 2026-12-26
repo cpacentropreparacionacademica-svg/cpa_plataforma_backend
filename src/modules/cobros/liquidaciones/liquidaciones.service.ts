@@ -25,8 +25,10 @@ import type {
   PeriodoLiquidacionDto,
   PrepararLiquidacionDto,
 } from './liquidaciones.dto';
+import { CursosEnLiquidacion } from './cursos-en-liquidacion';
 import { exigirDescuentoPosible } from './descuento-faltantes';
-import { LiquidacionesLectura, LiquidacionFila, Renglon } from './liquidaciones.lectura';
+import { ajusteDe, conSigno, incluidas, sumarClases } from './importes';
+import { LiquidacionesLectura, LiquidacionFila } from './liquidaciones.lectura';
 
 const MAXIMO_DIAS = 92;
 
@@ -42,23 +44,32 @@ export class LiquidacionesService {
     private readonly asientos: AsientoService,
     private readonly cuentas: CuentasCobrosService,
     private readonly lectura: LiquidacionesLectura,
+    private readonly cursos: CursosEnLiquidacion,
   ) {}
 
   /** Lo que saldría al preparar, sin guardar nada. */
   async previa(pedido: PeriodoLiquidacionDto) {
     const { desde, hasta } = await this.periodo(this.dataSource.manager, pedido);
     const pendientes = await this.lectura.pendientes(this.dataSource, pedido.id_tutor, desde, hasta);
-    const clases = this.incluidas(pendientes, pedido.incluir_sin_calendario);
-    const [sinConfirmar, faltantes] = await Promise.all([
+    const clases = incluidas(pendientes, pedido.incluir_sin_calendario);
+    const [aparte, ajustes, sinAsistencia, sinConfirmar, faltantes] = await Promise.all([
+      this.cursos.aparte(this.dataSource, pedido.id_tutor, desde, hasta),
+      this.cursos.ajustes(this.dataSource, pedido.id_tutor, desde, hasta),
+      this.cursos.sinAsistencia(this.dataSource, pedido.id_tutor, desde, hasta),
       this.lectura.sinConfirmar(this.dataSource, pedido.id_tutor, desde, hasta),
       this.lectura.faltantes(this.dataSource, pedido.id_tutor),
     ]);
     return {
       desde,
       hasta,
-      subtotal: aImporte(this.sumar(clases)),
+      subtotal: aImporte(sumarClases(clases)),
       faltantes_pendientes: faltantes,
       clases_sin_confirmar: sinConfirmar,
+      /** Clases de curso que ya pasaron y no tienen asistencia: todavía no se sabe si se dictaron. */
+      cursos_sin_asistencia: sinAsistencia,
+      /** Si hay cursos por pagar, estos ajustes podrían haberlos pagado ya. */
+      ajustes_del_periodo: ajustes,
+      cursos_pagados_aparte: aparte,
       clases_sin_calendario: pendientes.filter(({ con_calendario }) => !con_calendario).length,
       clases: clases.map(({ con_calendario: _origen, ...clase }) => clase),
     };
@@ -69,17 +80,19 @@ export class LiquidacionesService {
     return this.idempotencia.ejecutar('liquidacion.preparar', solicitud, cuerpo, async (manager) => {
       const { desde, hasta } = await this.periodo(manager, cuerpo);
       await this.tomarTutor(manager, idPersona, cuerpo.id_tutor);
-      const clases = this.incluidas(
+      await this.cursos.fijar(manager, cuerpo.id_tutor, desde, hasta);
+      const clases = incluidas(
         await this.lectura.pendientes(manager, cuerpo.id_tutor, desde, hasta),
         cuerpo.incluir_sin_calendario,
       );
       if (!clases.length) {
         throw conflicto('SIN_CLASES_POR_PAGAR', 'No hay clases confirmadas por pagar en ese periodo.');
       }
-      const ajuste = this.ajuste(cuerpo);
-      const subtotal = this.sumar(clases);
+      if (!cuerpo.confirma_ajustes) await this.cursos.exigirSinAjustes(manager, cuerpo.id_tutor, desde, hasta, clases);
+      const ajuste = ajusteDe(cuerpo);
+      const subtotal = sumarClases(clases);
       if (subtotal + ajuste <= 0) {
-        throw regla('REGLA_NO_CUMPLIDA', 'ajuste', `El total quedaría en Bs ${this.conSigno(subtotal + ajuste)}.`);
+        throw regla('REGLA_NO_CUMPLIDA', 'ajuste', `El total quedaría en Bs ${conSigno(subtotal + ajuste)}.`);
       }
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.pago_tutor
@@ -91,17 +104,17 @@ export class LiquidacionesService {
           desde,
           hasta,
           aImporte(subtotal),
-          this.conSigno(ajuste),
+          conSigno(ajuste),
           ajuste ? cuerpo.motivo_ajuste : null,
           aImporte(subtotal + ajuste),
           idPersona,
         ],
       )) as Array<{ id: string }>;
       await manager.query(
-        `INSERT INTO contabilidad.pago_tutor_detalle (id_pago_tutor, id_cita, id_clase, concepto, segundos, horas_pasadas, tarifa_hora_aplicada, importe)
-         SELECT $1, x.id_cita, x.id_clase, x.concepto, x.segundos, CASE WHEN x.concepto = 'CLASE' THEN round(x.segundos / 3600.0, 2) END,
+        `INSERT INTO contabilidad.pago_tutor_detalle (id_pago_tutor, id_cita, id_clase, id_clase_curso, concepto, segundos, horas_pasadas, tarifa_hora_aplicada, importe)
+         SELECT $1, x.id_cita, x.id_clase, x.id_clase_curso, x.concepto, x.segundos, CASE WHEN x.concepto = 'CLASE' THEN round(x.segundos / 3600.0, 2) END,
                 x.tarifa_hora, x.importe
-           FROM jsonb_to_recordset($2::jsonb) AS x(id_cita bigint, id_clase bigint, concepto text, segundos int, tarifa_hora numeric, importe numeric)`,
+           FROM jsonb_to_recordset($2::jsonb) AS x(id_cita bigint, id_clase bigint, id_clase_curso bigint, concepto text, segundos int, tarifa_hora numeric, importe numeric)`,
         [id, JSON.stringify(clases)],
       );
       return this.lectura.una(manager, id);
@@ -269,24 +282,5 @@ export class LiquidacionesService {
       throw regla('FECHA_INVALIDA', 'hasta', `Un periodo abarca hasta ${MAXIMO_DIAS} días.`);
     }
     return { desde, hasta };
-  }
-
-  private incluidas<T extends { con_calendario: boolean }>(pendientes: T[], sinCalendario = false): T[] {
-    return pendientes.filter(({ con_calendario }) => con_calendario || sinCalendario);
-  }
-
-  private sumar(clases: Renglon[]): number {
-    return clases.reduce((total, { importe }) => total + aCentavos(importe), 0);
-  }
-
-  private ajuste({ ajuste, motivo_ajuste }: PrepararLiquidacionDto): number {
-    if (!ajuste) return 0;
-    const centavos = ajuste.startsWith('-') ? -aCentavos(ajuste.slice(1)) : aCentavos(ajuste);
-    if (centavos && !motivo_ajuste) throw falta('motivo_ajuste', 'Escribe el motivo del ajuste.');
-    return centavos;
-  }
-
-  private conSigno(centavos: number): string {
-    return `${centavos < 0 ? '-' : ''}${aImporte(Math.abs(centavos))}`;
   }
 }

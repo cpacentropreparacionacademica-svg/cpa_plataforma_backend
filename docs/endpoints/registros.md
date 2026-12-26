@@ -15,7 +15,11 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 | POST   | `/api/registros/personal`           | `ADMINISTRACION.EMPLEADO.REGISTRAR`                 | `EMPLEADO_POSICION_PAGO.CREATE`                                                             |
 | GET    | `/api/registros/cursos`             | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE`     |                                                                                             |
 | POST   | `/api/registros/curso`              | `SERVICIOS_EDUCATIVOS.CURSO_VERSION.CREATE`         | `HORARIOS.CREATE`, `CLASE_CURSO.CREATE`, `PRODUCTO_EDUCATIVO.CREATE`                        |
-| POST   | `/api/registros/matricula`          | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE`     |                                                                                             |
+| POST | `/api/registros/matricula` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | `DESCUENTO.ACORDAR` si el total es menor que el precio |
+| GET | `/api/registros/matricula/opciones` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | |
+| GET | `/api/registros/matriculas` y `/:id` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.READ` | |
+| POST | `/api/registros/matriculas/:id/cobro`, `corregir-cobro`, `anular`, `baja` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | anular con el cobro ya confirmado: `CONTABILIDAD.TRANSACCION.REVERT` |
+| POST | `/api/registros/matriculas/:id/rebaja`, `sin-cobro` | `SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR` | |
 | GET    | `/api/registros/existencias`        | `INVENTARIO.BIEN_LOTE.CREATE`                       | |
 | POST   | `/api/registros/compra`             | `INVENTARIO.BIEN_LOTE.CREATE`                       | `BIEN.CREATE`, `PROVEEDOR.CREATE`, `MOVIMIENTO_DETALLE.CREATE` (productos que no usan lote) |
 | POST   | `/api/registros/ajuste-existencias` | `INVENTARIO.MOVIMIENTO_DETALLE.CREATE`              |                                                                                             |
@@ -38,6 +42,8 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
   curso, agendada o por hora, o un bloqueo a esa hora, `409 HORARIO_OCUPADO`. Los feriados vuelven en `avisos`. Un grupo con el mismo curso, fechas y horas responde
   `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
+  Exige `cobro`: el total acordado y con qué se paga (`efectivo`, `qr` con `referencia_qr`, `saldo_a_favor`, `debe`), que deben sumar el total. Nace una declaración `DC-` de origen
+  `MATRICULA` que confirma contabilidad. Un curso sin precio responde `422 CURSO_SIN_PRECIO`; con precio 0 no hay cobro. Las matrículas anteriores quedan «sin cobro registrado».
 - **Compra.** `destino` decide la cuenta: `VENTA` entra a existencias al costo con el que después sale en la venta, `USO` es gasto y `ACTIVO` es
   mobiliario o equipo (`clasificacion`, de `GET compra/opciones`). `efectivo`, `banco` y `por_pagar` suman `costo_total` (`422 PAGO_NO_CUADRA`). Lo
   que se cuenta y es para usar entra sin valor: ya es gasto.

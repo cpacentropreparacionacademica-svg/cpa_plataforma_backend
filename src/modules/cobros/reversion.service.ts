@@ -14,6 +14,7 @@ import {
   hoyDe,
 } from './cobros.comun';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
+import { citaDe } from './declaraciones/confirmacion.reglas';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
@@ -60,23 +61,28 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   /** Devuelve a la bandeja una declaración confirmada, tenga asiento o no. */
   devolverDeclaracion(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('declaracion.devolver', id, cuerpo, solicitud, async (manager) => {
-      await this.bloquearDeclaracion(manager, id, idPersona);
-      const fila = await this.declaraciones.fila(manager, id);
-      if (fila.estado !== 'CONFIRMADA') {
-        throw conflicto('TRANSICION_NO_PERMITIDA', `La declaración ${fila.numero} no está confirmada.`);
-      }
-      if (fila.id_transaccion) await this.revertir(manager, fila.id_transaccion, idPersona, cuerpo);
-      else {
-        await this.exigirSinLiquidar(manager, fila.id_cita, fila.numero);
-        await this.devolver(manager, id, {
-          idReversion: null,
-          fecha: await hoyDe(manager),
-          motivo: cuerpo.motivo,
-          idPersona,
-        });
-      }
+      await this.devolverEn(manager, idPersona, id, cuerpo);
       return this.declaraciones.una(manager, { idPersona, confirma: true }, id);
     });
+  }
+
+  /** Dentro de otra transacción: anular una matrícula deshace también su cobro. */
+  async devolverEn(manager: EntityManager, idPersona: string, id: string, cuerpo: MotivoDto): Promise<void> {
+    await this.bloquearDeclaracion(manager, id, idPersona);
+    const fila = await this.declaraciones.fila(manager, id);
+    if (fila.estado !== 'CONFIRMADA') {
+      throw conflicto('TRANSICION_NO_PERMITIDA', `La declaración ${fila.numero} no está confirmada.`);
+    }
+    if (fila.id_transaccion) await this.revertir(manager, fila.id_transaccion, idPersona, cuerpo);
+    else {
+      await this.exigirSinLiquidar(manager, fila.id_cita, fila.numero);
+      await this.devolver(manager, id, {
+        idReversion: null,
+        fecha: await hoyDe(manager),
+        motivo: cuerpo.motivo,
+        idPersona,
+      });
+    }
   }
 
   /** Antes de confirmarse no hay asiento que revertir: se deshace la venta. */
@@ -211,7 +217,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     const ids = alumnos.map((alumno) => alumno.id);
     exigirNoSerAlumno(idPersona, ids);
     await bloquearAlumnos(manager, ids);
-    await this.bloquearAjeno(manager, tutor.id, idPersona);
+    if (tutor) await this.bloquearAjeno(manager, tutor.id, idPersona);
   }
 
   private async bloquearAlumnoAjeno(manager: EntityManager, idAlumno: string, idPersona?: string): Promise<void> {
@@ -230,9 +236,9 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     id: string,
     { idReversion, fecha, motivo, idPersona }: Omit<Anulado, 'idReversion'> & { idReversion: string | null },
   ): Promise<void> {
-    const { origen, id_cita } = await this.declaraciones.fila(manager, id);
+    const cita = citaDe(await this.declaraciones.fila(manager, id));
     await this.reservas.devolver(manager, { id, fecha, idPersona }, idReversion);
-    if (origen !== 'CANCELACION_TARDIA') await this.citas.devolver(manager, id_cita, idPersona);
+    if (cita) await this.citas.devolver(manager, cita, idPersona);
     await manager.query(`SELECT set_config('cpa.motivo', $1, true)`, [motivo]);
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
@@ -252,7 +258,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     );
   }
 
-  private async exigirSinLiquidar(manager: EntityManager, idCita: string, numero: string): Promise<void> {
+  private async exigirSinLiquidar(manager: EntityManager, idCita: string | null, numero: string): Promise<void> {
+    if (!idCita) return;
     const [liquidacion] = (await manager.query(
       `SELECT p.numero FROM contabilidad.pago_tutor_detalle d JOIN contabilidad.pago_tutor p USING (id_pago_tutor)
         WHERE d.id_cita = $1 AND d.vigente`,

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CommonModule } from '../../common/common.module';
 import { AdministracionModule } from '../administracion/administracion.module';
+import { CobrosModule } from '../cobros/cobros.module';
 import { ContabilidadModule } from '../contabilidad/contabilidad.module';
 import { PersonasModule } from '../personas/personas.module';
 import { AulasService } from './aulas.service';
@@ -15,6 +16,9 @@ import { EquipoService } from './equipo.service';
 import { ExistenciasService } from './existencias.service';
 import { FamiliasService } from './familias.service';
 import { InventarioYMayorService } from './inventario-y-mayor.service';
+import { AnularMatriculaController, MatriculasController } from './matriculas/matriculas.controller';
+import { MatriculasLectura } from './matriculas/matriculas.lectura';
+import { MatriculasService } from './matriculas/matriculas.service';
 import { PersonasParecidasService } from './personas-parecidas.service';
 import { ProveedoresService } from './proveedores.service';
 import { RegistroService } from './registro.service';
@@ -22,14 +26,16 @@ import { RegistrosController } from './registros.controller';
 import { SinAsientoService } from './sin-asiento.service';
 
 @Module({
-  imports: [CommonModule, PersonasModule, AdministracionModule, ContabilidadModule],
-  controllers: [CuentasDelCentroController, RegistrosController],
+  imports: [CommonModule, PersonasModule, AdministracionModule, ContabilidadModule, CobrosModule],
+  controllers: [CuentasDelCentroController, RegistrosController, MatriculasController, AnularMatriculaController],
   providers: [
     RegistroService,
     PersonasParecidasService,
     FamiliasService,
     EquipoService,
     CursosService,
+    MatriculasLectura,
+    MatriculasService,
     DineroService,
     ExistenciasService,
     ProveedoresService,

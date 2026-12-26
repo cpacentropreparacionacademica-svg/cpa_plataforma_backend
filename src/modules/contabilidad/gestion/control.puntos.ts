@@ -75,7 +75,7 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     codigo: 'COBROS_OBSERVADOS',
     titulo: 'Cobros observados resueltos',
     nivel: 'BLOQUEA',
-    mensaje: 'Hay cobros observados que el tutor todavía no corrigió.',
+    mensaje: 'Hay cobros observados que nadie corrigió: de una clase, quien la dictó; de una matrícula, coordinación.',
     requiere: ['contabilidad.declaracion_cobro'],
     sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
            WHERE estado = 'OBSERVADA' AND fecha BETWEEN $1::date AND $2::date`,
@@ -188,6 +188,19 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(p.total), 0) AS importe FROM contabilidad.pago_tutor p
            WHERE p.estado_pago = 'BORRADOR' AND ${ACTIVA('p')}
              AND (p.periodo_inicio AT TIME ZONE 'America/La_Paz')::date BETWEEN $1::date AND $2::date`,
+  },
+  {
+    codigo: 'CLASES_SIN_LIQUIDAR',
+    titulo: 'Horas de tutores en una liquidación',
+    nivel: 'ADVIERTE',
+    mensaje:
+      'Hay clases y cursos dictados que no están en ninguna liquidación: si cierras así, ese gasto pasará a la gestión siguiente. Prepáralos en «Pago a tutores».',
+    requiere: ['contabilidad.v_pendientes_pago_tutor'],
+    sql: `SELECT COALESCE(SUM(x.n), 0)::int AS cantidad, COALESCE(SUM(x.importe), 0) AS importe, ${EJEMPLOS("concat(x.nombre, ': ', x.n, CASE WHEN x.n = 1 THEN ' clase, Bs ' ELSE ' clases, Bs ' END, x.importe)", 'x.importe DESC, x.nombre')}
+            FROM (SELECT CONCAT_WS(' ', p.nombres, p.apellidos) AS nombre, COUNT(*) AS n, SUM(v.importe) AS importe
+                    FROM contabilidad.v_pendientes_pago_tutor v JOIN persona.persona_tutor t USING (id_tutor) JOIN persona.persona p USING (id_persona)
+                   WHERE COALESCE(v.confirmada, v.segundos > 0) AND v.hora_llegada >= $1::date AND v.hora_llegada < $2::date + 1
+                   GROUP BY p.id_persona) x`,
   },
   {
     codigo: 'SALDOS_SIN_TITULAR',

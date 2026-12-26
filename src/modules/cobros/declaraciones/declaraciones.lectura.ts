@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
-import { CORRECCION_FIN, Db, exigirId, falta, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { normalizarReferencia } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
@@ -27,20 +27,23 @@ export interface DeclaracionFila {
   numero: string;
   version: number;
   version_fila: number;
-  origen: 'CLASE' | 'FALTA' | 'CANCELACION_TARDIA';
+  origen: 'CLASE' | 'FALTA' | 'CANCELACION_TARDIA' | 'MATRICULA';
   estado: 'POR_CONFIRMAR' | 'OBSERVADA' | 'CONFIRMADA' | 'RETIRADA';
   observacion: string | null;
-  id_cita: string;
+  /** Nulos en una matrícula, igual que la hora, el tutor y la materia. */
+  id_cita: string | null;
   id_clase: string | null;
   numero_clase: string | null;
   numero_asiento: string | null;
   id_transaccion: string | null;
   fecha: string;
   fecha_contable: string | null;
-  hora_inicio: string;
-  hora_fin: string;
-  tutor: { id: string; nombre: string; color: number | null };
-  materia: { id: string; nombre: string };
+  hora_inicio: string | null;
+  hora_fin: string | null;
+  tutor: { id: string; nombre: string; color: number | null } | null;
+  materia: { id: string; nombre: string } | null;
+  /** Solo en una matrícula. `grupo` incluye el nombre del curso. */
+  curso: { id: string; nombre: string; grupo: string; id_inscripcion: string } | null;
   efectivo_recibido: string | null;
   qr_recibido: string | null;
   /** Por qué se confirmó con otro efectivo. */
@@ -71,21 +74,8 @@ export const paquetesSinConfirmar = ({ alumnos }: Pick<DeclaracionFila, 'alumnos
 export const rebajaPendiente = ({ alumnos }: Pick<DeclaracionFila, 'alumnos'>): number =>
   alumnos.reduce((total, { por_autorizar }) => total + aCentavos(por_autorizar), 0);
 
-const sumar = (alumnos: AlumnoDeclarado[], campo: 'efectivo' | 'qr'): number =>
+export const sumar = (alumnos: AlumnoDeclarado[], campo: 'efectivo' | 'qr'): number =>
   alumnos.reduce((total, alumno) => total + aCentavos(alumno[campo]), 0);
-
-/** Confirmar con más o menos efectivo del declarado exige decir por qué. Si coincide, no se guarda nada. */
-export function motivoDeDiferencia(
-  { numero, alumnos }: DeclaracionFila,
-  efectivo: string,
-  motivo?: string | null,
-): string | null {
-  const [declarado, contado] = [sumar(alumnos, 'efectivo'), aCentavos(efectivo)];
-  if (declarado === contado) return null;
-  if (motivo) return motivo;
-  const diferencia = `${contado < declarado ? 'Faltan' : 'Sobran'} Bs ${aImporte(Math.abs(contado - declarado))}`;
-  throw falta('motivo_diferencia', `${diferencia} de efectivo en ${numero}. Escribe por qué.`);
-}
 
 /** Lo que espera se atiende de lo más antiguo a lo más nuevo; lo ya resuelto se consulta al revés. */
 const ORDEN = (sentido: 'ASC' | 'DESC') => `d.fecha ${sentido}, c.inicio ${sentido}, d.id_declaracion ${sentido}`;
@@ -93,7 +83,7 @@ const ORDEN = (sentido: 'ASC' | 'DESC') => `d.fecha ${sentido}, c.inicio ${senti
 /** `condicion` usa `d` y `c`. El costo de las horas es el que se fijó al reservarlas: no cambia al confirmar. */
 const consulta = (condicion: string, resto = '', sentido: 'ASC' | 'DESC' = 'ASC') => `
 WITH elegidas AS MATERIALIZED (
-  SELECT d.* FROM contabilidad.declaracion_cobro d JOIN servicios_educativos.cita c USING (id_cita)
+  SELECT d.* FROM contabilidad.declaracion_cobro d LEFT JOIN servicios_educativos.cita c USING (id_cita)
    WHERE ${condicion} ORDER BY ${ORDEN(sentido)} ${resto}),
 costos AS (
   SELECT r.id_declaracion, p.id_estudiante, SUM(r.valor) AS costo,
@@ -111,7 +101,7 @@ alumnos AS (
            'costo_paquete', COALESCE(costos.costo, 0)::numeric(12,2)::text, 'paquetes_sin_confirmar', COALESCE(costos.sin_confirmar, '[]'),
            'saldo_a_favor', a.saldo_a_favor::text,
            'saldo_a_favor_disponible', CASE WHEN e.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
-             THEN contabilidad.fn_saldo_a_favor(a.id_estudiante, e.fecha, e.id_cita) ELSE 0 END::numeric(12,2)::text,
+             THEN contabilidad.fn_saldo_a_favor_sin(a.id_estudiante, e.fecha, e.id_declaracion) ELSE 0 END::numeric(12,2)::text,
            'saldo_en_deuda', CASE WHEN a.saldo_a_favor > 0 AND e.estado IN ('POR_CONFIRMAR', 'OBSERVADA') THEN (
              SELECT COALESCE(SUM(s.importe) FILTER (WHERE s.en_deuda), 0)
                FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor) s) ELSE 0 END::numeric(12,2)::text,
@@ -129,28 +119,33 @@ alumnos AS (
 SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS version_fila, d.origen, d.estado, d.observacion,
        d.id_cita::text, c.id_clase::text, c.numero AS numero_clase, n.numero AS numero_asiento, d.id_transaccion::text,
        d.fecha::text, d.fecha_contable::text, to_char(c.inicio, 'HH24:MI') AS hora_inicio, to_char(c.fin, 'HH24:MI') AS hora_fin,
-       json_build_object('id', d.id_tutor::text, 'nombre', ${nombreDe('pt')}, 'color', color.color) AS tutor,
-       json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre) AS materia,
+       CASE WHEN d.id_tutor IS NOT NULL THEN json_build_object('id', d.id_tutor::text, 'nombre', ${nombreDe('pt')}, 'color', color.color) END AS tutor,
+       CASE WHEN c.id_cita IS NOT NULL THEN json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre) END AS materia,
+       CASE WHEN d.id_inscripcion IS NOT NULL THEN json_build_object('id', cv.id_curso_version::text, 'nombre', pe.nombre,
+         'grupo', cv.nombre_version, 'id_inscripcion', d.id_inscripcion::text) END AS curso,
        d.efectivo_recibido::text, d.qr_recibido::text, d.motivo_diferencia, COALESCE(alumnos.lista, '[]') AS alumnos,
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo, 'por', ${nombreDe('pa')},
          'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        CASE WHEN d.declarada_motivo IS NOT NULL THEN json_build_object('nombre', ${nombreDe('pd')}, 'motivo', d.declarada_motivo) END AS cierre_por,
        to_char(k.hora_llegada, 'HH24:MI:SS') AS hora_inicio_real, to_char(k.hora_salida, 'HH24:MI:SS') AS hora_fin_real,
-       c.fin_sin_confirmar, ${CORRECCION_FIN},
+       COALESCE(c.fin_sin_confirmar, false) AS fin_sin_confirmar, ${CORRECCION_FIN},
        json_build_object('por', ${nombreDe('pd')}, 'en', (SELECT ${instante('MAX(v.momento)')} FROM contabilidad.declaracion_evento v
          WHERE v.id_declaracion = d.id_declaracion AND v.tipo IN ('DECLARADA', 'CORREGIDA'))) AS declarada,
        CASE WHEN d.confirmada_por IS NOT NULL THEN json_build_object('por', ${nombreDe('pc')}, 'en', ${instante('d.confirmada_en')}) END AS confirmada,
        ARRAY(SELECT DISTINCT v.id_usuario::text FROM contabilidad.declaracion_evento v
               WHERE v.id_declaracion = d.id_declaracion AND v.tipo IN ('DECLARADA', 'CORREGIDA') AND v.id_usuario IS NOT NULL
-             UNION SELECT t.id_persona::text
+             UNION SELECT t.id_persona::text WHERE t.id_persona IS NOT NULL
              UNION SELECT a.id_estudiante::text FROM contabilidad.declaracion_alumno a
               WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version) AS declarantes
   FROM elegidas d
-  JOIN servicios_educativos.cita c USING (id_cita)
+  LEFT JOIN servicios_educativos.cita c USING (id_cita)
   LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
-  JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
-  JOIN persona.persona_tutor t ON t.id_tutor = d.id_tutor
-  JOIN persona.persona pt ON pt.id_persona = t.id_persona
+  LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
+  LEFT JOIN persona.persona_tutor t ON t.id_tutor = d.id_tutor
+  LEFT JOIN persona.persona pt ON pt.id_persona = t.id_persona
+  LEFT JOIN servicios_educativos.inscripcion_curso ic ON ic.id_inscripcion = d.id_inscripcion
+  LEFT JOIN servicios_educativos.curso_version cv ON cv.id_curso_version = ic.id_curso_version
+  LEFT JOIN servicios_educativos.producto_educativo pe ON pe.id_producto_educativo = cv.id_producto_educativo
   LEFT JOIN LATERAL (SELECT k.color FROM servicios_educativos.agenda_calendario k WHERE k.id_tutor = d.id_tutor LIMIT 1) color ON true
   LEFT JOIN alumnos USING (id_declaracion)
   LEFT JOIN contabilidad.asiento_numero n ON n.id_transaccion = d.id_transaccion
@@ -165,6 +160,13 @@ function qrDistinto({ qr_recibido, alumnos }: DeclaracionFila): { declarado: str
   if (qr_recibido === null || aCentavos(qr_recibido) === declarado) return null;
   return { declarado: aImporte(declarado), recibido: qr_recibido };
 }
+
+/** En una matrícula no hay tutor a quien anotarle la diferencia: también se observa. */
+const efectivoDistinto = ({ origen, efectivo_recibido, alumnos }: DeclaracionFila): boolean =>
+  origen === 'MATRICULA' && efectivo_recibido !== null && aCentavos(efectivo_recibido) !== sumar(alumnos, 'efectivo');
+
+export const cuentaDeIngreso = ({ origen }: Pick<DeclaracionFila, 'origen'>) =>
+  origen === 'MATRICULA' ? 'INGRESO_CURSO' : 'INGRESO';
 
 @Injectable()
 export class DeclaracionesLectura {
@@ -244,7 +246,8 @@ export class DeclaracionesLectura {
     reales: Map<string, LineaReal[]>,
   ): AsientoVisto | null {
     if (fila.estado === 'RETIRADA') return null;
-    if (fila.estado !== 'CONFIRMADA') return qrDistinto(fila) ? null : this.propuesta(fila, cuentas);
+    if (fila.estado !== 'CONFIRMADA')
+      return qrDistinto(fila) || efectivoDistinto(fila) ? null : this.propuesta(fila, cuentas);
     const lineas = reales.get(fila.id_transaccion ?? '') ?? [];
     return {
       definitivo: true,
@@ -260,8 +263,9 @@ export class DeclaracionesLectura {
     const nombres = new Map(fila.alumnos.map(({ id, nombre }) => [id, nombre]));
     const lineas = lineasDeDeclaracion(
       fila.alumnos,
-      fila.tutor.id,
+      fila.tutor?.id ?? null,
       fila.efectivo_recibido ?? aImporte(sumar(fila.alumnos, 'efectivo')),
+      cuentaDeIngreso(fila),
     );
     return {
       definitivo: false,
@@ -272,7 +276,7 @@ export class DeclaracionesLectura {
         cuenta: this.cuentas.describir(
           cuentas,
           linea,
-          linea.concepto === 'CXC_TUTOR' ? fila.tutor.nombre : (nombres.get(linea.titular ?? '') ?? null),
+          linea.concepto === 'CXC_TUTOR' ? (fila.tutor?.nombre ?? null) : (nombres.get(linea.titular ?? '') ?? null),
         ),
         debe: linea.debe,
         haber: linea.haber,
