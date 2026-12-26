@@ -129,8 +129,22 @@ export class AgendaConsultaService {
 
   /** En curso desde otro día sin que nadie las cerrara. No dependen del rango que se esté viendo. */
   porRegularizar(sesion: SesionAgenda) {
-    const condicion = `(c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}) OR (c.estado = 'OBSERVADA' AND ${SIN_DECLARAR('c')})`;
+    const condicion = `(c.estado = 'EN_CURSO' AND ${POR_REGULARIZAR('c')}) OR (c.estado = 'OBSERVADA' AND ${SIN_DECLARAR('c')})
+      OR (c.estado = 'PROGRAMADA' AND c.fin <= ${AHORA})`;
     return this.citas.leer(this.dataSource, sesion, condicion, []);
+  }
+
+  /** Clases de curso que ya pasaron sin asistencia: hasta tomarla no se sabe si se dictaron ni se pagan. */
+  cursosSinAsistencia({ soloLoMio, idTutor }: SesionAgenda): Promise<Fila[]> {
+    return this.dataSource.query(
+      `SELECT s.id_clase_curso::text, cv.nombre_version AS curso, s.inicio::date::text AS fecha, ${HORA('s.inicio')} AS hora_inicio,
+              ${HORA('s.fin')} AS hora_fin,
+              CASE WHEN s.id_tutor IS NOT NULL THEN json_build_object('id', s.id_tutor::text, 'nombre', ${PERSONA('p')}) END AS tutor
+         FROM servicios_educativos.v_sesion_curso s JOIN servicios_educativos.curso_version cv USING (id_curso_version)
+         LEFT JOIN persona.persona_tutor t ON t.id_tutor = s.id_tutor LEFT JOIN persona.persona p ON p.id_persona = t.id_persona
+        WHERE s.sin_asistencia AND ($1::bigint IS NULL OR s.id_tutor = $1) ORDER BY s.inicio, s.id_clase_curso LIMIT 200`,
+      [soloLoMio ? idTutor : null],
+    ) as Promise<Fila[]>;
   }
 
   async cambios(sesion: SesionAgenda, query: Consulta) {

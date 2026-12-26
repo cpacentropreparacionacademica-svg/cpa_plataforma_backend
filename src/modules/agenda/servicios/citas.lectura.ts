@@ -45,6 +45,8 @@ export interface Fila {
   ya_termino: boolean;
   de_otro_dia: boolean;
   por_regularizar: boolean;
+  /** Agendada, ya terminó y nadie la inició ni la canceló. */
+  sin_registrar: boolean;
   fin_anotado: boolean;
 }
 
@@ -127,6 +129,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
                             WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
        c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia,
        CASE c.estado WHEN 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} WHEN 'OBSERVADA' THEN ${SIN_DECLARAR('c')} ELSE false END AS por_regularizar,
+       c.estado = 'PROGRAMADA' AND c.fin <= ahora.t AS sin_registrar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
          WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
   FROM elegidas c CROSS JOIN ahora

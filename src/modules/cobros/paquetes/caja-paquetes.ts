@@ -6,7 +6,7 @@ import type { SesionPaquetes } from './sesion-paquetes';
 /** En qué caja queda lo cobrado. Quien no cierra una caja lo entrega a contabilidad: no hay tienda. */
 export async function tiendaDeQuienVende(
   manager: EntityManager,
-  { tieneCaja, veTodos }: SesionPaquetes,
+  { tieneCaja, veTodos }: Pick<SesionPaquetes, 'tieneCaja' | 'veTodos'>,
   idTienda?: string | null,
 ): Promise<number | null> {
   if (!tieneCaja) return null;
@@ -29,12 +29,32 @@ export async function cobrarEnCaja(manager: EntityManager, idPaquete: string, fe
   );
 }
 
-/** Saca de esa misma caja todo lo que este paquete había dejado. */
-export async function deshacerEnCaja(manager: EntityManager, idPaquete: string, fecha: string, idPersona?: string) {
+/** Igual, con el cobro de una matrícula. */
+export async function cobrarMatriculaEnCaja(manager: EntityManager, id: string, fecha: string, idPersona: string) {
   await manager.query(
-    `INSERT INTO contabilidad.caja_paquete (id_paquete_alumno, tipo, fecha, id_cajero, id_tienda, efectivo, qr, glosa, id_usuario)
-     SELECT id_paquete_alumno, 'ANULACION', $2, id_cajero, id_tienda, -SUM(efectivo), -SUM(qr), 'Deshace ' || MIN(glosa), $3
-       FROM contabilidad.caja_paquete WHERE id_paquete_alumno = $1 GROUP BY 1, 4, 5 HAVING SUM(efectivo) + SUM(qr) > 0`,
-    [idPaquete, fecha, idPersona ?? null],
+    `INSERT INTO contabilidad.caja_paquete (id_declaracion, tipo, fecha, id_cajero, id_tienda, efectivo, qr, glosa, id_usuario)
+     SELECT d.id_declaracion, 'COBRO', $2, d.id_usuario_creador, d.id_tienda, a.efectivo, a.qr,
+            left(d.numero || ' · Matrícula · ' || cv.nombre_version, 300), $3
+       FROM contabilidad.declaracion_cobro d JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
+       JOIN servicios_educativos.inscripcion_curso i USING (id_inscripcion)
+       JOIN servicios_educativos.curso_version cv USING (id_curso_version)
+      WHERE d.id_declaracion = $1 AND d.id_tienda IS NOT NULL AND a.efectivo + a.qr > 0`,
+    [id, fecha, idPersona],
+  );
+}
+
+/** Saca de esa misma caja todo lo que ese paquete o esa matrícula había dejado. */
+export async function deshacerEnCaja(
+  manager: EntityManager,
+  id: string,
+  fecha: string,
+  idPersona?: string,
+  documento: 'id_paquete_alumno' | 'id_declaracion' = 'id_paquete_alumno',
+) {
+  await manager.query(
+    `INSERT INTO contabilidad.caja_paquete (${documento}, tipo, fecha, id_cajero, id_tienda, efectivo, qr, glosa, id_usuario)
+     SELECT ${documento}, 'ANULACION', $2, id_cajero, id_tienda, -SUM(efectivo), -SUM(qr), left('Deshace ' || MIN(glosa), 300), $3
+       FROM contabilidad.caja_paquete WHERE ${documento} = $1 GROUP BY 1, 4, 5 HAVING SUM(efectivo) + SUM(qr) > 0`,
+    [id, fecha, idPersona ?? null],
   );
 }

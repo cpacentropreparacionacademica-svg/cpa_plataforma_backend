@@ -11,7 +11,7 @@ import { Fila, instante, nombreDe } from '../cobros.comun';
 import { DeclaracionesLectura, SesionContable } from './declaraciones.lectura';
 
 const ESTADOS = ['POR_CONFIRMAR', 'OBSERVADA', 'CONFIRMADA', 'RETIRADA'];
-const FILTROS = ['desde', 'hasta', 'estado', 'id_tutor', 'rebaja', 'page', 'limit', 'offset'];
+const FILTROS = ['desde', 'hasta', 'estado', 'id_tutor', 'rebaja', 'origen', 'page', 'limit', 'offset'];
 
 const CON_REBAJA = (alias: string, columna: string) => `EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno r
   WHERE r.id_declaracion = ${alias}.id_declaracion AND r.version = ${alias}.version AND r.${columna} > 0)`;
@@ -48,6 +48,7 @@ export class BandejaService {
         `SELECT ${AHORA_INSTANTE} AS ahora, (SELECT COUNT(*)::int FROM contabilidad.declaracion_cobro d WHERE ${condicion}) AS total,
                 COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
                 COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int AS observadas,
+                COUNT(*) FILTER (WHERE origen = 'MATRICULA')::int AS matriculas,
                 COUNT(*) FILTER (WHERE ${CON_REBAJA('declaracion_cobro', 'por_autorizar')})::int AS rebajas_por_autorizar,
                 (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')) AS paquetes_por_confirmar
            FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
@@ -58,6 +59,7 @@ export class BandejaService {
           total: number;
           por_confirmar: number;
           observadas: number;
+          matriculas: number;
           rebajas_por_autorizar: number;
           paquetes_por_confirmar: number;
         }>
@@ -123,6 +125,11 @@ export class BandejaService {
     if (query.id_tutor) {
       if (!/^[1-9]\d{0,17}$/.test(String(query.id_tutor))) throw parametro('id_tutor', 'Ese tutor no es válido.');
       agregar('d.id_tutor = $?', query.id_tutor);
+    }
+    if (query.origen) {
+      if (query.origen !== 'CLASES' && query.origen !== 'MATRICULA')
+        throw parametro('origen', 'Filtra por CLASES o MATRICULA.');
+      partes.push(`(d.origen = 'MATRICULA') = ${query.origen === 'MATRICULA'}`);
     }
     if (query.rebaja) {
       if (query.rebaja !== 'SI' && query.rebaja !== 'POR_AUTORIZAR') {

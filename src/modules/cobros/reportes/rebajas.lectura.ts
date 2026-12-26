@@ -9,8 +9,8 @@ const FILTROS = ['desde', 'hasta', 'id_tutor', 'estado', 'page', 'limit', 'offse
 const ESTADOS = ['DENTRO_DEL_LIMITE', 'POR_AUTORIZAR', 'AUTORIZADA', 'RECHAZADA'];
 
 /** A quien faltó no se le rebaja, y una clase cancelada o movida no se cobra: no cuentan. */
-const REBAJAS = `
-  SELECT c.id_cita, c.version_registro, c.numero, COALESCE(k.hora_llegada, c.inicio) AS inicio, c.id_tutor, c.id_materia_tree, c.estado AS estado_cita,
+const DE_CLASES = `
+  SELECT 'CLASE' AS origen, c.id_cita, NULL::bigint AS id_inscripcion, c.version_registro, c.numero, COALESCE(k.hora_llegada, c.inicio) AS inicio, c.id_tutor, c.id_materia_tree, c.estado AS estado_cita,
          e.*, COALESCE(e.descuento_monto, 0) AS rebaja,
          CASE WHEN e.descuento_por_autorizar > 0 THEN 'POR_AUTORIZAR' WHEN e.descuento_rechazado IS NOT NULL THEN 'RECHAZADA'
               WHEN e.descuento_autorizado >= e.descuento_monto THEN 'AUTORIZADA' ELSE 'DENTRO_DEL_LIMITE' END AS estado_rebaja
@@ -25,6 +25,20 @@ const REBAJAS = `
    WHERE c.estado_registro = 'Activo' AND c.estado NOT IN ('CANCELADA', 'REPROGRAMADA')
      AND ($1::date IS NULL OR COALESCE(k.hora_llegada, c.inicio) >= $1) AND ($2::date IS NULL OR COALESCE(k.hora_llegada, c.inicio) < $2::date + 1)
      AND ($3::bigint IS NULL OR c.id_tutor = $3)`;
+
+/** Una matrícula no tiene tutor: al filtrar por uno no aparece. */
+const DE_MATRICULAS = `
+  SELECT 'MATRICULA', NULL::bigint, i.id_inscripcion, d.version_registro, NULL::text, d.fecha::timestamp, NULL::bigint, NULL::bigint, NULL::text,
+         i.id_estudiante, i.precio, i.descuento_monto, i.descuento_por_autorizar, i.descuento_rechazado, i.descuento_autorizado,
+         i.descuento_motivo, i.descuento_motivo_codigo, i.descuento_por, i.descuento_en, i.descuento_resuelto_por,
+         i.descuento_resuelto_en, i.descuento_resuelto_motivo, COALESCE(i.descuento_monto, 0),
+         CASE WHEN i.descuento_por_autorizar > 0 THEN 'POR_AUTORIZAR' WHEN i.descuento_rechazado IS NOT NULL THEN 'RECHAZADA'
+              WHEN i.descuento_autorizado >= i.descuento_monto THEN 'AUTORIZADA' ELSE 'DENTRO_DEL_LIMITE' END
+    FROM servicios_educativos.inscripcion_curso i
+    JOIN contabilidad.declaracion_cobro d ON d.id_inscripcion = i.id_inscripcion AND d.estado <> 'RETIRADA'
+   WHERE (i.descuento_monto IS NOT NULL OR i.descuento_rechazado IS NOT NULL) AND $3::bigint IS NULL
+     AND ($1::date IS NULL OR d.fecha >= $1) AND ($2::date IS NULL OR d.fecha <= $2)`;
+const REBAJAS = `${DE_CLASES} UNION ALL ${DE_MATRICULAS}`;
 
 /** Qué se rebajó, quién y por qué. Va aparte del dinero que faltó: una rebaja no es un faltante. */
 @Injectable()
@@ -48,23 +62,26 @@ export class RebajasLectura {
         valores,
       ),
       this.dataSource.query(
-        `${elegidas} SELECT r.id_cita::text, r.version_registro AS version, r.numero AS numero_clase, r.estado_cita,
+        `${elegidas} SELECT r.origen, r.id_cita::text, r.id_inscripcion::text, r.version_registro AS version, r.numero AS numero_clase, r.estado_cita,
                 d.id_declaracion::text, d.numero AS numero_declaracion, r.inicio::date::text AS fecha,
-                json_build_object('id', r.id_tutor::text, 'nombre', ${nombreDe('pt')}) AS tutor,
-                json_build_object('id', r.id_estudiante::text, 'nombre', ${nombreDe('pe')}) AS alumno, m.nombre AS materia,
+                CASE WHEN r.id_tutor IS NOT NULL THEN json_build_object('id', r.id_tutor::text, 'nombre', ${nombreDe('pt')}) END AS tutor,
+                json_build_object('id', r.id_estudiante::text, 'nombre', ${nombreDe('pe')}) AS alumno,
+                COALESCE(m.nombre, cv.nombre_version) AS materia,
                 r.precio::text, (r.precio - r.rebaja)::text AS total_acordado, r.rebaja::text,
                 r.descuento_por_autorizar::text AS por_autorizar, r.descuento_rechazado::text AS rechazado, r.estado_rebaja AS estado,
                 r.descuento_motivo AS motivo, r.descuento_motivo_codigo AS motivo_rebaja, ${nombreDe('pp')} AS por,
                 ${instante('r.descuento_en')} AS en,
                 CASE WHEN r.descuento_resuelto_por IS NOT NULL THEN json_build_object('por', ${nombreDe('pr')},
                   'en', ${instante('r.descuento_resuelto_en')}, 'motivo', r.descuento_resuelto_motivo) END AS resuelta
-           FROM r JOIN persona.persona_tutor t USING (id_tutor) JOIN persona.persona pt ON pt.id_persona = t.id_persona
+           FROM r LEFT JOIN persona.persona_tutor t USING (id_tutor) LEFT JOIN persona.persona pt ON pt.id_persona = t.id_persona
            JOIN persona.persona pe ON pe.id_persona = r.id_estudiante
-           JOIN servicios_educativos.materia_tree m ON m.id_tree = r.id_materia_tree
+           LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = r.id_materia_tree
+           LEFT JOIN servicios_educativos.inscripcion_curso ic ON ic.id_inscripcion = r.id_inscripcion
+           LEFT JOIN servicios_educativos.curso_version cv ON cv.id_curso_version = ic.id_curso_version
            LEFT JOIN persona.persona pp ON pp.id_persona = r.descuento_por
            LEFT JOIN persona.persona pr ON pr.id_persona = r.descuento_resuelto_por
-           LEFT JOIN contabilidad.declaracion_cobro d ON d.id_cita = r.id_cita AND d.estado <> 'RETIRADA'
-          ORDER BY r.inicio DESC, r.id_cita DESC, r.id_estudiante LIMIT ${Math.min(limit, 200)} OFFSET ${offset}`,
+           LEFT JOIN contabilidad.declaracion_cobro d ON (d.id_cita = r.id_cita OR d.id_inscripcion = r.id_inscripcion) AND d.estado <> 'RETIRADA'
+          ORDER BY r.inicio DESC, r.id_cita DESC NULLS LAST, r.id_inscripcion DESC, r.id_estudiante LIMIT ${Math.min(limit, 200)} OFFSET ${offset}`,
         valores,
       ),
     ])) as [Fila[], Fila[], Fila[]];

@@ -1,4 +1,15 @@
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
 export class PeriodoLiquidacionDto {
@@ -25,6 +36,22 @@ export class PrepararLiquidacionDto extends PeriodoLiquidacionDto {
   @IsOptional()
   @EsMotivo('Escribe el motivo del ajuste (de 3 a 200 letras).')
   motivo_ajuste?: string | null;
+
+  /** Ya revisó los ajustes del mismo periodo y las horas de curso no se pagaron con ellos. */
+  @IsOptional()
+  @IsBoolean({ message: 'Confirma si revisaste los ajustes del periodo.' })
+  confirma_ajustes?: boolean;
+}
+
+export class CursoPagadoAparteDto {
+  @IsArray({ message: 'Elige las clases del curso.' })
+  @ArrayNotEmpty({ message: 'Elige las clases del curso.' })
+  @ArrayMaxSize(200, { message: 'Son demasiadas clases a la vez.' })
+  @Matches(/^[1-9]\d{0,17}$/, { each: true, message: 'Una de las clases no es válida.' })
+  sesiones!: string[];
+
+  @EsMotivo('Escribe con qué se pagaron (de 3 a 200 letras).')
+  motivo!: string;
 }
 
 export class AprobarLiquidacionDto {

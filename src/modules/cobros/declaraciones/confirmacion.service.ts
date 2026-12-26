@@ -1,9 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import { conIndice, ErrorNegocio } from '../../../common/errors/error-negocio';
+import { conIndice } from '../../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
-import { exigirFechaContable } from '../../../common/utils/fecha-negocio.util';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { EstadoCitaService } from '../../agenda/servicios/estado-cita.service';
 import { AsientoService } from '../../contabilidad/asiento/asiento.service';
@@ -11,7 +10,6 @@ import {
   bloquearAlumnos,
   conflicto,
   exigirClave,
-  hoyDe,
   numerarAsientos,
   regla,
   separacion,
@@ -21,11 +19,12 @@ import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
+import { alumnosDe, citaDe, fechaContable, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
+  cuentaDeIngreso,
   DeclaracionesLectura,
   DeclaracionFila,
-  motivoDeDiferencia,
   paquetesSinConfirmar,
   rebajaPendiente,
   SesionContable,
@@ -72,9 +71,8 @@ export class ConfirmacionService {
       // Con el mes cerrado el tutor ya no podría corregirla: quedaría observada para siempre.
       await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fila.fecha]);
       const contado = this.contado(fila, cuerpo);
-      if (fila.origen !== 'CANCELACION_TARDIA') {
-        await this.citas.observar(manager, fila.id_cita, sesion.idPersona, cuerpo.motivo);
-      }
+      const cita = citaDe(fila);
+      if (cita) await this.citas.observar(manager, cita, sesion.idPersona, cuerpo.motivo);
       await manager.query(
         `UPDATE contabilidad.declaracion_cobro
             SET estado = 'OBSERVADA', observacion = $2, efectivo_recibido = $3, qr_recibido = $4,
@@ -106,7 +104,7 @@ export class ConfirmacionService {
         `SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = ANY ($1::bigint[]) ORDER BY id_declaracion FOR UPDATE`,
         [ids],
       );
-      await bloquearAlumnos(manager, await this.alumnosDe(manager, ids));
+      await bloquearAlumnos(manager, await alumnosDe(manager, ids));
       for (const [index, pedida] of declaraciones.entries()) {
         try {
           const fila = await this.tomar(manager, sesion, pedida.id, pedida.version_fila);
@@ -144,7 +142,7 @@ export class ConfirmacionService {
       throw conflicto('TRANSICION_NO_PERMITIDA', `La declaración ${fila.numero} ya no está por confirmar.`);
     }
     if (fila.declarantes.includes(sesion.idPersona)) {
-      throw separacion('Tú declaraste este cobro o es de tu clase: tiene que revisarlo otra persona.');
+      throw separacion('Tú declaraste este cobro o es tuyo: tiene que revisarlo otra persona.');
     }
     return fila;
   }
@@ -198,11 +196,11 @@ export class ConfirmacionService {
       throw regla(
         'QR_NO_COINCIDE',
         'qr_recibido',
-        `Se declararon Bs ${aImporte(qr)} por QR y en el banco hay Bs ${aImporte(aCentavos(contado.qr))}. Obsérvala para que el tutor la corrija.`,
+        `Se declararon Bs ${aImporte(qr)} por QR y en el banco hay Bs ${aImporte(aCentavos(contado.qr))}. Obsérvala para que ${fila.origen === 'MATRICULA' ? 'coordinación' : 'el tutor'} la corrija.`,
       );
     }
     const motivo = motivoDeDiferencia(fila, contado.efectivo, cuerpo.motivo_diferencia);
-    const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
+    const fecha = await fechaContable(manager, fila, cuerpo.fecha_contable);
     await bloquearAlumnos(
       manager,
       fila.alumnos.map(({ id }) => id),
@@ -231,8 +229,9 @@ export class ConfirmacionService {
         costo_paquete: costoDe(alumno.id),
         saldo_en_deuda: aImporte(elegidos.get(alumno.id)?.enDeuda ?? 0),
       })),
-      fila.tutor.id,
+      fila.tutor?.id ?? null,
       contado.efectivo,
+      cuentaDeIngreso(fila),
     );
 
     let idTransaccion: string | null = null;
@@ -246,9 +245,7 @@ export class ConfirmacionService {
             tipo_transaccion: 'VENTA',
             sub_tipo_transaccion: `COBRO_${fila.origen}`,
             fecha_transaccion: fecha,
-            glosa: [fila.numero, fila.numero_clase, fila.materia.nombre, `clase del ${fila.fecha}`]
-              .filter(Boolean)
-              .join(' · '),
+            glosa: glosaDe(fila),
             id_clase_por_hora: fila.id_clase,
             id_cliente: fila.alumnos.length === 1 ? fila.alumnos[0].id : null,
           },
@@ -260,7 +257,8 @@ export class ConfirmacionService {
       idTransaccion = String(transaccion.id_transaccion);
     }
     await this.reservas.consumir(manager, { ...fila, idPersona: sesion.idPersona }, consumos, idTransaccion);
-    if (fila.origen !== 'CANCELACION_TARDIA') await this.citas.confirmar(manager, fila.id_cita, sesion.idPersona);
+    const cita = citaDe(fila);
+    if (cita) await this.citas.confirmar(manager, cita, sesion.idPersona);
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'CONFIRMADA', observacion = NULL, efectivo_recibido = $2, qr_recibido = $3, contada_por = $4,
@@ -269,26 +267,5 @@ export class ConfirmacionService {
         WHERE id_declaracion = $1`,
       [fila.id, contado.efectivo, contado.qr, sesion.idPersona, fecha, idTransaccion, motivo],
     );
-  }
-
-  /** La de la clase. Otra solo se admite después, para no reabrir un periodo que ya se cerró. */
-  private async fechaContable(manager: EntityManager, fila: DeclaracionFila, pedida?: string | null): Promise<string> {
-    if (!pedida) return fila.fecha;
-    const fecha = exigirFechaContable(pedida, 'fecha_contable');
-    if (fecha >= fila.fecha && fecha <= (await hoyDe(manager))) return fecha;
-    throw new ErrorNegocio(
-      HttpStatus.UNPROCESSABLE_ENTITY,
-      `La fecha contable va del día de la clase (${fila.fecha}) a hoy.`,
-      { code: 'FECHA_INVALIDA', field: 'fecha_contable' },
-    );
-  }
-
-  private async alumnosDe(manager: EntityManager, ids: string[]): Promise<string[]> {
-    const filas = (await manager.query(
-      `SELECT DISTINCT a.id_estudiante::text AS id FROM contabilidad.declaracion_alumno a
-         JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version) WHERE d.id_declaracion = ANY ($1::bigint[])`,
-      [ids],
-    )) as Array<{ id: string }>;
-    return filas.map(({ id }) => id);
   }
 }

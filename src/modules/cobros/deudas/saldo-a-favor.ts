@@ -20,17 +20,27 @@ export async function saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map
   return new Map(filas.map(({ cita, alumno, saldo }) => [llaveDeSaldo(cita, alumno), saldo]));
 }
 
+/** Lo que apartó esa clase o esa declaración no cuenta: es la que se está corrigiendo. */
+interface SaldoPedido {
+  idEstudiante: string;
+  fecha: string;
+  idCita?: string | null;
+  idDeclaracion?: string | null;
+}
+
 /** Requiere al alumno bloqueado: así dos cobros a la vez no cuentan con el mismo dinero. */
 export async function exigirSaldoAFavor(
   db: Db,
-  { idEstudiante, fecha, idCita = null }: { idEstudiante: string; fecha: string; idCita?: string | null },
+  { idEstudiante, fecha, idCita = null, idDeclaracion = null }: SaldoPedido,
   centavos: number,
   index?: number,
 ): Promise<void> {
   if (!centavos) return;
   const [{ saldo }] = (await db.query(
-    `SELECT contabilidad.fn_saldo_a_favor($1::bigint, $2::date, $3::bigint)::text AS saldo`,
-    [idEstudiante, fecha, idCita],
+    idDeclaracion
+      ? `SELECT contabilidad.fn_saldo_a_favor_sin($1::bigint, $2::date, $3::bigint)::text AS saldo`
+      : `SELECT contabilidad.fn_saldo_a_favor($1::bigint, $2::date, $3::bigint)::text AS saldo`,
+    [idEstudiante, fecha, idDeclaracion ?? idCita],
   )) as Array<{ saldo: string }>;
   if (centavos > aCentavos(saldo)) throw insuficiente(aCentavos(saldo), centavos, index);
 }

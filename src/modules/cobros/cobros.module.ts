@@ -14,6 +14,8 @@ import { CobrosService } from './deudas/cobros.service';
 import { DeudasController } from './deudas/deudas.controller';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
+import { CobroMatriculaService } from './matriculas/cobro-matricula.service';
+import { CursosEnLiquidacion } from './liquidaciones/cursos-en-liquidacion';
 import { LiquidacionesController } from './liquidaciones/liquidaciones.controller';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
@@ -51,9 +53,11 @@ import { ReversionService } from './reversion.service';
     SaldoDeclaradoService,
     VentaPaquetesService,
     BandejaService,
+    CobroMatriculaService,
     CobrosService,
     ConfirmacionService,
     CuentasCobrosService,
+    CursosEnLiquidacion,
     DeclaracionesLectura,
     DeclaracionesService,
     DeudasLectura,
@@ -69,6 +73,13 @@ import { ReversionService } from './reversion.service';
     ReservasService,
     ReversionService,
   ],
-  exports: [DeclaracionesService, LiquidacionesLectura, ReportesCobrosService],
+  exports: [
+    CobroMatriculaService,
+    DeclaracionesService,
+    LiquidacionesLectura,
+    ReglasService,
+    ReportesCobrosService,
+    ReversionService,
+  ],
 })
 export class CobrosModule {}

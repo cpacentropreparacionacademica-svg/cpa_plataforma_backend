@@ -108,14 +108,17 @@ export class TutoriaService {
     const pago = await this.propios.obtener(MIS_PAGOS, alcance, id);
     const clases = (await this.dataSource.query(
       `SELECT d.id_clase, ci.numero AS numero_clase, d.concepto,
-              to_char(COALESCE(c.hora_llegada, ci.inicio), 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_llegada,
-              to_char(c.hora_salida, 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_salida, m.nombre AS materia,
+              to_char(COALESCE(c.hora_llegada, ci.inicio, k.fecha + k.hora_inicio_real), 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_llegada,
+              to_char(COALESCE(c.hora_salida, k.fecha + k.hora_fin_real), 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_salida,
+              COALESCE(m.nombre, cv.nombre_version) AS materia, cv.nombre_version AS curso,
               d.horas_pasadas AS horas, d.segundos, d.tarifa_hora_aplicada AS tarifa_hora, d.importe
          FROM contabilidad.pago_tutor_detalle d
          LEFT JOIN servicios_educativos.clase_por_hora c ON c.id_clase = d.id_clase
          LEFT JOIN servicios_educativos.cita ci ON ci.id_cita = d.id_cita
-         JOIN servicios_educativos.materia_tree m ON m.id_tree = COALESCE(ci.id_materia_tree, c.id_materia_tree)
-        WHERE d.id_pago_tutor = $1 AND COALESCE(ci.id_tutor, c.id_tutor) = $2 ORDER BY 4, d.id_pago_tutor_detalle`,
+         LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = COALESCE(ci.id_materia_tree, c.id_materia_tree)
+         LEFT JOIN servicios_educativos.clase_curso k ON k.id_clase_curso = d.id_clase_curso
+         LEFT JOIN servicios_educativos.curso_version cv ON cv.id_curso_version = k.id_curso_version
+        WHERE d.id_pago_tutor = $1 AND COALESCE(ci.id_tutor, c.id_tutor, k.id_tutor) = $2 ORDER BY 4, d.id_pago_tutor_detalle`,
       [id, alcance.idTutor],
     )) as Fila[];
     return { ...pago, clases };
