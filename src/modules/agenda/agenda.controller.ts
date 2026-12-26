@@ -70,6 +70,12 @@ export class AgendaController {
     return this.consulta.cambios(await this.sesiones.deAgenda(user), query);
   }
 
+  @Get('por-regularizar')
+  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.READ')
+  async porRegularizar(@Req() { user }: Request) {
+    return this.consulta.porRegularizar(await this.sesiones.deAgenda(user));
+  }
+
   @Get('citas/:id')
   @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.READ')
   async cita(@Req() { user }: Request, @Param('id') id: string) {

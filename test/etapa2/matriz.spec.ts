@@ -112,6 +112,10 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post agenda/citas/1/iniciar', ['COORDINADOR_ACADEMICO']],
   ['post agenda/citas/1/registrar-dictada', ['COORDINADOR_ACADEMICO']],
   ['put agenda/citas/1/descuentos', ['DIRECCION', 'ADMINISTRACION']],
+  ['post agenda/citas/1/rebajas/resolver', ['DIRECCION', 'ADMINISTRACION']],
+  ['put tutor/citas/1/descuentos', ['TUTOR_DOCENTE']],
+  ['post servicios_educativos/motivo-rebaja', ['DIRECCION', 'ADMINISTRACION']],
+  ['get contabilidad/rebajas', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post servicios_educativos/tarifa-clase', ['DIRECCION', 'ADMINISTRACION']],
   ['get contabilidad/declaraciones', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post contabilidad/declaraciones/1/confirmar', ['CONTADOR']],
@@ -124,6 +128,12 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post contabilidad/liquidaciones/1/aprobar', ['CONTADOR']],
   ['get contabilidad/cuadre', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['get tutor/efectivo', ['TUTOR_DOCENTE']],
+  ['patch servicios_educativos/pago-tutor-general/1', ['DIRECCION', 'ADMINISTRACION']],
+  [
+    'get servicios_educativos/pago-tutor-general',
+    ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR', 'AUDITOR_LECTURA'],
+  ],
+  ['get tutor/por-regularizar', ['TUTOR_DOCENTE']],
 ];
 
 it.each(ACORDADO)('%s: solo %p', async (linea, esperados) => {

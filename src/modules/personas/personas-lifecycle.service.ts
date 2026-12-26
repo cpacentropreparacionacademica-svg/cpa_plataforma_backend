@@ -4,6 +4,7 @@ import { PermissionService } from '../../common/services/permission.service';
 import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { AccesoService, leerRoles } from './acceso.service';
+import { FIJAR_PAGO, leerPagoPropio, pagoAplicado, sinPermisoDePago } from './pago-tutor';
 import { avisosDeCorreo, exigirCorreoLibre } from './persona-base.util';
 
 @Injectable()
@@ -216,7 +217,8 @@ export class PersonasLifecycleService {
   }
 
   private async insertTutor(manager: EntityManager, idPersona: number, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
-    const pagoPorHora = this.nonNegativeNumber(payload.pago_por_hora, 'tutor.pago_por_hora');
+    const pagoPorHora = leerPagoPropio(payload.pago_por_hora);
+    if (pagoPorHora !== null && authUserId && !(await this.permissions.hasPermission(authUserId, FIJAR_PAGO))) throw sinPermisoDePago();
     const nivelExperiencia = this.requiredString(payload.nivel_experiencia, 'tutor.nivel_experiencia').toUpperCase();
     const tipoEspecialidad = this.requiredString(payload.tipo_estudiante_especialidad, 'tutor.tipo_estudiante_especialidad').toUpperCase();
     const nivelEspecialidad = this.optionalString(payload.nivel_estudiante_especialidad)?.toUpperCase();
@@ -232,7 +234,7 @@ export class PersonasLifecycleService {
        RETURNING *`,
       [idPersona, pagoPorHora, nivelExperiencia, tipoEspecialidad, tipoEspecialidad === 'COLEGIAL' ? nivelEspecialidad : null, authUserId || null],
     ) as Record<string, unknown>[];
-    return rows[0];
+    return { ...rows[0], ...(await pagoAplicado(manager, rows[0].id_tutor)) };
   }
 
   private async ensureStudentAccountingAccounts(manager: EntityManager, idEstudiante: number, authUserId?: string): Promise<void> {
@@ -326,11 +328,5 @@ export class PersonasLifecycleService {
     const parsed = Number(value);
     if (!Number.isInteger(parsed) || parsed <= 0) return undefined;
     return parsed;
-  }
-
-  private nonNegativeNumber(value: unknown, label: string): number {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed) || parsed < 0) throw new BadRequestException(`${label} debe ser un número mayor o igual a cero.`);
-    return Math.round(parsed * 100) / 100;
   }
 }

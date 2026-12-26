@@ -161,14 +161,15 @@ CREATE CONSTRAINT TRIGGER trg_liquidacion_cuadrada AFTER INSERT OR UPDATE ON con
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_exigir_liquidacion_cuadrada();
 
 -- Todo lo que se debe a un tutor y no está en una liquidación vigente. Las seis primeras columnas son
--- las de siempre; la tarifa de una clase del calendario es la que se congeló al agendarla, y se suman
+-- las de siempre; la tarifa de una clase del calendario es la que se congeló al agendarla; sin cita, la de
+-- `fn_pago_hora_tutor`, que nunca convierte «sin definir» en cero. Se suman
 -- los cargos por falta o cancelación tardía. `confirmada`: contabilidad ya la revisó (nula: sin calendario).
 CREATE OR REPLACE VIEW contabilidad.v_pendientes_pago_tutor AS
 WITH pendiente AS (
-  SELECT k.id_clase, k.id_tutor, k.hora_llegada, k.hora_salida, COALESCE(c.tarifa_tutor_hora, pt.pago_por_hora)::numeric(12,2) AS tarifa,
+  SELECT k.id_clase, k.id_tutor, k.hora_llegada, k.hora_salida, COALESCE(c.tarifa_tutor_hora, g.pago_hora)::numeric(12,2) AS tarifa,
          c.id_cita, 'CLASE' AS concepto, EXTRACT(EPOCH FROM k.hora_salida - k.hora_llegada) AS segundos, NULL::numeric AS cargo
     FROM servicios_educativos.clase_por_hora k
-    JOIN persona.persona_tutor pt USING (id_tutor)
+    CROSS JOIN LATERAL servicios_educativos.fn_pago_hora_tutor(k.id_tutor, k.hora_llegada::date) g
     LEFT JOIN servicios_educativos.cita c ON c.id_clase = k.id_clase
    WHERE k.estado_operativo = 'CERRADA'
   UNION ALL

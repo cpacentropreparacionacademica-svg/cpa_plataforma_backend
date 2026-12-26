@@ -61,8 +61,7 @@ export class PedidoService {
   }
 
   /**
-   * Existen, están activos y, por la puerta del tutor, los alumnos son suyos. Devuelve la
-   * tarifa por hora de cada tutor.
+   * Existen, están activos y, por la puerta del tutor, los alumnos son suyos.
    */
   async referencias(
     db: Db,
@@ -73,19 +72,20 @@ export class PedidoService {
       materia,
       alumnos = [],
     }: { tutores?: string[]; aula?: string; materia?: string; alumnos?: string[] },
-  ): Promise<Map<string, string>> {
+  ): Promise<void> {
     const [fila] = (await db.query(
-      `SELECT (SELECT COALESCE(json_object_agg(id_tutor, COALESCE(pago_por_hora, 0)::text), '{}') FROM persona.persona_tutor
+      `SELECT (SELECT ARRAY_AGG(id_tutor::text) FROM persona.persona_tutor
                 WHERE id_tutor = ANY ($1::bigint[]) AND estado_registro IS NOT FALSE) AS tutores,
               $2::bigint IS NULL OR EXISTS (SELECT 1 FROM infraestructura.espacio
                 WHERE id_espacio = $2 AND tipo = 'AULA' AND ${ACTIVO('estado_registro')}) AS aula,
               $3::bigint IS NULL OR EXISTS (SELECT 1 FROM servicios_educativos.materia_tree
                 WHERE id_tree = $3 AND estado_registro IS NOT FALSE) AS materia`,
       [tutores, aula ?? null, materia ?? null],
-    )) as Array<{ tutores: Record<string, string>; aula: boolean; materia: boolean }>;
+    )) as Array<{ tutores: string[] | null; aula: boolean; materia: boolean }>;
     const noExiste = (field: string, mensaje: string, index?: number) =>
       regla('REFERENCIA_INEXISTENTE', field, mensaje, index);
-    if (tutores.some((id) => !(id in fila.tutores))) throw noExiste('id_tutor', 'Ese tutor no existe o está inactivo.');
+    if (tutores.some((id) => !fila.tutores?.includes(id)))
+      throw noExiste('id_tutor', 'Ese tutor no existe o está inactivo.');
     if (!fila.aula) throw noExiste('id_aula', 'Esa aula no existe o está inactiva.');
     if (!fila.materia) throw noExiste('id_materia', 'Esa materia no existe o está inactiva.');
 
@@ -103,7 +103,6 @@ export class PedidoService {
       const index = alumnos.findIndex((id) => !validos.has(id));
       if (index >= 0) throw noExiste('alumnos', 'Uno de los alumnos no existe, está inactivo o no es tuyo.', index);
     }
-    return new Map(Object.entries(fila.tutores));
   }
 
   /** Todo lo que hace falta para crear, o el primer campo que falta. */

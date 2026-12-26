@@ -99,6 +99,13 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   },
   ck_tarifa_clase_precio: { message: 'El precio por hora no puede ser negativo.', field: 'precio_hora' },
   ck_tarifa_clase_vigencia: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  uq_pago_tutor_general_vigencia: {
+    message: 'Ya hay un pago general que empieza en esa fecha. Edítalo o elige otra.',
+    field: 'vigente_desde',
+  },
+  ck_pago_tutor_general_monto: { message: 'El pago por hora no puede ser negativo.', field: 'pago_hora' },
+  ck_pago_tutor_general_vigencia: { message: 'La vigencia termina antes de empezar.', field: 'vigente_hasta' },
+  ck_pago_tutor_general_primero: { code: 'REGLA_NO_CUMPLIDA', status: 422, field: 'vigente_desde' },
   ux_venta_vigente_por_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_ingreso' },
   ck_clase_cobrada_horario: { code: 'CLASE_YA_COBRADA', status: 409, field: 'hora_llegada' },
   ck_clase_repetida: { code: 'CLASE_YA_REGISTRADA', status: 409, field: 'hora_llegada' },
@@ -116,8 +123,8 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     message: 'La hora de salida debe ser posterior a la hora de llegada.',
     fields: ['hora_salida', 'hora_llegada'],
   },
-  ux_cph_tutor_abierta: {
-    message: 'El tutor ya tiene una clase abierta. Ciérrala antes de iniciar otra.',
+  ux_cph_tutor_abierta_dia: {
+    message: 'El tutor ya tiene una clase abierta ese día. Ciérrala antes de iniciar otra.',
     field: 'id_tutor',
     code: 'CONFLICTO',
   },

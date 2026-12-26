@@ -1,3 +1,4 @@
+import type { Fila } from '../etapa1/entorno';
 import { clave, LUNES } from '../etapa3/agenda';
 import { cerrarMes, Cobros, crearCobros, error } from './cobros';
 
@@ -162,6 +163,27 @@ describe('Pago a tutores', () => {
 
     expect(body.data.clases).toMatchObject([{ segundos, importe, tarifa_hora: '45.00' }]);
     expect(body.data.total).toBe(importe);
+  });
+
+  it('sin pago propio cobra el general de la fecha de la clase; cero a propósito es cero', async () => {
+    await s.e.sql(`UPDATE persona.persona_tutor SET pago_por_hora = NULL WHERE id_tutor = $1`, [s.tutorAna]);
+    await s.e.sql(
+      `INSERT INTO servicios_educativos.pago_tutor_general (pago_hora, vigente_desde) VALUES (30, '2027-02-01'), (99, '2027-03-02')`,
+    );
+    await confirmada([{ id: s.alumnos[0], efectivo: '70.00' }], { inicio: '19:00', fin: '20:00' });
+    // Una clase sin cita no congeló nada: también vale la regla de su fecha, no la de hoy.
+    await s.e.sql(
+      `INSERT INTO servicios_educativos.clase_por_hora
+         (id_aula, id_estudiante, id_tutor, id_materia_tree, motivo, hora_llegada, hora_salida, estado_operativo)
+       VALUES ($1, $2, $3, $4, 'APOYO', '2027-01-04T10:00', '2027-01-04T11:00', 'CERRADA')`,
+      [s.aula, s.alumnos[1], s.tutorAna, s.materia],
+    );
+    const datos = { ...periodo(), desde: '2027-01-01', incluir_sin_calendario: true };
+    const tarifas = async () =>
+      (await s.contaOk('liquidaciones/previa', datos)).clases.map((clase: Fila) => clase.tarifa_hora).sort();
+    expect(await tarifas()).toEqual(['25.00', '30.00']);
+    await s.e.sql(`UPDATE persona.persona_tutor SET pago_por_hora = 0 WHERE id_tutor = $1`, [s.tutorAna]);
+    expect(await tarifas()).toEqual(['0.00', '30.00']);
   });
 
   it('solo entra lo confirmado; se aprueba, se paga con descuento de faltantes y nada se paga dos veces', async () => {

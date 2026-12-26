@@ -34,6 +34,16 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 
 De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó terminar (`cita_cierre.hora_fin`); abrir el cierre otra vez no la cambia. Otra hora exige una corrección con motivo, que queda en `cita.fin_anotado`, en `correccion_fin` y en el historial (`HoraFinService`).
 
+## Precio y pago por hora
+
+- Alumno: `fn_tarifa_clase`. Tutor: `fn_pago_hora_tutor`, que da su pago propio o, si está vacío, el general (`pago_tutor_general`) de la fecha de la clase. Cero es cero a propósito.
+- La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
+- Los montos son datos con vigencia. El código no tiene ninguno.
+
+## Clases que nadie cerró
+
+`fn_limite_de_la_clase` dice hasta cuándo puede seguir en curso una clase: su día o, si cruza la medianoche, lo máximo que dura una. Pasado ese momento queda por regularizar: no impide iniciar otra, la cierra coordinación con motivo y el mes no se cierra hasta entonces. `ux_cph_tutor_abierta_dia` impide dos abiertas del mismo día.
+
 ## Una clase, un registro
 
 - Una clase por hora sin cita no se pone encima del calendario, ni una cita encima de ella (062 y 064).

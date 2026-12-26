@@ -1,7 +1,7 @@
 import type { ResourceConfig } from '../resource-registry';
 
-const recurso = (tabla: string, llave: string): ResourceConfig => {
-  const permiso = `SERVICIOS_EDUCATIVOS.${tabla.toUpperCase()}`;
+const recurso = (tabla: string, llave: string, permisosDe = tabla): ResourceConfig => {
+  const permiso = `SERVICIOS_EDUCATIVOS.${permisosDe.toUpperCase()}`;
   return {
     key: tabla,
     entity: tabla,
@@ -25,4 +25,6 @@ export const RECURSOS_AGENDA: ResourceConfig[] = [
   recurso('motivo_cancelacion', 'id_motivo_cancelacion'),
   recurso('motivo_rebaja', 'id_motivo_rebaja'),
   recurso('tarifa_clase', 'id_tarifa_clase'),
+  // Quien fija lo que se cobra por hora fija también lo que se paga.
+  recurso('pago_tutor_general', 'id_pago_tutor_general', 'tarifa_clase'),
 ];

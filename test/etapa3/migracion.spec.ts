@@ -189,7 +189,7 @@ describe('Con la API trabajando', () => {
     const codigo = await new Promise((resolver) => proceso.on('close', resolver));
     trabajando = false;
     await Promise.all(personas);
-    expect({ codigo, salida }).toMatchObject({ codigo: 0, salida: expect.stringContaining('OK   064') });
+    expect({ codigo, salida }).toMatchObject({ codigo: 0, salida: expect.stringContaining('OK   065') });
     expect(errores).toEqual([]);
     expect(hechas).toBeGreaterThan(0);
   });

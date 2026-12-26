@@ -11,7 +11,7 @@ export class PeriodoLiquidacionDto {
   @EsFecha('Indica hasta qué fecha.')
   hasta!: string;
 
-  /** Clases del parte anterior al calendario: se pagan con la tarifa actual de su ficha. */
+  /** Clases del parte anterior al calendario: se pagan por la regla vigente en su fecha (`fn_pago_hora_tutor`). */
   @IsOptional()
   @IsBoolean({ message: 'Indica si se incluyen las clases sin calendario.' })
   incluir_sin_calendario?: boolean;

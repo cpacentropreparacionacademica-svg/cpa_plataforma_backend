@@ -7,6 +7,7 @@ import type { AlcanceSerie, Plan, Reglas } from '../dominio/tipos';
 import type { CambiarCitaAgendaDto, CambiosCitaAgendaDto } from '../dto/citas.dto';
 import {
   alumnoNuevo,
+  cambiaPago,
   cambiaPrecio,
   columnasDe,
   conSuDia,
@@ -64,7 +65,7 @@ export class CambiarCitasService {
       for (const paso of pasos.filter(seMueve)) {
         this.pedidos.horario(paso.plan, reglas.get(paso.plan.fecha) as Reglas);
       }
-      const pagos = await this.referencias(turno, pasos, cambios);
+      await this.referencias(turno, pasos, cambios);
       await this.exigirLibre(turno, pasos, nuevas, reglas);
       const atraso =
         pasos.length === 1 && empiezaAntes(pasos[0])
@@ -80,14 +81,15 @@ export class CambiarCitasService {
         nuevas.length ? cambios.repeticion : null,
       );
       const alumnos = await this.alumnos(turno, pasos, nuevas, reglas);
+      const pago = await this.precios.pagos(manager, [...pasos.map(({ plan }) => plan), ...nuevas]);
       const despues = pasos.map(
-        ({ antes, plan }, i): CitaFila => ({
+        ({ antes, previo, plan }, i): CitaFila => ({
           ...antes,
           ...columnasDe(plan),
           ...atraso,
           motivo: motivo ?? antes.motivo,
           id_serie: idSerie,
-          tarifa_tutor_hora: pagos.get(plan.idTutor) ?? antes.tarifa_tutor_hora,
+          tarifa_tutor_hora: cambiaPago({ previo, plan }) ? pago(plan) : antes.tarifa_tutor_hora,
           alumnos: alumnos[i],
         }),
       );
@@ -99,7 +101,7 @@ export class CambiarCitasService {
           ...columnasDe(plan),
           id_serie: idSerie,
           motivo: motivo ?? tocada.motivo,
-          tarifa_tutor_hora: despues[0].tarifa_tutor_hora,
+          tarifa_tutor_hora: pago(plan),
           alumnos: alumnos[pasos.length + i],
         }),
       );
