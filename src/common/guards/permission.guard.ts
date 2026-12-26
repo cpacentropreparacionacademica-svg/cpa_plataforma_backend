@@ -94,7 +94,7 @@ export class PermissionGuard implements CanActivate {
     const hasPermission = await this.permissions.hasPermission(userId, permission);
 
     if (!hasPermission) {
-      throw new ForbiddenException('No tienes permiso para hacer esto.');
+      throw new ForbiddenException('No tienes permiso para usar esta función.');
     }
   }
 
