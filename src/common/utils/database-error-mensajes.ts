@@ -97,6 +97,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
   ck_meses_en_orden: { code: 'MESES_EN_ORDEN', status: 409 },
   ck_mes_de_gestion: { code: 'EN_USO', status: 409 },
   ck_gestion_cerrada: { code: 'GESTION_CERRADA', status: 409 },
+  ck_gestion_clases_abiertas: { code: 'CLASES_ABIERTAS', status: 409 },
   ck_gestion_anterior: { code: 'GESTION_ANTERIOR_ABIERTA', status: 409 },
   ck_gestion_posterior: { code: 'GESTION_POSTERIOR_CERRADA', status: 409 },
   ck_gestion_fechas_fijas: { code: 'FECHAS_DEFINITIVAS', status: 409, field: 'fecha_inicio' },

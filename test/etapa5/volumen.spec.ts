@@ -63,6 +63,6 @@ it('cierra un año de 100.000 movimientos dentro del límite de la API, y cuadra
   expect(await medir('reportes del año cerrado', () => reportes(e, '2026-01-01', '2026-12-31'))).toEqual(antes);
   const enero = await e.ok('get', `${REPORTES}/balance-general?fechaCorte=2027-01-31`);
   expect(enero.ecuacionContable.cuadrado).toBe(true);
-  if (process.env.VER_TIEMPOS) console.log(tiempos); // eslint-disable-line no-console
+  if (process.env.VER_TIEMPOS) console.log(tiempos);
   for (const [que, ms] of Object.entries(tiempos)) expect([que, ms < 15_000]).toEqual([que, true]);
 });

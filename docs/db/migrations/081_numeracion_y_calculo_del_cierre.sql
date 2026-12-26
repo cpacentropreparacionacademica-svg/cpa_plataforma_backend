@@ -69,6 +69,8 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION contabilidad.fn_ajustar_a_gestion()
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog AS $ajuste$
+DECLARE
+  v_cuentas bigint[];
 BEGIN
   PERFORM infraestructura.fn_bloquear_para_migrar(
     ARRAY['contabilidad.transaccion', 'contabilidad.transaccion_movimiento_cuenta'], 'SHARE ROW EXCLUSIVE');
@@ -94,6 +96,37 @@ BEGIN
       FOR EACH ROW WHEN (contabilidad.fn_motor_gestion() IS DISTINCT FROM 'PAQUETE')
       EXECUTE FUNCTION contabilidad.fn_movimiento_a_partida();
   END IF;
+  -- Lo mismo al recorrer la historia de una cuenta: sus asientos de cierre no son movimientos del titular.
+  IF to_regprocedure('contabilidad.fn_partidas_reconstruir(bigint)') IS NOT NULL THEN
+    CREATE OR REPLACE FUNCTION contabilidad.fn_partidas_reconstruir(p_cuenta bigint)
+    RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+    DECLARE
+      m contabilidad.transaccion_movimiento_cuenta;
+    BEGIN
+      IF EXISTS (SELECT 1 FROM contabilidad.partida_abierta WHERE id_cuenta = p_cuenta) THEN RETURN; END IF;
+      FOR m IN SELECT x.* FROM contabilidad.transaccion_movimiento_cuenta x JOIN contabilidad.transaccion t USING (id_transaccion)
+                WHERE x.id_cuenta = p_cuenta AND lower(COALESCE(x.estado_registro, 'activo')) = 'activo'
+                  AND lower(COALESCE(t.estado_registro, 'activo')) = 'activo'
+                  AND NOT EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion g
+                                   WHERE g.id_transaccion = t.id_transaccion AND g.id_cierre IS NOT NULL)
+                ORDER BY t.fecha_transaccion, t.id_transaccion, x.id_movimiento LOOP
+        PERFORM contabilidad.fn_partida_registrar(m, false);
+      END LOOP;
+    END $fn$;
+    -- Si las partidas se instalaron con un año ya cerrado, nacieron con la fecha de la apertura: se rehacen.
+    SELECT array_agg(DISTINCT p.id_cuenta ORDER BY p.id_cuenta) INTO v_cuentas FROM contabilidad.partida_abierta p
+     WHERE EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion g
+                    WHERE g.id_cierre IS NOT NULL AND (g.id_transaccion = p.id_transaccion OR g.id_transaccion IN (
+                          SELECT a.id_transaccion FROM contabilidad.partida_aplicacion a WHERE a.id_partida = p.id_partida)));
+    IF v_cuentas IS NOT NULL THEN
+      ALTER TABLE contabilidad.partida_abierta DISABLE TRIGGER trg_solo_desde_el_mayor;
+      ALTER TABLE contabilidad.partida_aplicacion DISABLE TRIGGER trg_solo_desde_el_mayor;
+      DELETE FROM contabilidad.partida_abierta WHERE id_cuenta = ANY (v_cuentas);
+      PERFORM contabilidad.fn_partidas_reconstruir(c) FROM unnest(v_cuentas) AS c;
+      ALTER TABLE contabilidad.partida_abierta ENABLE TRIGGER trg_solo_desde_el_mayor;
+      ALTER TABLE contabilidad.partida_aplicacion ENABLE TRIGGER trg_solo_desde_el_mayor;
+    END IF;
+  END IF;
   IF to_regprocedure('contabilidad.fn_movimiento_de_paquete()') IS NOT NULL THEN
     CREATE OR REPLACE TRIGGER trg_movimiento_de_paquete AFTER INSERT ON contabilidad.transaccion_movimiento_cuenta
       FOR EACH ROW WHEN (contabilidad.fn_motor_gestion() IS DISTINCT FROM 'PAQUETE')
@@ -109,6 +142,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
   SELECT NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'contabilidad.transaccion_movimiento_cuenta'::regclass
                         AND tgname IN ('trg_movimiento_a_partida', 'trg_movimiento_de_paquete') AND tgqual IS NULL)
      AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('contabilidad.fn_numerar_asiento()') AND prosrc LIKE '%fn_fecha_de_serie%')
+     AND NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = to_regprocedure('contabilidad.fn_partidas_reconstruir(bigint)')
+                        AND prosrc NOT LIKE '%asiento_de_gestion%')
 $fn$;
 
 -- ── Libro con número y clase ─────────────────────────────────────────────────────────────

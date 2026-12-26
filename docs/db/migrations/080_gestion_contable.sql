@@ -245,6 +245,12 @@ BEGIN
              AND lower(COALESCE(estado_registro, 'activo')) = 'activo') THEN
         RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_meses_en_orden', MESSAGE = 'Quedan meses de la gestión sin cerrar.';
       END IF;
+      IF EXISTS (SELECT 1 FROM servicios_educativos.clase_por_hora WHERE estado_operativo = 'ABIERTA'
+                  AND lower(COALESCE(estado_registro, 'activo')) = 'activo'
+                  AND hora_llegada >= NEW.fecha_inicio AND hora_llegada < NEW.fecha_fin + 1) THEN
+        RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_clases_abiertas',
+          MESSAGE = 'Quedan clases abiertas dentro de la gestión: hay que cerrarlas o anularlas primero.';
+      END IF;
     ELSIF NEW.estado = 'REABIERTA' AND OLD.estado = 'CERRADA' AND EXISTS (
             SELECT 1 FROM contabilidad.gestion_contable WHERE fecha_inicio > NEW.fecha_fin AND estado = 'CERRADA') THEN
       RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_gestion_posterior',

@@ -110,8 +110,8 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
   {
     codigo: 'CLASES_ABIERTAS',
     titulo: 'Clases cerradas',
-    nivel: 'ADVIERTE',
-    mensaje: 'Hay clases sin cerrar: su ingreso no está registrado.',
+    nivel: 'BLOQUEA',
+    mensaje: 'Hay clases sin cerrar: su ingreso no está registrado. Ciérralas o anúlalas.',
     sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat('Clase del ', to_char(c.hora_llegada, 'DD/MM/YYYY'))", 'c.hora_llegada')}
             FROM servicios_educativos.clase_por_hora c
            WHERE c.estado_operativo = 'ABIERTA' AND ${ACTIVA('c')} AND c.hora_llegada >= $1::date AND c.hora_llegada < $2::date + 1`,

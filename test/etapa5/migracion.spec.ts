@@ -100,8 +100,9 @@ it('la gestión conserva los meses que ya estaban cerrados', async () => {
 /** Lo que hace la migración 070 (cobros) si se instala después de esta. */
 it('si las partidas abiertas llegan después, no se cierra hasta exceptuar los asientos de cierre', async () => {
   await e.sql(`CREATE TABLE contabilidad.partida_de_prueba (id_transaccion bigint)`);
-  await e.sql(`CREATE FUNCTION contabilidad.fn_movimiento_a_partida() RETURNS trigger LANGUAGE plpgsql AS $$
+  await e.sql(`CREATE OR REPLACE FUNCTION contabilidad.fn_movimiento_a_partida() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN INSERT INTO contabilidad.partida_de_prueba VALUES (NEW.id_transaccion); RETURN NULL; END $$`);
+  await e.sql(`DROP TRIGGER IF EXISTS trg_movimiento_a_partida ON contabilidad.transaccion_movimiento_cuenta`);
   await e.sql(`CREATE TRIGGER trg_movimiento_a_partida AFTER INSERT ON contabilidad.transaccion_movimiento_cuenta
     FOR EACH ROW EXECUTE FUNCTION contabilidad.fn_movimiento_a_partida()`);
   await e.sql(`CREATE OR REPLACE FUNCTION contabilidad.fn_numerar_asiento() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
