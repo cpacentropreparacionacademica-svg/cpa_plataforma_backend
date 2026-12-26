@@ -132,7 +132,7 @@ export class CuentasEstudianteService {
     );
   }
 
-  private async ensureCuentaByGroupCode(
+  async ensureCuentaByGroupCode(
     manager: EntityManager,
     codigoGrupo: string,
     codigoCuenta: string,
@@ -166,7 +166,7 @@ export class CuentasEstudianteService {
     return Number(rows[0].id_cuenta);
   }
 
-  private async ensureCuentaAsignacion(
+  async ensureCuentaAsignacion(
     manager: EntityManager,
     entidadTipo: string,
     idCuenta: number,
@@ -196,15 +196,14 @@ export class CuentasEstudianteService {
   }
 
   /**
-   * Un paquete solo se consume hasta lo que el propio alumno pagó por adelantado, que es
-   * el saldo acreedor de su cuenta. El bloqueo por alumno evita que dos clases
-   * simultáneas gasten el mismo saldo. La compra y el control por horas y vencimiento
-   * llegan con el módulo de paquetes.
+   * El parte solo consume el prepago que no compró horas. El dinero de los paquetes por horas
+   * se gasta en minutos, al confirmar una declaración (`modules/cobros`). El bloqueo por alumno
+   * evita que dos clases simultáneas gasten el mismo saldo.
    */
   async exigirSaldoPaquete(manager: EntityManager, idEstudiante: number, idCuenta: number, monto: number) {
     await manager.query(`SELECT pg_advisory_xact_lock($1, $2)`, [BLOQUEO_ALUMNO, idEstudiante]);
     const [fila] = (await manager.query(
-      `SELECT COALESCE(SUM(haber - debe), 0) AS saldo FROM contabilidad.v_movimiento_contable WHERE id_cuenta = $1`,
+      `SELECT COALESCE(SUM(importe), 0) AS saldo FROM contabilidad.prepago_sin_horas WHERE id_cuenta = $1`,
       [idCuenta],
     )) as Array<{ saldo: unknown }>;
     const saldo = Math.max(toMoneyNumber(fila?.saldo), 0);

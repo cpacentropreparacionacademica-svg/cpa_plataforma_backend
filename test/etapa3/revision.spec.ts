@@ -1,5 +1,5 @@
 import { Fila } from '../etapa1/entorno';
-import { clave, crearEscenario, Escenario, LUNES, pago } from './agenda';
+import { comoContador, clave, crearEscenario, Escenario, LUNES, pago } from './agenda';
 
 jest.setTimeout(120000);
 
@@ -110,7 +110,9 @@ describe('Lo que encontró la revisión', () => {
         alumnos: [{ falta: true, cargo: '52.50' }],
       });
       // Sin minutos reales por pagar: el tutor cobra su 50 %, no además la hora completa.
-      expect(await s.e.sql(`SELECT 1 FROM contabilidad.v_pendientes_pago_tutor`)).toEqual([]);
+      expect(
+        await s.e.sql(`SELECT id_clase, concepto, importe::text FROM contabilidad.v_pendientes_pago_tutor`),
+      ).toEqual([{ id_clase: null, concepto: 'FALTA', importe: '33.75' }]);
       expect(
         await s.e.sql(`SELECT 1 FROM servicios_educativos.clase_por_hora WHERE estado_operativo = 'ABIERTA'`),
       ).toEqual([]);
@@ -239,20 +241,19 @@ describe('Lo que encontró la revisión', () => {
   });
 
   it('una clase observada se corrige a «nadie vino» sin dejar minutos por pagar', async () => {
-    const { EstadoCitaService } = await import('../../src/modules/agenda/servicios/estado-cita.service');
     const cita = await s.crear();
     await s.reloj(`${LUNES}T15:00:00`);
     await comoTutor(`${cita.id_cita}/iniciar`, { version: 1 });
     await s.reloj(`${LUNES}T16:30:00`);
     await comoTutor(`${cita.id_cita}/cerrar`, { version: 2, alumnos: [pago(s.alumnos[0])] });
-    await s.e.db.transaction((manager) =>
-      s.e.app.get(EstadoCitaService).observar(manager, cita.id_cita, String(s.contador), 'No vino nadie'),
-    );
+    await comoContador(s, cita.id_cita, 'observar', { motivo: 'No vino nadie' });
     const { body } = await comoTutor(`${cita.id_cita}/corregir`, {
       version: 4,
       alumnos: [{ id: s.alumnos[0], falta: true, debe: '52.50' }],
     });
     expect(body.data).toMatchObject({ estado: 'NO_ASISTIO', pago_tutor_cargo: '33.75' });
-    expect(await s.e.sql(`SELECT 1 FROM contabilidad.v_pendientes_pago_tutor`)).toEqual([]);
+    expect(await s.e.sql(`SELECT id_clase, concepto, importe::text FROM contabilidad.v_pendientes_pago_tutor`)).toEqual(
+      [{ id_clase: null, concepto: 'FALTA', importe: '33.75' }],
+    );
   });
 });

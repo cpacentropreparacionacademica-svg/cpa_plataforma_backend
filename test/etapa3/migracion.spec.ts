@@ -180,7 +180,11 @@ describe('Con la API trabajando', () => {
       env: { ...process.env, PGDATABASE: base },
     });
     let salida = '';
-    proceso.stdout.on('data', (texto) => (salida += texto));
+    proceso.stdout.on('data', (texto) => {
+      salida += texto;
+      // La carga acompaña a las migraciones de la agenda; las de cobros tienen la suya en la etapa 4.
+      if (salida.includes('OK   064')) trabajando = false;
+    });
     proceso.stderr.on('data', (texto) => (salida += texto));
     const codigo = await new Promise((resolver) => proceso.on('close', resolver));
     trabajando = false;

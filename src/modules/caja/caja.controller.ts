@@ -9,7 +9,7 @@ import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { CajaService } from './caja.service';
 import { CierreCajaService } from './cierre-caja.service';
 import { CerrarCajaDto } from './dto/cierre-caja.dto';
-import { MIS_CIERRES, MIS_MOVIMIENTOS, MIS_VENTAS } from './recursos-propios';
+import { MIS_CIERRES, MIS_MOVIMIENTOS, MIS_PAQUETES, MIS_VENTAS } from './recursos-propios';
 
 type Consulta = Record<string, unknown>;
 const VER = 'CAJA.MIS_VENTAS.VER';
@@ -60,6 +60,19 @@ export class CajaController {
   @SoloLoMio(VER, 'persona')
   movimiento(@Alcance() alcance: AlcancePersona, @Param('id') id: string) {
     return this.propios.obtener(MIS_MOVIMIENTOS, alcance, id);
+  }
+
+  /** Los paquetes de horas que vendí. */
+  @Get('paquetes')
+  @SoloLoMio(VER, 'persona')
+  paquetes(@Alcance() alcance: AlcancePersona, @Query() query: Consulta) {
+    return this.propios.listar(MIS_PAQUETES, alcance, query);
+  }
+
+  @Get('paquetes/:id')
+  @SoloLoMio(VER, 'persona')
+  paquete(@Alcance() alcance: AlcancePersona, @Param('id') id: string) {
+    return this.propios.obtener(MIS_PAQUETES, alcance, id);
   }
 
   @Get('cierres')

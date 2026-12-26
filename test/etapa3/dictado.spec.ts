@@ -1,5 +1,5 @@
 import { Fila } from '../etapa1/entorno';
-import { clave, crearEscenario, Escenario, LUNES, pago } from './agenda';
+import { comoContador, clave, crearEscenario, Escenario, LUNES, pago } from './agenda';
 
 jest.setTimeout(120000);
 
@@ -305,42 +305,7 @@ describe('Iniciar, cerrar y registrar', () => {
     });
   });
 
-  it('observada → corregida, y solo entonces confirmada; todo queda en el historial', async () => {
-    const { EstadoCitaService } = await import('../../src/modules/agenda/servicios/estado-cita.service');
-    const estados = s.e.app.get(EstadoCitaService);
-    const enTransaccion = (paso: 'observar' | 'confirmar' | 'devolver', id: string) =>
-      s.e.db.transaction((manager) => estados[paso](manager, id, String(s.contador), 'El QR no aparece'));
-    const cita = await s.crear();
-    await s.reloj(`${LUNES}T15:00:00`);
-    await comoTutor(`${cita.id_cita}/iniciar`, { version: 1 });
-    await expect(enTransaccion('confirmar', cita.id_cita)).rejects.toThrow();
-    await s.reloj(`${LUNES}T16:30:00`);
-    await comoTutor(`${cita.id_cita}/cerrar`, { version: 2, alumnos: [pago(s.alumnos[0])] });
-    await enTransaccion('observar', cita.id_cita);
-    await s.reloj('2027-03-03T10:00:00');
-    const abierto = (await comoTutor(`${cita.id_cita}/cierre`)).body.data;
-    expect(abierto).toMatchObject({ observacion: 'El QR no aparece', hora_fin_real: `${LUNES}T16:30:00`, version: 4 });
-    expect(abierto.alumnos[0].efectivo).toBe('105.00');
-    const { body } = await comoTutor(`${cita.id_cita}/corregir`, {
-      version: 4,
-      alumnos: [pago(s.alumnos[0], { efectivo: '100.00', debe: '5.00' })],
-    });
-    expect(body.data).toMatchObject({
-      estado: 'POR_CONFIRMAR',
-      numero_clase: 'CL-2027-0001',
-      hora_fin_real: `${LUNES}T16:30:00`,
-    });
-    await enTransaccion('confirmar', cita.id_cita);
-    expect(await enTransaccion('devolver', cita.id_cita)).toBe('POR_CONFIRMAR');
-    const historial = (await s.e.ok('get', `tutor/citas/${cita.id_cita}/historial`, undefined, {
-      usuario: s.ana,
-    })) as unknown as Fila[];
-    expect(historial.map((v) => v.tipo)).toEqual([
-      ...['CREADA', 'EN_CURSO', 'POR_CONFIRMAR', 'OBSERVADA', 'POR_CONFIRMAR', 'CONFIRMADA', 'POR_CONFIRMAR'],
-    ]);
-  });
-
-  it('el descuento lo autoriza administración, con motivo y sin pasar del precio', async () => {
+  it('el descuento lo acuerda quien agenda, con motivo y sin pasar del precio', async () => {
     const cita = await s.crear();
     const descontar = (cuerpo: Fila, usuario = s.administracion) =>
       s.e.llamar(
@@ -349,12 +314,12 @@ describe('Iniciar, cerrar y registrar', () => {
         { id_estudiante: s.alumnos[0], ...cuerpo },
         { usuario },
       );
-    expect((await descontar({ version: 1, monto: '10.00', motivo: 'Hermanos' }, s.coordinacion)).status).toBe(403);
+    expect((await descontar({ version: 1, monto: '10.00', motivo: 'Hermanos' }, s.contador)).status).toBe(403);
     expect((await descontar({ version: 1, monto: '10.00' })).body.error.field).toBe('motivo');
     expect((await descontar({ version: 1, monto: '105.01', motivo: 'Hermanos' })).body.error.code).toBe(
       'DESCUENTO_MAYOR_AL_PRECIO',
     );
-    const { body } = await descontar({ version: 1, monto: '10', motivo: 'Hermanos' });
+    const { body } = await descontar({ version: 1, monto: '10', motivo: 'Hermanos' }, s.coordinacion);
     expect(body.data).toMatchObject({
       version: 2,
       alumnos: [{ precio: '105.00', descuento: { monto: '10.00', motivo: 'Hermanos' } }],
@@ -432,5 +397,37 @@ describe('Iniciar, cerrar y registrar', () => {
       );
     expect((await crear()).body.error.field).toBe('atraso_motivo');
     expect((await crear({ atraso_motivo: 'Faltó anotarla' })).status).toBe(201);
+  });
+
+  // La última: deja un asiento, y los asientos no se borran.
+  it('observada → corregida, y solo entonces confirmada; todo queda en el historial', async () => {
+    const cita = await s.crear();
+    await s.reloj(`${LUNES}T15:00:00`);
+    await comoTutor(`${cita.id_cita}/iniciar`, { version: 1 });
+    await s.reloj(`${LUNES}T16:30:00`);
+    await comoTutor(`${cita.id_cita}/cerrar`, { version: 2, alumnos: [pago(s.alumnos[0])] });
+    await comoContador(s, cita.id_cita, 'observar', { motivo: 'El QR no aparece' });
+    await s.reloj('2027-03-03T10:00:00');
+    const abierto = (await comoTutor(`${cita.id_cita}/cierre`)).body.data;
+    expect(abierto).toMatchObject({ observacion: 'El QR no aparece', hora_fin_real: `${LUNES}T16:30:00`, version: 4 });
+    expect(abierto.alumnos[0].efectivo).toBe('105.00');
+    const { body } = await comoTutor(`${cita.id_cita}/corregir`, {
+      version: 4,
+      alumnos: [pago(s.alumnos[0], { efectivo: '100.00', debe: '5.00' })],
+    });
+    expect(body.data).toMatchObject({
+      estado: 'POR_CONFIRMAR',
+      numero_clase: 'CL-2027-0001',
+      hora_fin_real: `${LUNES}T16:30:00`,
+    });
+    await comoContador(s, cita.id_cita, 'confirmar', { efectivo_recibido: '100.00', qr_recibido: '0' });
+    const devuelta = await comoContador(s, cita.id_cita, 'devolver', { motivo: 'Se confirmó la que no era' });
+    expect(devuelta.estado).toBe('POR_CONFIRMAR');
+    const historial = (await s.e.ok('get', `tutor/citas/${cita.id_cita}/historial`, undefined, {
+      usuario: s.ana,
+    })) as unknown as Fila[];
+    expect(historial.map((v) => v.tipo)).toEqual([
+      ...['CREADA', 'EN_CURSO', 'POR_CONFIRMAR', 'OBSERVADA', 'POR_CONFIRMAR', 'CONFIRMADA', 'POR_CONFIRMAR'],
+    ]);
   });
 });

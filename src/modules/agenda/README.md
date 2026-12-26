@@ -7,7 +7,7 @@ Citas de uno o varios alumnos, series, choques, dictado y calendario por rango. 
 | Tabla              | Verdad que guarda                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `cita`             | Cuándo, dónde, con quién y en qué estado. `version_registro` sube con cualquier cambio                                          |
-| `cita_estudiante`  | Precio congelado, descuento, asistencia y cargo de cada alumno                                                                  |
+| `cita_estudiante`  | Precio congelado, rebaja, asistencia y cargo de cada alumno                                                                     |
 | `clase_por_hora`   | La clase **dictada**: horas reales. Nace al iniciar, una sola por cita, y de ahí se paga al tutor. No repite precios ni alumnos |
 | `agenda_ocupacion` | Quién está ocupado. La derivan triggers de `cita`, `cita_estudiante` y `clase_curso`; `ex_agenda_ocupacion` impide el choque    |
 | `cita_evento`      | Historial. Solo se agrega                                                                                                       |
@@ -22,30 +22,13 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 
 `UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar.
 
-## Conectar la declaración de cobro (etapa 4)
+## La unión con los cobros
 
-1. Extender `UnionCobro` y reemplazar a `SinDeclaracion` en `AgendaModule`:
+`AgendaModule` usa `DeclaracionesService` (`modules/cobros`) como `UnionCobro`: el cierre y lo que se cobró se guardan en la misma transacción. Si la declaración no cuadra, la clase sigue en curso.
 
-   ```ts
-   @Injectable()
-   export class DeclaracionCobro extends UnionCobro {
-     async registrar(manager: EntityManager, hecho: HechoAgenda) {
-       // Mismo manager que cierra la clase: si esto lanza, la clase sigue en curso.
-       await this.validarCuadre(manager, hecho);
-       await this.guardar(manager, hecho); // número: fn_siguiente_numero('DC', fecha)
-     }
-     // retirar, leer y saldos
-   }
-   ```
-
-2. `registrar` se llama con `origen`:
-   - `CLASE` al cerrar, corregir o registrar dictada: `hecho.alumnos` trae lo declarado. Al corregir ya existe una declaración de esa cita: va una versión nueva.
-   - `FALTA` y `CANCELACION_TARDIA`: lo cobrable de cada alumno está en `cita_estudiante.cargo` y lo del tutor en `cita.pago_tutor_cargo`.
-3. La bandeja del contador llama a `EstadoCitaService.confirmar`, `observar` o `devolver` con el `manager` de **su** transacción, junto con el asiento. Una cancelación tardía sigue `CANCELADA`: se confirma su declaración, no la cita.
-4. Orden de bloqueos: primero el turno de la agenda y después los periodos o cuentas. `EstadoCitaService` toma el turno, así que se llama antes de escribir el asiento.
-5. Lo cerrado antes de la etapa 4 tiene lo declarado en `cita_cierre.enviado`.
-
-El cuadre, el saldo de paquete y la referencia de QR repetida se validan en `registrar`. Aquí solo se comprueba la forma.
+- `registrar` llega con `origen`: `CLASE` al cerrar, corregir o registrar dictada; `FALTA` cuando nadie vino; `CANCELACION_TARDIA` al cancelar fuera de plazo.
+- `retirar` se llama al deshacer una cancelación.
+- Confirmar, observar y devolver mueven la cita con `EstadoCitaService`, dentro de la transacción del asiento. Una cita `CANCELADA` no cambia de estado: se confirma su declaración.
 
 ## Hora de fin
 
@@ -69,3 +52,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - Quien escribe en `clase_por_hora` o `transaccion_venta` por una cita lo declara con `cpa.agenda_motor` en su transacción.
 - Orden de bloqueos: turno de la agenda, clases, alumno. `trg_agenda_turno` lo toma antes que las filas en toda tabla de la agenda; quien haga `SELECT … FOR UPDATE` sobre ellas llama antes a `fn_agenda_turno()`.
 - Anular una venta toma, en este orden, turno de la agenda, mercadería, asiento y turno de la caja. Vender toma los mismos sin la agenda, y cerrar la caja solo el último.
+
+## Precio acordado
+
+`RebajasService` es el único que escribe una rebaja. Se envía el total acordado y reemplaza al anterior. Hasta el límite vale en el momento; el resto lo calcula `fn_rebaja_por_autorizar` (078) y lo decide administración con `rebajas/resolver`. Si la clase ya se cerró, `UnionCobro.resolverRebaja` guarda otra versión de lo declarado.

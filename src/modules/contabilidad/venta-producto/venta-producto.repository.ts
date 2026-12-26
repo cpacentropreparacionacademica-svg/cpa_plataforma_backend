@@ -2,6 +2,7 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { toMoneyNumber, toOptionalPositiveInt } from '../../../common/utils/accounting.util';
+import { tiendaDeLaCaja } from './tienda-activa';
 import { BienVendible, ConsumoLote, LineaValuada, VentaProductoNormalized } from './venta-producto.types';
 
 const METODOS_VALIDOS = new Set(['PEPS', 'UEPS', 'PROM']);
@@ -111,28 +112,8 @@ export class VentaProductoRepository {
    * existe una sola tienda activa, se usa esa: es determinista y cierto. Con cero
    * o varias tiendas hay que declararla, porque adivinar falsearía el registro.
    */
-  async resolveTiendaId(manager: EntityManager, idTienda?: number): Promise<number> {
-    if (idTienda) return idTienda;
-
-    const rows = (await manager.query(
-      `SELECT id_tienda FROM infraestructura.tienda
-        WHERE COALESCE(estado_registro, 'Activo') IN ('Activo', 'ACTIVO', 'activo')
-        ORDER BY id_tienda
-        LIMIT 2`,
-    )) as Array<{ id_tienda: unknown }>;
-
-    if (rows.length === 1) return Number(rows[0].id_tienda);
-
-    throw rows.length === 0
-      ? new ErrorNegocio(
-          HttpStatus.BAD_REQUEST,
-          'No hay ninguna tienda activa registrada. Crea una en Infraestructura > Tienda para poder vender en caja.',
-          { code: 'SIN_TIENDA_ACTIVA', field: 'id_tienda' },
-        )
-      : new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Hay varias tiendas activas: elige en cuál se hizo la venta.', {
-          code: 'VARIAS_TIENDAS',
-          field: 'id_tienda',
-        });
+  resolveTiendaId(manager: EntityManager, idTienda?: number): Promise<number> {
+    return tiendaDeLaCaja(manager, idTienda);
   }
 
   /** Número del cierre de caja que esta venta encontró hecho, si lo había. */

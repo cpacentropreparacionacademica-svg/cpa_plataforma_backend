@@ -78,6 +78,15 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
            WHERE estado = 'OBSERVADA' AND fecha BETWEEN $1::date AND $2::date`,
   },
   {
+    codigo: 'CLASES_SIN_DECLARAR',
+    titulo: 'Clases con su cobro declarado',
+    nivel: 'BLOQUEA',
+    mensaje: 'Hay clases cerradas sin decir qué se cobró. Quien las dictó debe volver a enviarlas.',
+    requiere: ['contabilidad.v_clase_sin_declarar'],
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS('v.numero', 'v.fecha, v.numero')}
+            FROM contabilidad.v_clase_sin_declarar v WHERE v.fecha BETWEEN $1::date AND $2::date`,
+  },
+  {
     codigo: 'AUXILIARES',
     titulo: 'Saldos de alumnos y tutores iguales al mayor',
     nivel: 'BLOQUEA',
@@ -147,6 +156,16 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     requiere: ['contabilidad.declaracion_cobro'],
     sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
            WHERE estado = 'POR_CONFIRMAR' AND fecha BETWEEN $1::date AND $2::date`,
+  },
+  {
+    codigo: 'PAQUETES_POR_CONFIRMAR',
+    titulo: 'Paquetes de horas confirmados',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay paquetes vendidos cuyo dinero nadie confirmó. Si cierras así, se asentarán en la gestión siguiente.',
+    requiere: ['contabilidad.paquete_alumno'],
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(p.efectivo + p.qr), 0) AS importe, ${EJEMPLOS('p.numero', 'p.fecha_venta, p.numero')}
+            FROM contabilidad.paquete_alumno p
+           WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date`,
   },
   {
     codigo: 'CAJAS_SIN_CERRAR',

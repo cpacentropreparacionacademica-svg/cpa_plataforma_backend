@@ -9,6 +9,21 @@ import { AnulacionRepository } from './anulacion.repository';
 import { AsientoService } from './asiento.service';
 import { AnularBody, COLUMNAS_CABECERA, Fila } from './asiento.types';
 
+/** Lo que resultó de anular un asiento. */
+export interface Anulado {
+  idReversion: string;
+  fecha: string;
+  motivo: string;
+  idPersona: string;
+}
+
+/** Otro módulo que debe deshacer lo suyo cuando se revierte uno de sus asientos. */
+export interface GanchoAnulacion {
+  /** Con la transacción abierta y antes de bloquear el asiento: toma sus bloqueos o lo impide. */
+  antes(manager: EntityManager, idTransaccion: string, idPersona?: string): Promise<void>;
+  despues(manager: EntityManager, idTransaccion: string, anulado: Anulado): Promise<void>;
+}
+
 /**
  * Corrección de documentos contabilizados.
  *
@@ -18,11 +33,22 @@ import { AnularBody, COLUMNAS_CABECERA, Fila } from './asiento.types';
  */
 @Injectable()
 export class AnulacionService {
+  private readonly ganchos: GanchoAnulacion[] = [];
+
   constructor(
     private readonly idempotencia: IdempotenciaService,
     private readonly asientos: AsientoService,
     private readonly repositorio: AnulacionRepository,
   ) {}
+
+  alAnular(gancho: GanchoAnulacion): void {
+    this.ganchos.push(gancho);
+  }
+
+  /** Lo mismo que `revertir`, dentro de la transacción de quien llama. */
+  revertirEn(manager: EntityManager, id: string, body: AnularBody & { motivo: string }, idPersona: string) {
+    return this.anular(manager, Number(id), body.motivo, body, false, idPersona);
+  }
 
   async revertir(id: string, body: AnularBody = {}, solicitud?: SolicitudIdempotente) {
     const data = await this.ejecutar(id, body, false, solicitud);
@@ -64,6 +90,7 @@ export class AnulacionService {
     soloVenta: boolean,
     user?: string,
   ) {
+    for (const gancho of this.ganchos) await gancho.antes(manager, String(id), user);
     const original = await this.repositorio.bloquearAsiento(manager, id);
     if (!original) throw new NotFoundException('No se encontró el asiento que quieres anular.');
     if (original.id_transaccion_revertida) {
@@ -99,6 +126,8 @@ export class AnulacionService {
     const ventaAnulada = venta ? await this.repositorio.anularVenta(manager, id, idReversion, motivo, user) : null;
     const clases = venta ? await this.anularClases(manager, id, body.anular_clase, user) : [];
     const pago = await this.repositorio.anularPagoEmpleado(manager, id, user);
+    const anulado = { idReversion: String(idReversion), fecha, motivo, idPersona: user ?? '0' };
+    for (const gancho of this.ganchos) await gancho.despues(manager, String(id), anulado);
 
     return {
       asiento_original: original,

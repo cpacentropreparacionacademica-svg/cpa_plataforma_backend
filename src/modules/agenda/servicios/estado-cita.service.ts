@@ -4,8 +4,8 @@ import { noEncontrado, sinTransicion } from '../agenda.errores';
 import type { EstadoCita } from '../dominio/tipos';
 
 /**
- * Los pasos que da contabilidad sobre una clase ya cerrada. Los usará la bandeja del contador
- * (etapa 4) con SU transacción: confirmar y generar el asiento ocurren juntos.
+ * Los pasos que da contabilidad sobre una clase ya cerrada. Los usa la bandeja del contador
+ * (`modules/cobros`) con SU transacción: confirmar y generar el asiento ocurren juntos.
  *
  * Una cancelación tardía no pasa por aquí: la cita sigue CANCELADA y lo que se confirma u
  * observa es su declaración.
