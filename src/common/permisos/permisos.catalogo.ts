@@ -36,6 +36,12 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['CAJA.MIS_VENTAS.VER', 'Ver mis ventas y los cobros de mi caja', 'CONTABILIDAD.TRANSACCION_VENTA.READ'],
   ['CONTABILIDAD.BALANCE_COMPROBACION.READ', 'Ver el balance de comprobación'],
   ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],
+  [
+    'CONTABILIDAD.CONCILIACION.GESTIONAR',
+    'Subir extractos del banco, emparejar, registrar lo que falta y cerrar el mes conciliado',
+  ],
+  ['CONTABILIDAD.CONCILIACION.READ', 'Ver los extractos del banco y su conciliación'],
+  ['CONTABILIDAD.CONCILIACION.REABRIR', 'Autorizar la reapertura de un mes conciliado (solo dirección)'],
   ['CONTABILIDAD.CUADRE.READ', 'Ver el cuadre de deudas, paquetes y tutores con el mayor'],
   ['CONTABILIDAD.DASHBOARD.READ', 'Ver el resumen contable'],
   ['CONTABILIDAD.DECLARACION.CONFIRMAR', 'Contar, confirmar u observar lo que declaran los tutores'],

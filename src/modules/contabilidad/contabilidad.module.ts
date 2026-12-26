@@ -16,6 +16,17 @@ import { GestionRepository } from './gestion/gestion.repository';
 import { GestionesController } from './gestion/gestiones.controller';
 import { GestionesService } from './gestion/gestiones.service';
 import { ReaperturaService } from './gestion/reapertura.service';
+import { AsientosDelBancoService } from './conciliacion/asientos-del-banco.service';
+import { CierreBancarioService } from './conciliacion/cierre-bancario.service';
+import { ConciliacionController } from './conciliacion/conciliacion.controller';
+import { CuentasBancariasController } from './conciliacion/cuentas-bancarias.controller';
+import { CuentasBancariasService } from './conciliacion/cuentas-bancarias.service';
+import { EmparejamientosRepository } from './conciliacion/emparejamientos.repository';
+import { EmparejamientosService } from './conciliacion/emparejamientos.service';
+import { ExtractosRepository } from './conciliacion/extracto/extractos.repository';
+import { ExtractosService } from './conciliacion/extracto/extractos.service';
+import { PropuestasService } from './conciliacion/propuestas.service';
+import { ReglasService } from './conciliacion/reglas.service';
 import { CuentasEstudianteService } from './parte-clases/cuentas-estudiante.service';
 import { VentaClaseNormalizer } from './parte-clases/venta-clase.normalizer';
 import { VentaClaseRepository } from './parte-clases/venta-clase.repository';
@@ -36,7 +47,7 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
 @Module({
   imports: [CommonModule, SharedCrudModule],
   /**
-   * ContabilidadReportesController y GestionesController van PRIMERO a propósito.
+   * Los reportes, las gestiones y la conciliación van PRIMERO a propósito.
    * ContabilidadController declara rutas comodín `:resourcePath/:id`, que capturarían
    * `GET /api/contabilidad/reportes/libro-diario` y responderían «recurso no encontrado».
    * Nest resuelve las rutas en el orden en que se registran los controladores.
@@ -44,6 +55,8 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
   controllers: [
     ContabilidadReportesController,
     GestionesController,
+    CuentasBancariasController,
+    ConciliacionController,
     VentaProductoController,
     AnulacionController,
     ContabilidadController,
@@ -60,6 +73,15 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
     CalculoCierreService,
     CierreService,
     ReaperturaService,
+    CuentasBancariasService,
+    ExtractosRepository,
+    ExtractosService,
+    PropuestasService,
+    EmparejamientosRepository,
+    EmparejamientosService,
+    AsientosDelBancoService,
+    ReglasService,
+    CierreBancarioService,
     CuentasEstudianteService,
     VentaClaseNormalizer,
     VentaClaseRepository,
