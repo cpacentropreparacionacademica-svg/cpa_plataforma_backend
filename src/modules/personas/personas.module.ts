@@ -11,5 +11,6 @@ import { PersonasLifecycleService } from './personas-lifecycle.service';
   imports: [SharedCrudModule, CommonModule],
   controllers: [AccesoController, PersonasController],
   providers: [AccesoService, SelectorPersonasService, PersonasLifecycleService],
+  exports: [AccesoService, PersonasLifecycleService],
 })
 export class PersonasModule {}

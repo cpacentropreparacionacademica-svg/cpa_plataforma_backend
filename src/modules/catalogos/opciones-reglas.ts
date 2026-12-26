@@ -13,6 +13,33 @@ export interface ReglaOpciones {
   mensaje: string;
 }
 
+/**
+ * Regla que además depende del día. Va en su propia lista: quien solo conoce `reglas` la
+ * aplicaría también a las clases de hoy.
+ */
+export interface ReglaDeFecha {
+  si: { campo: string; valores: string[] };
+  /** Se cumple si la fecha de este campo es anterior a hoy, en La Paz. */
+  anterior_a_hoy: string;
+  obligatorios: string[];
+  minimo: number;
+  maximo: number;
+  mensaje: string;
+}
+
+export const REGLAS_DE_FECHA: Record<string, ReglaDeFecha[]> = {
+  'servicios_educativos.clase_por_hora': [
+    {
+      si: { campo: 'estado_operativo', valores: ['CERRADA'] },
+      anterior_a_hoy: 'hora_llegada',
+      obligatorios: ['atraso_motivo'],
+      minimo: 3,
+      maximo: 200,
+      mensaje: 'Esta clase es de otro día: escribe por qué se cierra tarde.',
+    },
+  ],
+};
+
 const MERCADERIA_FLAGS = ['controla_inventario_loteable', 'controla_inventario_no_loteable'];
 const SIN_INVENTARIO = { controla_inventario_loteable: false, controla_inventario_no_loteable: false };
 

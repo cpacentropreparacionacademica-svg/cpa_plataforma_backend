@@ -2,9 +2,8 @@ import compression, { filter as compressionFilter } from 'compression';
 import cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
-import { ClassSerializerInterceptor, ForbiddenException, INestApplication, ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Reflector } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { errorDeValidacion } from './common/errors/error-validacion';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
@@ -17,7 +16,6 @@ import { getTrustProxy } from './config/runtime-config.util';
  */
 export function configureApplication(app: INestApplication): void {
   const config = app.get(ConfigService);
-  const reflector = app.get(Reflector);
   const expressApplication = app.getHttpAdapter().getInstance();
   const swaggerEnabled = config.get<string>('SWAGGER_ENABLED', 'false') === 'true';
 
@@ -73,5 +71,7 @@ export function configureApplication(app: INestApplication): void {
     }),
   );
   app.useGlobalFilters(new AllExceptionsFilter());
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(reflector), new ResponseEnvelopeInterceptor());
+  // Sin ClassSerializerInterceptor: las respuestas son objetos simples y copiarlas campo por campo
+  // costaba más que la consulta en listas grandes. Lo sensible lo quita ResponseEnvelopeInterceptor.
+  app.useGlobalInterceptors(new ResponseEnvelopeInterceptor());
 }

@@ -51,10 +51,14 @@ const DOCUMENTOS_CONTABLES = [
   'CONTABILIDAD.PAGO_TUTOR',
   'CONTABILIDAD.PAGO_TUTOR_DETALLE',
 ];
+/** Lo que declaran los tutores, paquetes, deudas y su cuadre. Mover dinero es solo del contador. */
+const COBRANZA = ['CUADRE', 'DECLARACION', 'DEUDA_ALUMNO', 'PAQUETE'].map((que) => `CONTABILIDAD.${que}.READ`);
 /** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
   'CAJA.MI_CIERRE.CERRAR',
   'CAJA.MIS_VENTAS.VER',
+  // El dinero lo confirma contabilidad.
+  'CONTABILIDAD.PAQUETE.VENDER',
   'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR',
   // Con más de una tienda, la caja pregunta en cuál está.
   'INFRAESTRUCTURA.TIENDA.READ',
@@ -70,8 +74,20 @@ const USUARIOS = unir(crud('VCE', 'PERSONAS.PERSONA_USUARIO'), [
   'SISTEMA.USUARIOS.VER',
 ]);
 
-const COORDINACION = unir(
-  modulo('VCE', 'SERVICIOS_EDUCATIVOS'),
+/** Precio, plazos y porcentajes: los fija administración. Coordinación los consulta. */
+const CONDICIONES = crud(
+  'CE',
+  'SERVICIOS_EDUCATIVOS.AGENDA_REGLA',
+  'SERVICIOS_EDUCATIVOS.MOTIVO_CANCELACION',
+  'SERVICIOS_EDUCATIVOS.MOTIVO_REBAJA',
+  'SERVICIOS_EDUCATIVOS.TARIFA_CLASE',
+);
+const DICTAR_POR_TUTOR = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
+const REGISTRAR_PASADA = 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA';
+
+const GESTION_ACADEMICA = unir(
+  sin(modulo('VCE', 'SERVICIOS_EDUCATIVOS'), ...CONDICIONES),
+  ['SERVICIOS_EDUCATIVOS.CITA.CANCEL', 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR'],
   crud('VCE', 'PERSONAS.PERSONA_ESTUDIANTE', 'PERSONAS.PERSONA_PADRE', 'PERSONAS.ESTUDIANTE_PADRE'),
   crud('VCE', 'PERSONAS.UNIDAD_EDUCATIVA'),
   crud('V', 'PERSONAS.PERSONA_TUTOR'),
@@ -79,16 +95,22 @@ const COORDINACION = unir(
   ['PERSONAS.ESTUDIANTE.REGISTRAR', 'PERSONAS.SELECTOR.READ'],
 );
 
+/** Lo único que coordinación hace y administración no: dictar en lugar del tutor y registrar clases pasadas. */
+const COORDINACION = unir(GESTION_ACADEMICA, [DICTAR_POR_TUTOR, REGISTRAR_PASADA]);
+
 const TUTOR = unir(
   [...PERMISOS.keys()].filter((codigo) => codigo.startsWith('TUTORIA.')),
   crud('V', 'SERVICIOS_EDUCATIVOS.MATERIA_TREE'),
 );
 
 const ADMINISTRACION = unir(
-  COORDINACION,
+  GESTION_ACADEMICA,
+  CONDICIONES,
+  ['SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'],
   CAJA,
   USUARIOS,
   REPORTES_CONTABLES,
+  COBRANZA,
   modulo('VCE', 'PERSONAS', 'INFRAESTRUCTURA', 'INVENTARIO'),
   sin(modulo('VCE', 'ADMINISTRACION'), ...crud('CE', 'ADMINISTRACION.EMPLEADO_REGISTRO_PAGO')),
   crud('VCE', 'CONTABILIDAD.ARCHIVO'),
@@ -103,8 +125,12 @@ const CONTADOR = unir(
   // Nadie revisa su propia caja: lo impide cada cierre.
   ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
   [
+    'CONTABILIDAD.DECLARACION.CONFIRMAR',
+    'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
     'CONTABILIDAD.GESTION.CERRAR',
     'CONTABILIDAD.GESTION.GESTIONAR',
+    'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+    'CONTABILIDAD.PAQUETE.VENDER',
     'CONTABILIDAD.PERIODO.CERRAR',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
     'CONTABILIDAD.TRANSACCION.REVERT',
@@ -120,7 +146,7 @@ const CONTADOR = unir(
   crud('V', 'PERSONAS.PERSONA', 'PERSONAS.PERSONA_TUTOR', 'PERSONAS.PROVEEDOR'),
   crud(
     'V',
-    ...['CLASE_POR_HORA', 'CLASE_CURSO', 'CURSO_VERSION', 'HORARIOS', 'MATERIA_TREE'].map(
+    ...['CITA', 'CLASE_POR_HORA', 'CLASE_CURSO', 'CURSO_VERSION', 'HORARIOS', 'MATERIA_TREE', 'TARIFA_CLASE'].map(
       (tabla) => `SERVICIOS_EDUCATIVOS.${tabla}`,
     ),
     'SERVICIOS_EDUCATIVOS.PAQUETES_PRODUCTO_EDUCATIVO',
@@ -201,6 +227,7 @@ export const ROLES: readonly RolCatalogo[] = [
     ...ALMACEN,
     ...CAJA,
     'CONTABILIDAD.TRANSACCION.READ',
+    'PERSONAS.SELECTOR.READ',
     ...crud('VCE', 'INFRAESTRUCTURA.TIENDA'),
   ]),
   heredado('ALMACEN_INVENTARIO', 'Almacén e inventario', 'Productos, lotes y movimientos.', ALMACEN),
@@ -256,8 +283,13 @@ export const FUNCIONES_INCOMPATIBLES: ReadonlyArray<{ una: string[]; otra: strin
     aviso: 'La misma persona podría dar accesos y registrar asientos.',
   },
   {
-    una: ['TUTORIA.CLASES.CERRAR'],
-    otra: ['CONTABILIDAD.VENTA_CLASE.REGISTRAR', 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS'],
+    una: ['TUTORIA.CLASES.CERRAR', 'TUTORIA.CITAS.DICTAR', DICTAR_POR_TUTOR, REGISTRAR_PASADA],
+    otra: [
+      'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+      'CONTABILIDAD.VENTA_CLASE.REGISTRAR',
+      'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
+    ],
     aviso: 'La misma persona podría dictar la clase y confirmar su cobro.',
   },
 ];

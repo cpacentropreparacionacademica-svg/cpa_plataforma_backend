@@ -10,5 +10,6 @@ import { PagoEmpleadoService } from './pago-empleado.service';
   imports: [SharedCrudModule, CommonModule, ContabilidadModule],
   controllers: [AdministracionController],
   providers: [AdministracionLifecycleService, PagoEmpleadoService],
+  exports: [AdministracionLifecycleService],
 })
 export class AdministracionModule {}

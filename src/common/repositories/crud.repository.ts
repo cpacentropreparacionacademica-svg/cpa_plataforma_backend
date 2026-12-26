@@ -136,13 +136,17 @@ export class CrudRepository {
     }
   }
 
-  async get(resource: ResourceConfig, idValues: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async get(
+    resource: ResourceConfig,
+    idValues: Record<string, unknown>,
+    db: Pick<EntityManager, 'query'> = this.dataSource,
+  ): Promise<Record<string, unknown>> {
     const table = quoteTable(resource.schema, resource.tableName);
 
     if (resource.personaJoin) {
       const where = this.buildWhereSql(resource, idValues, 1, 'c');
-      const rows = toRows(await this.dataSource.query(
-        `SELECT c.*, ${this.personaSelectColumns()} FROM ${table} c ${this.personaJoinClause(resource)} WHERE ${where.sql} LIMIT 1`,
+      const rows = toRows(await db.query(
+        `SELECT c.*, ${this.personaSelectColumns(resource)} FROM ${table} c ${this.personaJoinClause(resource)} WHERE ${where.sql} LIMIT 1`,
         where.values,
       ));
       if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
@@ -150,7 +154,7 @@ export class CrudRepository {
     }
 
     const where = this.buildWhereSql(resource, idValues, 1);
-    const rows = toRows(await this.dataSource.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
+    const rows = toRows(await db.query(`SELECT * FROM ${table} WHERE ${where.sql} LIMIT 1`, where.values));
     if (!rows[0]) throw new NotFoundException('No se encontró el registro.');
     return rows[0];
   }
@@ -199,7 +203,7 @@ export class CrudRepository {
     const orderBy = typeof effectiveQuery.orderBy === 'string' && columnNames.has(effectiveQuery.orderBy) ? effectiveQuery.orderBy : resource.primaryKeys[0];
     const orderDir = String(effectiveQuery.orderDir || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
-    const selectColumns = resource.personaJoin ? `c.*, ${this.personaSelectColumns()}` : '*';
+    const selectColumns = resource.personaJoin ? `c.*, ${this.personaSelectColumns(resource)}` : '*';
     const fromSql = resource.personaJoin ? `${table} c ${this.personaJoinClause(resource)}` : `${table}`;
     // Contar no necesita a la persona base, salvo que se busque por su nombre.
     const countFromSql = buscado || !resource.personaJoin ? fromSql : `${table} c`;
@@ -350,10 +354,6 @@ export class CrudRepository {
 
     const idPersona = childRow[resource.personaJoin!.personaFkColumn];
     const personaTable = quoteTable(PERSONA_JOIN_SCHEMA, PERSONA_JOIN_TABLE);
-    const personaReturning = [
-      ...PERSONA_JOIN_COLUMNS.map((column) => quoteIdentifier(column)),
-      `NULLIF(TRIM(CONCAT_WS(' ', ${quoteIdentifier('nombres')}, ${quoteIdentifier('apellidos')})), '') AS ${quoteIdentifier('nombre_completo')}`,
-    ].join(', ');
 
     if (hasPersonaChanges && idPersona !== undefined && idPersona !== null) {
       const personaColumns = await this.metadata.getColumnNames(PERSONA_METADATA_RESOURCE, manager);
@@ -363,23 +363,13 @@ export class CrudRepository {
       const fields = Object.keys(personaClean).filter((field) => personaColumns.has(field));
       const setSql = fields.map((field, index) => `${quoteIdentifier(field)} = $${index + 1}`).join(', ');
       const values = fields.map((field) => personaClean[field]);
-      const personaRows = toRows(await manager.query(
-        `UPDATE ${personaTable} SET ${setSql} WHERE ${quoteIdentifier('id_persona')} = $${values.length + 1} RETURNING ${personaReturning}`,
+      await manager.query(
+        `UPDATE ${personaTable} SET ${setSql} WHERE ${quoteIdentifier('id_persona')} = $${values.length + 1}`,
         [...values, idPersona],
-      ));
-      if (personaRows[0]) return { ...childRow, ...personaRows[0] };
+      );
     }
 
-    // Sin cambios de persona (o sin id_persona): devuelve el hijo con los datos actuales de persona.
-    if (idPersona !== undefined && idPersona !== null) {
-      const personaRows = await manager.query(
-        `SELECT ${personaReturning} FROM ${personaTable} WHERE ${quoteIdentifier('id_persona')} = $1 LIMIT 1`,
-        [idPersona],
-      ) as Record<string, unknown>[];
-      if (personaRows[0]) return { ...childRow, ...personaRows[0] };
-    }
-
-    return childRow;
+    return this.get(resource, idValues, manager);
   }
 
   /**
@@ -387,9 +377,10 @@ export class CrudRepository {
    * Además de las columnas crudas se expone `nombre_completo`, porque las
    * pantallas identifican al estudiante/tutor por su nombre y no por el id.
    */
-  private personaSelectColumns(): string {
+  private personaSelectColumns(resource: ResourceConfig): string {
     const columns = PERSONA_JOIN_COLUMNS.map((column) => `p.${quoteIdentifier(column)}`);
     columns.push(`NULLIF(TRIM(CONCAT_WS(' ', p.${quoteIdentifier('nombres')}, p.${quoteIdentifier('apellidos')})), '') AS ${quoteIdentifier('nombre_completo')}`);
+    for (const [nombre, sql] of Object.entries(resource.columnasCalculadas ?? {})) columns.push(`${sql} AS ${quoteIdentifier(nombre)}`);
     return columns.join(', ');
   }
 

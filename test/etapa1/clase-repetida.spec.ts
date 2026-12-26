@@ -49,6 +49,7 @@ const crearClase = (id_estudiante: number, desde: string, hasta: string) =>
     hora_llegada: `${FECHA}T${desde}`,
     hora_salida: `${FECHA}T${hasta}`,
     estado_operativo: 'CERRADA',
+    atraso_motivo: 'Se anotó después',
   });
 const otroTutor = async () =>
   Number(
@@ -157,7 +158,7 @@ describe('Clases creadas antes del parte', () => {
     expect([otra.status, otra.body.error.code]).toEqual([409, 'CLASE_YA_COBRADA']);
   });
 
-  it('mover una clase cobrada encima de otra cobrada se rechaza, también a la vez', async () => {
+  it('una clase cobrada no se mueve, ni encima de otra ni a una hora libre', async () => {
     const alumno = await crearEstudiante(e);
     await registrar(fila(alumno, '08:00', '09:00'), fila(alumno, '10:00', '11:00'));
     const clases = await e.sql(
@@ -169,11 +170,11 @@ describe('Clases creadas antes del parte', () => {
         hora_llegada: `${FECHA}T${desde}`,
         hora_salida: `${FECHA}T${hasta}`,
       });
-    const encima = await mover(1, '08:30', '09:30');
-    expect([encima.status, encima.body.error.code]).toEqual([409, 'CLASE_YA_COBRADA']);
-    // Cada una, sola, cabe en las 14:00; las dos a la vez no.
-    const juntas = await Promise.all([mover(0, '14:00', '15:00'), mover(1, '14:30', '15:30')]);
-    expect(juntas.map((r) => r.status).sort()).toEqual([200, 409]);
+    const intentos = await Promise.all([mover(1, '08:30', '09:30'), mover(0, '14:00', '15:00')]);
+    expect(intentos.map((r) => [r.status, r.body.error.code])).toEqual([
+      [409, 'CLASE_YA_COBRADA'],
+      [409, 'CLASE_YA_COBRADA'],
+    ]);
   });
 
   it('la regla la pone la base: con SQL directo tampoco se cobra dos veces', async () => {
@@ -254,7 +255,7 @@ describe('Aula y tutor de una clase', () => {
     const crear = (id_aula?: number) =>
       e.llamar('post', 'servicios_educativos/clase-curso', {
         id_curso_version: version.id_curso_version,
-        ...{ fecha: FECHA, hora_inicio_real: '08:00', hora_fin_real: '09:00', id_aula },
+        ...{ fecha: '2026-07-11', hora_inicio_real: '21:00', hora_fin_real: '22:00', id_aula },
       });
     const rechazada = await crear(sala.id_espacio);
     expect([rechazada.status, rechazada.body.error.field]).toEqual([422, 'id_aula']);

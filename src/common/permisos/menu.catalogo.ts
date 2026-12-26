@@ -39,6 +39,19 @@ type Proceso = [area: string, codigo: string, titulo: string, acciones: Record<s
 
 /** Pantallas que no son el listado de una tabla. La primera acción es la que permite entrar. */
 const PROCESOS: Proceso[] = [
+  [
+    'tutor',
+    'tutor/calendario',
+    'Mi calendario',
+    {
+      ver: 'TUTORIA.CITAS.VER',
+      crear: 'TUTORIA.CITAS.CREAR',
+      editar: 'TUTORIA.CITAS.EDITAR',
+      cancelar: 'TUTORIA.CITAS.CANCELAR',
+      dictar: 'TUTORIA.CITAS.DICTAR',
+      disponibilidad: 'TUTORIA.DISPONIBILIDAD.EDITAR',
+    },
+  ],
   ['tutor', 'tutor/clases', 'Mis clases', { ver: 'TUTORIA.CLASES.VER', cerrar: 'TUTORIA.CLASES.CERRAR' }],
   [
     'tutor',
@@ -49,9 +62,83 @@ const PROCESOS: Proceso[] = [
   ['tutor', 'tutor/horarios', 'Mis horarios', { ver: 'TUTORIA.HORARIOS.VER' }],
   ['tutor', 'tutor/estudiantes', 'Mis estudiantes', { ver: 'TUTORIA.ESTUDIANTES.VER' }],
   ['tutor', 'tutor/pagos', 'Mis pagos', { ver: 'TUTORIA.PAGOS.VER' }],
+  ['tutor', 'tutor/efectivo', 'Mi efectivo por entregar', { ver: 'TUTORIA.EFECTIVO.VER' }],
+  [
+    'servicios_educativos',
+    'agenda/calendario',
+    'Calendario',
+    {
+      ver: 'SERVICIOS_EDUCATIVOS.CITA.READ',
+      crear: 'SERVICIOS_EDUCATIVOS.CITA.CREATE',
+      editar: 'SERVICIOS_EDUCATIVOS.CITA.UPDATE',
+      cancelar: 'SERVICIOS_EDUCATIVOS.CITA.CANCEL',
+      dictar: 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR',
+      registrar_pasada: 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA',
+      descontar: 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR',
+      autorizar_descuento: 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR',
+      disponibilidad: 'SERVICIOS_EDUCATIVOS.DISPONIBILIDAD.UPDATE',
+      feriados: 'SERVICIOS_EDUCATIVOS.FERIADO.UPDATE',
+    },
+  ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['inventario', 'caja/cierre', 'Cierre de caja', { ver: 'CAJA.MIS_VENTAS.VER', cerrar: 'CAJA.MI_CIERRE.CERRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
+  [
+    'inventario',
+    'caja/paquetes',
+    'Vender paquetes de horas',
+    { vender: 'CONTABILIDAD.PAQUETE.VENDER', ver: 'CAJA.MIS_VENTAS.VER' },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/por-confirmar',
+    'Por confirmar',
+    {
+      ver: 'CONTABILIDAD.DECLARACION.READ',
+      confirmar: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/rendicion',
+    'Efectivo de tutores',
+    { ver: 'CONTABILIDAD.DECLARACION.READ', cobrar: 'CONTABILIDAD.DECLARACION.CONFIRMAR' },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/paquetes',
+    'Paquetes de horas',
+    {
+      ver: 'CONTABILIDAD.PAQUETE.READ',
+      vender: 'CONTABILIDAD.PAQUETE.VENDER',
+      confirmar: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      vencer: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/deudas',
+    'Deudas de alumnos',
+    {
+      ver: 'CONTABILIDAD.DEUDA_ALUMNO.READ',
+      cobrar: 'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
+      devolver: 'CONTABILIDAD.TRANSACCION.REVERT',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/liquidaciones',
+    'Pago a tutores',
+    {
+      ver: 'CONTABILIDAD.PAGO_TUTOR.READ',
+      gestionar: 'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  ['contabilidad', 'contabilidad/cuadre', 'Cuadre de cobros', { ver: 'CONTABILIDAD.CUADRE.READ' }],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
   [
     'contabilidad',

@@ -13,8 +13,14 @@ function filasDe(resultado: unknown): Fila[] {
 /** SQL de la anulación. Cada método deshace una parte del documento original. */
 @Injectable()
 export class AnulacionRepository {
-  /** Bloquea el asiento: dos anulaciones simultáneas se ordenan aquí. */
+  /**
+   * Bloquea el asiento: dos anulaciones simultáneas se ordenan aquí. Antes, el turno de la agenda,
+   * porque puede anular clases como el parte, y la mercadería. El turno de la caja llega después,
+   * con el asiento inverso: el mismo orden de quien vende, para no cruzarse con un cierre a la vez.
+   */
   async bloquearAsiento(manager: EntityManager, id: number): Promise<Fila | undefined> {
+    await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
+    await this.bloquearInventario(manager, id);
     const filas = (await manager.query(
       `SELECT * FROM contabilidad.transaccion WHERE id_transaccion = $1 AND ${ACTIVO} FOR UPDATE`,
       [id],
@@ -46,7 +52,7 @@ export class AnulacionRepository {
   }
 
   /** La mercadería de la venta, en el mismo orden en que la bloquea quien vende. */
-  async bloquearInventario(manager: EntityManager, id: number): Promise<void> {
+  private async bloquearInventario(manager: EntityManager, id: number): Promise<void> {
     await manager.query(
       `SELECT 1 FROM inventario.bien
         WHERE id_bien IN (SELECT id_bien FROM inventario.movimiento_detalle WHERE id_transaccion = $1)

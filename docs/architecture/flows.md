@@ -16,3 +16,13 @@
 3. `PermissionGuard` valida permisos cuando la ruta heredada tenía permiso definido.
 4. `CrudService` localiza el recurso en `resource-registry.ts`.
 5. `CrudRepository` consulta columnas reales de PostgreSQL y ejecuta SQL parametrizado.
+
+## Agenda
+
+1. La sesión lee sus permisos y arma su alcance: el tutor solo lo suyo, coordinación a todos.
+2. `MotorAgendaService` abre la transacción con idempotencia y toma el turno de la agenda.
+3. Se valida horario, referencias, choques y tarifa. Se guarda todo o nada.
+4. Los triggers derivan la ocupación, y `ex_agenda_ocupacion` rechaza cualquier choque que se haya escapado.
+5. La operación queda anotada para poder deshacerla y el historial agrega su evento.
+
+Detalle y punto de unión con contabilidad: `src/modules/agenda/README.md`.

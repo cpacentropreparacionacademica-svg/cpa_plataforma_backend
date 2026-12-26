@@ -15,7 +15,7 @@ const FICHAS: Record<string, [ruta: string, ficha: Fila]> = {
   padre: ['personas/padre/registrar', { padre: {} }],
   tutor: [
     'personas/tutor/registrar',
-    { tutor: { pago_por_hora: 40, nivel_experiencia: 'SENIOR', tipo_estudiante_especialidad: 'UNIVERSITARIO' } },
+    { tutor: { nivel_experiencia: 'SENIOR', tipo_estudiante_especialidad: 'UNIVERSITARIO' } },
   ],
   empleado: ['administracion/empleado/registrar', { empleado: { fecha_ingreso: '2026-01-05' } }],
 };
@@ -231,9 +231,9 @@ describe('Editar', () => {
     const { id } = await crearReservada();
     const id_tutor = await crearFichaTutor(e, id);
     const usuario = { usuario: usuarios.SOLO_EDITA };
-    const cambio = { pago_por_hora: 51 };
+    const cambio = { nivel_experiencia: 'SENIOR' };
     const uno = await e.ok('patch', `personas/tutor/${id_tutor}`, cambio, usuario);
-    expect(Object.keys(uno).sort()).toEqual(['id_tutor', 'pago_por_hora']);
+    expect(Object.keys(uno).sort()).toEqual(['id_tutor', 'nivel_experiencia']);
     const lote = await e.ok('patch', 'personas/tutor/batch', { items: [{ id_tutor, ...cambio }] }, usuario);
     expect(lote).toEqual([uno]);
     const persona = await e.ok('patch', `personas/persona/${id}`, { apellidos: 'Cambiado' }, usuario);

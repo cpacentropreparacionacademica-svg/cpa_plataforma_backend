@@ -4,10 +4,14 @@ const activo = (alias: string) => `LOWER(COALESCE(${alias}.estado_registro, 'act
 const nombreDe = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
 const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
 
-/** Lo cobrado por la clase, sin las ventas anuladas. */
-const PRECIO_DE_LA_CLASE = `(
+/** Lo que se cobra por la clase: el parte, sin lo anulado, o lo acordado en el calendario. */
+const precioDeLaClase = (alumno = '') => `COALESCE((
   SELECT SUM(v.monto_total) FROM contabilidad.venta_clase_registro v
-   WHERE v.id_clase_por_hora = c.id_clase AND ${activo('v')})`;
+   WHERE v.id_clase_por_hora = c.id_clase AND ${activo('v')}), (
+  SELECT SUM(CASE WHEN ce.estado = 'FALTO' THEN COALESCE(ce.cargo, 0) ELSE ce.precio - COALESCE(ce.descuento_monto, 0) END)
+    FROM servicios_educativos.cita ci JOIN servicios_educativos.cita_estudiante ce USING (id_cita)
+   WHERE ci.id_clase = c.id_clase AND ce.estado <> 'RETIRADO' ${alumno}))`;
+const PRECIO_DEL_ALUMNO = precioDeLaClase('AND ce.id_estudiante = pe.id_persona');
 
 export const MIS_CLASES: RecursoPropio = {
   nombre: 'la clase',
@@ -31,7 +35,8 @@ export const MIS_CLASES: RecursoPropio = {
     hora_llegada: hora('c.hora_llegada'),
     hora_salida: hora('c.hora_salida'),
     estado: 'c.estado_operativo',
-    precio: PRECIO_DE_LA_CLASE,
+    atrasada: 'c.atraso_registrado IS NOT NULL',
+    precio: precioDeLaClase(),
   },
   filtros: {
     desde: { sql: 'c.hora_llegada >= $?::date', tipo: 'fecha' },
@@ -105,7 +110,7 @@ export const MIS_HORARIOS: RecursoPropio = {
   orden: 'cv.fecha_inicio DESC NULLS LAST',
 };
 
-/** Asignado por coordinación, con una clase conmigo o inscrito en un curso que dicto. */
+/** Asignado por coordinación, con una clase o una cita conmigo, o inscrito en un curso que dicto. */
 const ES_MI_ESTUDIANTE = `
   EXISTS (SELECT 1 FROM servicios_educativos.tutor_estudiante te
            WHERE te.id_estudiante = pe.id_persona AND te.id_tutor = $1 AND ${activo('te')}
@@ -116,7 +121,10 @@ const ES_MI_ESTUDIANTE = `
   OR EXISTS (SELECT 1 FROM servicios_educativos.inscripcion_curso i
                JOIN servicios_educativos.clase_curso cc ON cc.id_curso_version = i.id_curso_version
               WHERE i.id_estudiante = pe.id_persona AND i.estado <> 'RETIRADA' AND ${activo('i')}
-                AND cc.id_tutor = $1 AND cc.estado_registro IS NOT FALSE)`;
+                AND cc.id_tutor = $1 AND cc.estado_registro IS NOT FALSE)
+  OR EXISTS (SELECT 1 FROM servicios_educativos.cita_estudiante ce JOIN servicios_educativos.cita ci USING (id_cita)
+              WHERE ce.id_estudiante = pe.id_persona AND ce.estado <> 'RETIRADO' AND ci.id_tutor = $1
+                AND ci.estado_registro = 'Activo' AND ci.estado NOT IN ('CANCELADA', 'REPROGRAMADA'))`;
 
 /**
  * Del estudiante el tutor ve cuatro cosas: nombre, materias, precio de su clase y saldo de
@@ -129,15 +137,19 @@ export const MIS_ESTUDIANTES: RecursoPropio = {
   llave: 'pe.id_persona',
   pertenece: `pe.estado_registro IS NOT FALSE AND (${ES_MI_ESTUDIANTE})`,
   columnas: {
+    id: 'pe.id_persona::text',
     id_estudiante: 'pe.id_persona',
     nombre: nombreDe('alumno'),
+    saldo_paquete_minutos: `(SELECT COALESCE(SUM(q.minutos - q.reservados - q.usados - q.vencidos), 0)::int
+      FROM contabilidad.paquete_alumno q WHERE q.id_estudiante = pe.id_persona AND q.estado IN ('VIGENTE', 'POR_CONFIRMAR')
+       AND COALESCE(q.vence, 'infinity') >= servicios_educativos.fn_agenda_ahora()::date)`,
     materias: `ARRAY(SELECT DISTINCT m.nombre FROM servicios_educativos.clase_por_hora c
       JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
      WHERE c.id_estudiante = pe.id_persona AND c.id_tutor = $1 AND c.estado_operativo <> 'ANULADA' AND ${activo('c')}
      ORDER BY 1)`,
-    precio_ultima_clase: `(SELECT ${PRECIO_DE_LA_CLASE} FROM servicios_educativos.clase_por_hora c
+    precio_ultima_clase: `(SELECT ${PRECIO_DEL_ALUMNO} FROM servicios_educativos.clase_por_hora c
      WHERE c.id_estudiante = pe.id_persona AND c.id_tutor = $1 AND c.estado_operativo <> 'ANULADA' AND ${activo('c')}
-       AND ${PRECIO_DE_LA_CLASE} IS NOT NULL
+       AND ${PRECIO_DEL_ALUMNO} IS NOT NULL
      ORDER BY c.hora_llegada DESC LIMIT 1)`,
     saldo_paquete: `GREATEST(COALESCE((SELECT SUM(vm.haber - vm.debe) FROM contabilidad.v_movimiento_contable vm
      WHERE vm.id_cuenta IN (SELECT ca.id_cuenta FROM contabilidad.cuenta_asignacion ca
@@ -146,7 +158,7 @@ export const MIS_ESTUDIANTES: RecursoPropio = {
   },
   filtros: {},
   busqueda: nombreDe('alumno'),
-  orden: '2',
+  orden: '3',
 };
 
 export const MIS_PAGOS: RecursoPropio = {
@@ -158,12 +170,17 @@ export const MIS_PAGOS: RecursoPropio = {
   pertenece: `pt.id_tutor = $1 AND pt.estado_pago <> 'BORRADOR' AND ${activo('pt')}`,
   columnas: {
     id_pago_tutor: 'pt.id_pago_tutor',
+    numero: 'pt.numero',
     periodo_inicio: 'pt.periodo_inicio::date::text',
     periodo_fin: 'pt.periodo_fin::date::text',
     estado: 'pt.estado_pago',
     subtotal: 'pt.subtotal',
     ajustes: 'pt.ajustes',
     total: 'pt.total',
+    motivo_ajuste: 'pt.motivo_ajuste',
+    descuento_faltantes: 'pt.descuento_faltantes',
+    a_entregar: 'pt.total - pt.descuento_faltantes',
+    medio_pago: 'pt.medio_pago',
     fecha_pago: hora('pt.fecha_pago'),
   },
   filtros: {

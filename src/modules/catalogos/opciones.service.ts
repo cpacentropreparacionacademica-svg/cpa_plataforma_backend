@@ -3,7 +3,13 @@ import { DataSource } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { RESOURCES } from '../resource-registry';
 import { etiquetaOpcion } from './opciones-etiquetas';
-import { OPCIONES_DEL_SISTEMA, ReglaOpciones, REGLAS_POR_TABLA } from './opciones-reglas';
+import {
+  OPCIONES_DEL_SISTEMA,
+  ReglaDeFecha,
+  ReglaOpciones,
+  REGLAS_DE_FECHA,
+  REGLAS_POR_TABLA,
+} from './opciones-reglas';
 
 export interface CampoConOpciones {
   obligatorio: boolean;
@@ -13,6 +19,7 @@ export interface CampoConOpciones {
 export interface OpcionesRecurso {
   campos: Record<string, CampoConOpciones>;
   reglas: ReglaOpciones[];
+  reglas_de_fecha: ReglaDeFecha[];
 }
 
 interface ColumnaConOpciones {
@@ -76,7 +83,10 @@ export class OpcionesService {
     )) as ColumnaConOpciones[];
 
     const porTabla = new Map<string, OpcionesRecurso>(
-      tablas.map((tabla) => [tabla, { campos: {}, reglas: REGLAS_POR_TABLA[tabla] ?? [] }]),
+      tablas.map((tabla) => [
+        tabla,
+        { campos: {}, reglas: REGLAS_POR_TABLA[tabla] ?? [], reglas_de_fecha: REGLAS_DE_FECHA[tabla] ?? [] },
+      ]),
     );
     for (const columna of columnas) {
       const valores = columna.enumerados ?? valoresDelCheck(columna.definicion ?? '');

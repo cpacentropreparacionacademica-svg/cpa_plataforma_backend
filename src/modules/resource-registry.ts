@@ -1,4 +1,4 @@
-import { RECURSO_TUTOR_ESTUDIANTE } from './servicios_educativos/tutor-estudiante.resource';
+import { RECURSOS_APARTE } from './recursos-aparte';
 export interface ResourceConfig {
   key: string;
   entity: string;
@@ -23,10 +23,12 @@ export interface ResourceConfig {
    * `personaFkColumn` es la columna del hijo que referencia a persona.persona.id_persona.
    */
   personaJoin?: { personaFkColumn: string };
+  /** Con `personaJoin`: datos de solo lectura que se agregan a cada registro. SQL sobre el alias `c`. */
+  columnasCalculadas?: Record<string, string>;
 }
 
 export const RESOURCES: ResourceConfig[] = [
-  RECURSO_TUTOR_ESTUDIANTE,
+  ...RECURSOS_APARTE,
   {
     "key": "registro_borrador",
     "entity": "registro_borrador",
@@ -784,24 +786,6 @@ export const RESOURCES: ResourceConfig[] = [
       "read": "PERSONAS.PROVEEDOR.READ",
       "update": "PERSONAS.PROVEEDOR.UPDATE"
     }
-  },
-  {
-    "key": "persona_tutor",
-    "entity": "persona_tutor",
-    "domainFolder": "persona",
-    "routeModule": "personas",
-    "routePath": "tutor",
-    "schema": "persona",
-    "tableName": "persona_tutor",
-    "primaryKeys": [
-      "id_tutor"
-    ],
-    "permissions": {
-      "create": "PERSONAS.PERSONA_TUTOR.CREATE",
-      "read": "PERSONAS.PERSONA_TUTOR.READ",
-      "update": "PERSONAS.PERSONA_TUTOR.UPDATE"
-    },
-    "personaJoin": { "personaFkColumn": "id_persona" }
   },
   {
     "key": "unidad_educativa",

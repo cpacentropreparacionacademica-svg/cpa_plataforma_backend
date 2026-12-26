@@ -15,6 +15,7 @@ import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CajaModule } from './modules/caja/caja.module';
 import { CatalogosModule } from './modules/catalogos/catalogos.module';
+import { CobrosModule } from './modules/cobros/cobros.module';
 import { ContabilidadModule } from './modules/contabilidad/contabilidad.module';
 import { DeudaModule } from './modules/deuda/deuda.module';
 import { HealthModule } from './modules/health/health.module';
@@ -22,10 +23,12 @@ import { InfraestructuraModule } from './modules/infraestructura/infraestructura
 import { InventarioModule } from './modules/inventario/inventario.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { PersonasModule } from './modules/personas/personas.module';
+import { RegistrosModule } from './modules/registros/registros.module';
 import { ReporteriaModule } from './modules/reporteria/reporteria.module';
 import { SeguridadModule } from './modules/seguridad/seguridad.module';
 import { ServiciosEducativosModule } from './modules/servicios_educativos/servicios_educativos.module';
 import { SocietarioModule } from './modules/societario/societario.module';
+import { AgendaModule } from './modules/agenda/agenda.module';
 import { TutoriaModule } from './modules/tutoria/tutoria.module';
 
 @Module({
@@ -36,6 +39,8 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     ApiGatewayModule,
     HealthModule,
     AuthModule,
+    // Antes que Contabilidad: sus rutas comodín capturarían las de cobros.
+    CobrosModule,
     AdministracionModule,
     CajaModule,
     CatalogosModule,
@@ -48,7 +53,9 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     SeguridadModule,
     ServiciosEducativosModule,
     SocietarioModule,
+    RegistrosModule,
     ReporteriaModule,
+    AgendaModule,
     TutoriaModule,
     AuditoriaModule,
   ],

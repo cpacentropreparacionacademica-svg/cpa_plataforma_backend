@@ -45,6 +45,7 @@ docs/project/DOCUMENTACION_GENERAL_ULTRA_DETALLADA.md
 docs/endpoints/endpoints.md
 docs/endpoints/venta-clase-frontend-contract.md
 docs/endpoints/cuentas-operativas-persona.md
+docs/endpoints/registros.md
 docs/db/production-bootstrap.md
 ```
 

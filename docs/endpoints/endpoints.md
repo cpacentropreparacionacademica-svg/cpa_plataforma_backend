@@ -52,6 +52,22 @@ npm run test:smoke
 | GET | `/api/administracion/empleado-registro-pago` | `administracion.empleado_registro_pago` | `-` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | GET | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | POST | `/api/administracion/empleado-registro-pago/registrar` | pago + asiento contable | `-` | ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE |
+| GET | `/api/registros/personas-parecidas` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE.REGISTRAR |
+| POST | `/api/registros/estudiante` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE.REGISTRAR |
+| POST | `/api/registros/responsable` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE_PADRE.CREATE |
+| POST | `/api/registros/tutor` | tarea guiada (`registros.md`) | `-` | PERSONAS.TUTOR.REGISTRAR |
+| POST | `/api/registros/personal` | tarea guiada (`registros.md`) | `-` | ADMINISTRACION.EMPLEADO.REGISTRAR |
+| GET | `/api/registros/cursos` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE |
+| POST | `/api/registros/curso` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.CURSO_VERSION.CREATE |
+| POST | `/api/registros/matricula` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE |
+| GET | `/api/registros/existencias` | tarea guiada (`registros.md`) | `-` | INVENTARIO.BIEN_LOTE.CREATE |
+| POST | `/api/registros/compra` | tarea guiada (`registros.md`) | `-` | INVENTARIO.BIEN_LOTE.CREATE |
+| POST | `/api/registros/ajuste-existencias` | tarea guiada (`registros.md`) | `-` | INVENTARIO.MOVIMIENTO_DETALLE.CREATE |
+| POST | `/api/registros/proveedor` | tarea guiada (`registros.md`) | `-` | PERSONAS.PROVEEDOR.CREATE |
+| GET | `/api/registros/deudas` | tarea guiada (`registros.md`) | `-` | DEUDA.DEUDA.READ |
+| POST | `/api/registros/deuda` | tarea guiada (`registros.md`) | `-` | DEUDA.DEUDA.CREATE |
+| POST | `/api/registros/deuda/:id/cuota` | tarea guiada (`registros.md`) | `-` | DEUDA.PAGO.CREATE |
+| POST | `/api/registros/aula` | tarea guiada (`registros.md`) | `-` | INFRAESTRUCTURA.ESPACIO.CREATE |
 | GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
 | GET | `/api/onboarding/tutoriales/progreso` | avance propio en los tutoriales | `-` | sesión |
 | PUT | `/api/onboarding/tutoriales/progreso/:tutorialId` | guarda el avance propio en un tutorial | `-` | sesión |
@@ -750,6 +766,7 @@ docs/endpoints/reporteria-contable-powerbi.md
 | --- | --- | --- |
 | `GET /api/caja/cierres/dia?fecha=` | `CAJA.MIS_VENTAS.VER` | Lo esperado y lo ya cerrado de un día, por tienda |
 | `POST /api/caja/cierres` | `CAJA.MI_CIERRE.CERRAR` | Cerrar: `efectivo_contado`, y si hace falta `fondo_cambio`, `fecha`, `id_tienda`, `motivo_diferencia` |
+| `GET /api/caja/paquetes`, `/:id` | `CAJA.MIS_VENTAS.VER` | Los paquetes de horas que vendí y en qué van |
 | `GET /api/caja/cierres`, `/:id` | `CAJA.MIS_VENTAS.VER` | Mis cierres |
 | `GET /api/cierres-caja`, `/:id` | `CAJA.CIERRES.VER` | Los de todos |
 | `GET /api/cierres-caja/sin-cerrar` | `CAJA.CIERRES.VER` | Cajas con movimientos y sin cerrar, por día |
@@ -798,3 +815,44 @@ Rutas bajo `/api/contabilidad/gestiones`. Las marcadas con 🔑 exigen `Idempote
 | `GET /:id/cierres`, `/balance-cierre`, `/balance-cierre/exportar` | `CONTABILIDAD.GESTION.READ` | Cierres hechos y balance de cierre |
 
 Los reportes contables aceptan `idGestion` y no se vacían al cerrar. Los impuestos no se calculan: los registra el contador como ajuste.
+
+## Agenda
+
+Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda` (todos, según permiso).
+
+| Ruta | Uso |
+| --- | --- |
+| `GET configuracion`, `GET agenda`, `GET agenda/cambios` | Catálogos y reglas, calendario por rango y novedades desde un cursor |
+| `GET por-regularizar` | Clases en curso de un día anterior que nadie cerró (las cierra coordinación, con motivo) y las cerradas antes de activar los cobros (se reenvían con `corregir`) |
+| `GET citas/:id`, `GET citas/:id/historial`, `GET estudiantes` | Detalle, historial y búsqueda |
+| `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
+| `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
+| `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
+| `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
+| Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
+
+Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
+
+## Cobros
+
+Bajo `/api/contabilidad`. Todo POST que mueve dinero exige `Idempotency-Key`. Detalle en `src/modules/cobros/README.md`.
+
+| Ruta | Uso |
+| --- | --- |
+| `GET declaraciones`, `GET declaraciones/:id`, `GET declaraciones/:id/historial` | Bandeja «Por confirmar», con el asiento propuesto |
+| `PUT declaraciones/:id/recibido`, `POST declaraciones/:id/confirmar`, `/observar`, `/devolver`, `POST declaraciones/confirmar` | Contar, confirmar una o hasta 50, observar y deshacer |
+| `POST declaraciones/:id/saldo-a-favor` | Pagar con lo que el alumno tenía a favor lo que quedó debiendo de esa clase |
+| `GET pagos-qr`, `GET pagos-qr/:referencia`, `PUT pagos-qr/:referencia` | Un pago por QR con todo lo que se paga con él; corregir su total |
+| `GET` y `POST paquetes`, `GET paquetes/catalogo`, `GET paquetes/:id`, `POST paquetes/:id/corregir`, `/retirar` | Vender paquetes por horas y corregir o retirar la venta antes de que se confirme |
+| `POST paquetes/:id/confirmar`, `/observar`, `/prorrogar`, `/anular`, `POST paquetes/vencer` | Confirmar ese dinero, y lo demás que solo hace contabilidad |
+| `GET deudas`, `GET deudas/:id`, `POST deudas/:id/cobros` | Deudas por antigüedad, estado de cuenta con el saldo a favor, y pagos parciales |
+| `GET rendicion`, `GET rendicion/:id`, `POST rendicion/:id/cobros` | Efectivo en manos de cada tutor y faltantes |
+| `GET recibos/:id`, `POST recibos/:id/anular` | Recibos de cobro |
+| `POST deudas/:id/devoluciones`, `GET devoluciones/:id`, `POST devoluciones/:id/anular` | Devolver en efectivo el saldo a favor de un alumno, y anularlo |
+| `GET` y `POST liquidaciones`, `POST liquidaciones/previa`, `POST liquidaciones/:id/aprobar`, `/pagar`, `/anular` | Pago a tutores |
+| `GET rebajas` | Rebajas por tutor: cuánto, quién, por qué y lo que falta autorizar |
+| `GET cobranza`, `GET cuadre` | Resumen y auxiliares contra el mayor |
+
+`PUT /api/{agenda,tutor}/citas/:id/descuentos`: precio acordado con un alumno antes de cerrar; hasta el límite rige ya y lo que pasa lo autoriza otra persona; al cerrar, `total_acordado` por alumno. Motivos en `/api/servicios_educativos/motivo-rebaja`.
+
+`GET /api/tutor/efectivo`: lo que el tutor tiene por rendir.

@@ -2,7 +2,7 @@ import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../errors/error-negocio';
 import { SENSITIVE_FIELDS } from '../security/sensitive-fields';
 import { etiquetaCampo } from './database-error-mensajes';
-import { aHoraDeNegocio, exigirFecha } from './fecha-negocio.util';
+import { aHoraDeNegocio, exigirFecha, hoyLaPaz } from './fecha-negocio.util';
 import { normalizarMotivoClase } from './motivo-clase.util';
 
 interface Columna {
@@ -88,7 +88,18 @@ export function prepararPayload(
       });
     }
   }
+  if (modo === 'crear' && tabla.tableName === 'clase_por_hora') exigirMotivoDeAtraso(resultado);
   return resultado;
+}
+
+/** Registrar ya cerrada una clase de otro día es lo mismo que cerrarla tarde: se dice por qué. */
+function exigirMotivoDeAtraso(clase: Record<string, unknown>): void {
+  if (clase.estado_operativo !== 'CERRADA' || String(clase.hora_llegada).slice(0, 10) >= hoyLaPaz()) return;
+  if (String(clase.atraso_motivo ?? '').trim().length >= 3) return;
+  throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'Esta clase es de otro día: escribe por qué se cierra tarde.', {
+    code: 'DATO_OBLIGATORIO',
+    field: 'atraso_motivo',
+  });
 }
 
 /** Unas tablas guardan quién creó la fila en `id_usuario_creador` y otras, más antiguas, en `id_usuario`. */
