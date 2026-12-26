@@ -88,7 +88,14 @@ describe('Ni con SQL directo', () => {
     'contabilidad.venta_clase_registro',
     'inventario.movimiento_detalle CASCADE',
   ])('se vacía %s', async (tabla) => {
-    expect(await intentar(`TRUNCATE ${tabla}`)).toMatch(/no se vacía/);
+    // La que se nombra se protege sola: no la salva una tabla que dependa de ella.
+    expect(await intentar(`TRUNCATE ${tabla}`)).toContain(
+      `La tabla ${tabla.replace(' CASCADE', '')} guarda documentos contabilizados y no se vacía`,
+    );
+  });
+
+  it('tampoco se vacían los movimientos sin arrastrar a las tablas que dependen de ellos', async () => {
+    expect(await intentar('TRUNCATE contabilidad.transaccion_movimiento_cuenta')).not.toBeNull();
   });
 
   it('se borra el registro del parte de una clase contabilizada', async () => {

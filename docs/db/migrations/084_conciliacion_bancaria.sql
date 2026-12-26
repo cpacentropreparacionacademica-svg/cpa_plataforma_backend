@@ -14,6 +14,10 @@
 --
 -- Las reglas que no pueden fallar están en la 085. No modifica datos existentes. Idempotente.
 
+-- Todas de una vez, como la 080: así no se traba con una operación a medias.
+SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['persona.persona', 'contabilidad.cuenta',
+  'contabilidad.transaccion_movimiento_cuenta'], 'SHARE ROW EXCLUSIVE');
+
 CREATE TABLE IF NOT EXISTS contabilidad.cuenta_bancaria (
   id_cuenta_bancaria bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   nombre        varchar(80) NOT NULL CHECK (length(btrim(nombre)) >= 3),
