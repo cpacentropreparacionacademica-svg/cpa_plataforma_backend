@@ -55,6 +55,15 @@ describe('Operaciones al azar', () => {
       const falta = Math.max(acordado - Math.round((10500 * minutos) / 90), 0) + (entero(1, 25) === 1 ? 1 : 0);
       const efectivo = entero(0, falta);
       const qr = entero(0, falta - efectivo);
+      if (efectivo && entero(1, 5) === 1) {
+        // Paga de más y se confirma; a veces con otro importe, y se rechaza.
+        const queda = entero(1, 3000);
+        return {
+          ...{ id, minutos_paquete: minutos, efectivo: bs(falta + queda) },
+          ...{ queda_a_favor: bs(entero(1, 9) === 1 ? queda + 1 : queda) },
+          ...{ total_acordado: bs(acordado), motivo_rebaja: uno(['PROMOCION', 'HERMANOS']) },
+        };
+      }
       return {
         ...{ id, minutos_paquete: minutos, efectivo: bs(efectivo), qr: bs(qr), debe: bs(falta - efectivo - qr) },
         ...{ total_acordado: bs(acordado), motivo_rebaja: uno(['PROMOCION', 'HERMANOS']) },
@@ -90,7 +99,11 @@ describe('Operaciones al azar', () => {
       async () => {
         const [minutos, precio] = [entero(30, 700), entero(100, 90000)];
         const efectivo = entero(0, precio);
-        const datos = { minutos, precio: bs(precio), efectivo: bs(efectivo), debe: bs(precio - efectivo) };
+        const queda = entero(0, 3) ? 0 : entero(1, 5000);
+        const pago = queda
+          ? { efectivo: bs(precio + queda), queda_a_favor: bs(queda) }
+          : { efectivo: bs(efectivo), debe: bs(precio - efectivo) };
+        const datos = { minutos, precio: bs(precio), ...pago };
         const quien = uno([s.contador2, s.administracion]);
         anotar('vender', await s.conta('paquetes', { id_estudiante: uno(s.alumnos), ...datos }, quien));
       },
@@ -222,9 +235,28 @@ describe('Operaciones al azar', () => {
           [deuda.id_estudiante],
         );
         const usa = deuda.id_tutor || !favor ? 0 : entero(0, Math.min(favor, deuda.saldo));
+        if (!deuda.id_tutor && !usa && entero(0, 1)) {
+          const queda = entero(1, 4000);
+          const deMas = { efectivo: bs(deuda.saldo + queda), queda_a_favor: bs(queda) };
+          anotar('cobrar de más', await s.conta(`${ruta}/cobros`, deMas));
+          return;
+        }
         const pago = { efectivo: bs(entero(usa ? 0 : 1, deuda.saldo - usa)), saldo_a_favor: bs(usa) };
         anotar(usa ? 'cobrar con saldo' : 'cobrar', await s.conta(`${ruta}/cobros`, pago));
       }),
+      async () => {
+        const conSaldo = await alguna(
+          `SELECT id_estudiante, (contabilidad.fn_saldo_a_favor(id_estudiante, servicios_educativos.fn_agenda_ahora()::date) * 100)::int AS favor
+             FROM contabilidad.partida_abierta WHERE id_estudiante IS NOT NULL GROUP BY 1
+           HAVING contabilidad.fn_saldo_a_favor(id_estudiante, servicios_educativos.fn_agenda_ahora()::date) > 0`,
+        );
+        if (!conSaldo) return;
+        const cuerpo = { importe: bs(entero(1, conSaldo.favor)), motivo: 'Al azar' };
+        const hecha = anotar('devolver saldo', await s.conta(`deudas/${conSaldo.id_estudiante}/devoluciones`, cuerpo));
+        if (hecha && entero(0, 2) === 0) {
+          anotar('anular devolución', await s.conta(`devoluciones/${hecha.id}/anular`, { motivo: 'Al azar' }));
+        }
+      },
       async () => {
         const recibo = await alguna(`SELECT id_recibo AS id FROM contabilidad.recibo_cobro`);
         if (recibo) anotar('anular recibo', await s.conta(`recibos/${recibo.id}/anular`, { motivo: 'Al azar' }));
@@ -296,6 +328,9 @@ describe('Operaciones al azar', () => {
       'corregir paquete',
       'usar saldo',
       'cobrar con saldo',
+      'cobrar de más',
+      'devolver saldo',
+      'anular devolución',
       'confirmar',
       'corregir',
       'devolver',

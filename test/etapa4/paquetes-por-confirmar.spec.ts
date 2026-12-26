@@ -328,6 +328,14 @@ describe('La caja de quien vende', () => {
     expect((await ver(vendido.id)).vendido.tienda).toBeTruthy();
   });
 
+  it('si pagan de más y se confirma, entra todo a su caja', async () => {
+    const vendido = await vende(cajero, { efectivo: '420.00', queda_a_favor: '20.00' });
+    const mios = (await enCaja(cajero, 'movimientos')).body.data;
+    expect(mios.map((m: Fila) => Number(m.efectivo))).toEqual([420]);
+    expect((await enCaja(cajero, `paquetes/${vendido.id}`)).body.data).toMatchObject({ queda_a_favor: '20.00' });
+    expect((await s.confirmarPaquete(vendido)).status).toBe(200);
+  });
+
   it('con varias tiendas hay que decir en cuál', async () => {
     const [{ id }] = await s.e.sql(
       `INSERT INTO infraestructura.tienda (codigo, nombre) VALUES ('T-2', 'Segunda') RETURNING id_tienda::text AS id`,
