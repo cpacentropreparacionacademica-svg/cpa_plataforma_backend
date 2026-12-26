@@ -82,7 +82,7 @@ describe('Ni con SQL directo', () => {
 
   it.each([
     'contabilidad.transaccion CASCADE',
-    'contabilidad.transaccion_movimiento_cuenta',
+    'contabilidad.transaccion_movimiento_cuenta CASCADE',
     'contabilidad.transaccion_venta CASCADE',
     'contabilidad.transaccion_detalle_venta CASCADE',
     'contabilidad.venta_clase_registro',
