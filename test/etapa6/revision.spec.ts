@@ -134,6 +134,8 @@ describe('Todo o nada', () => {
     let corte = 0;
     for (let i = 0; i < 100 && !corte; i += 1) {
       await new Promise((seguir) => setTimeout(seguir, 50));
+      // Dentro de una transacción la lista de actividad queda fija desde la primera lectura.
+      await freno.query('SELECT pg_stat_clear_snapshot()');
       const filas = await freno.query(
         `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%estudiante_padre%'`,
