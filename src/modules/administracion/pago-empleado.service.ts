@@ -41,6 +41,8 @@ interface PagoNormalizado {
   total: number;
   descripcionOtros?: string;
   notas?: string;
+  /** Pagos vigentes de ese mes que veía quien paga. Sin dato no se compara. */
+  pagosVistos?: number;
 }
 
 /**
@@ -68,7 +70,7 @@ export class PagoEmpleadoService {
     const [empleado] = (await manager.query(
       `SELECT e.id_empleado, trim(concat_ws(' ', p.nombres, p.apellidos)) AS nombre
          FROM administracion.empleado e JOIN persona.persona p ON p.id_persona = e.id_persona
-        WHERE e.id_empleado = $1`,
+        WHERE e.id_empleado = $1 FOR NO KEY UPDATE OF e`,
       [pago.idEmpleado],
     )) as Fila[];
     if (!empleado) {
@@ -78,6 +80,7 @@ export class PagoEmpleadoService {
       });
     }
 
+    await this.exigirPagosVistos(manager, pago, String(empleado.nombre));
     const movimientos = await this.construirMovimientos(manager, pago);
     const [creado] = (await manager.query(
       `INSERT INTO administracion.empleado_registro_pago
@@ -117,6 +120,25 @@ export class PagoEmpleadoService {
       [creado.id_pago, asiento.transaccion.id_transaccion],
     )) as [Fila[], number];
     return { pago: filas[0], ...asiento, monto_total: pago.total };
+  }
+
+  /**
+   * Quien paga dice cuántos pagos de ese mes tenía a la vista. Si hay otro, alguien más pagó entre tanto y debe
+   * verlo antes de pagar otra vez. El empleado ya está bloqueado: dos pagos a la vez se miran de a uno.
+   */
+  private async exigirPagosVistos(manager: EntityManager, pago: PagoNormalizado, nombre: string): Promise<void> {
+    if (pago.pagosVistos === undefined) return;
+    const [{ pagos }] = (await manager.query(
+      `SELECT count(*)::int AS pagos FROM administracion.empleado_registro_pago
+        WHERE id_empleado = $1 AND anio = $2 AND mes = $3 AND estado_pago <> 'ANULADO'`,
+      [pago.idEmpleado, pago.anio, pago.mes],
+    )) as Array<{ pagos: number }>;
+    if (pagos === pago.pagosVistos) return;
+    throw new ErrorNegocio(
+      HttpStatus.CONFLICT,
+      `Mientras llenabas esto cambiaron los pagos de ${nombre} de ese mes. Revísalos antes de pagar.`,
+      { code: 'PAGOS_CAMBIARON', field: 'mes' },
+    );
   }
 
   private async construirMovimientos(manager: EntityManager, pago: PagoNormalizado): Promise<AsientoMovimiento[]> {
@@ -188,6 +210,8 @@ export class PagoEmpleadoService {
       total,
       descripcionOtros,
       notas: toOptionalString(payload.notas_pago),
+      pagosVistos:
+        payload.pagos_vistos === undefined ? undefined : this.entero(payload.pagos_vistos, 'pagos_vistos', 0, 0, 1000),
     };
   }
 

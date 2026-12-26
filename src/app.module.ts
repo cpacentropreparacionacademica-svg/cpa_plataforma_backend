@@ -23,6 +23,7 @@ import { InfraestructuraModule } from './modules/infraestructura/infraestructura
 import { InventarioModule } from './modules/inventario/inventario.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { PersonasModule } from './modules/personas/personas.module';
+import { RegistrosModule } from './modules/registros/registros.module';
 import { ReporteriaModule } from './modules/reporteria/reporteria.module';
 import { SeguridadModule } from './modules/seguridad/seguridad.module';
 import { ServiciosEducativosModule } from './modules/servicios_educativos/servicios_educativos.module';
@@ -52,6 +53,7 @@ import { TutoriaModule } from './modules/tutoria/tutoria.module';
     SeguridadModule,
     ServiciosEducativosModule,
     SocietarioModule,
+    RegistrosModule,
     ReporteriaModule,
     AgendaModule,
     TutoriaModule,

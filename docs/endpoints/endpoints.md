@@ -52,6 +52,22 @@ npm run test:smoke
 | GET | `/api/administracion/empleado-registro-pago` | `administracion.empleado_registro_pago` | `-` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | GET | `/api/administracion/empleado-registro-pago/:id_pago` | `administracion.empleado_registro_pago` | `id_pago` | create: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE, read: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.READ, update: ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.UPDATE |
 | POST | `/api/administracion/empleado-registro-pago/registrar` | pago + asiento contable | `-` | ADMINISTRACION.EMPLEADO_REGISTRO_PAGO.CREATE |
+| GET | `/api/registros/personas-parecidas` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE.REGISTRAR |
+| POST | `/api/registros/estudiante` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE.REGISTRAR |
+| POST | `/api/registros/responsable` | tarea guiada (`registros.md`) | `-` | PERSONAS.ESTUDIANTE_PADRE.CREATE |
+| POST | `/api/registros/tutor` | tarea guiada (`registros.md`) | `-` | PERSONAS.TUTOR.REGISTRAR |
+| POST | `/api/registros/personal` | tarea guiada (`registros.md`) | `-` | ADMINISTRACION.EMPLEADO.REGISTRAR |
+| GET | `/api/registros/cursos` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE |
+| POST | `/api/registros/curso` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.CURSO_VERSION.CREATE |
+| POST | `/api/registros/matricula` | tarea guiada (`registros.md`) | `-` | SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE |
+| GET | `/api/registros/existencias` | tarea guiada (`registros.md`) | `-` | INVENTARIO.BIEN_LOTE.CREATE |
+| POST | `/api/registros/compra` | tarea guiada (`registros.md`) | `-` | INVENTARIO.BIEN_LOTE.CREATE |
+| POST | `/api/registros/ajuste-existencias` | tarea guiada (`registros.md`) | `-` | INVENTARIO.MOVIMIENTO_DETALLE.CREATE |
+| POST | `/api/registros/proveedor` | tarea guiada (`registros.md`) | `-` | PERSONAS.PROVEEDOR.CREATE |
+| GET | `/api/registros/deudas` | tarea guiada (`registros.md`) | `-` | DEUDA.DEUDA.READ |
+| POST | `/api/registros/deuda` | tarea guiada (`registros.md`) | `-` | DEUDA.DEUDA.CREATE |
+| POST | `/api/registros/deuda/:id/cuota` | tarea guiada (`registros.md`) | `-` | DEUDA.PAGO.CREATE |
+| POST | `/api/registros/aula` | tarea guiada (`registros.md`) | `-` | INFRAESTRUCTURA.ESPACIO.CREATE |
 | GET | `/api/catalogos/opciones` | opciones válidas por recurso y campo | `-` | sesión |
 | GET | `/api/onboarding/tutoriales/progreso` | avance propio en los tutoriales | `-` | sesión |
 | PUT | `/api/onboarding/tutoriales/progreso/:tutorialId` | guarda el avance propio en un tutorial | `-` | sesión |
