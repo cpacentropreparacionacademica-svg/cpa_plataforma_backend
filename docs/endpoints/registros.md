@@ -32,7 +32,7 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
   `es_otra_persona: true`.
 - **Clave temporal.** Se devuelve solo en el envío que creó el acceso. No se guarda: en una repetición no viene y se
   restablece desde Accesos.
-- **Curso.** Crea el grupo, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase de curso a
+- **Curso.** Crea el grupo —guardado con su curso delante: «Nivelación · Marzo 2027»—, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase de curso a
   esa hora, `409 HORARIO_OCUPADO`.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
 - **Compra.** Suma existencias y su costo. No registra el gasto en caja ni en contabilidad.

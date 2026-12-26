@@ -1,3 +1,4 @@
+import { grupoDe, nombreCompleto } from '../../src/modules/registros/dominio/grupo';
 import { DeudaPactada, proximaCuota } from '../../src/modules/registros/dominio/cuota';
 import { Cuerpo } from '../../src/modules/registros/dominio/cuerpo';
 import { sesionesDe } from '../../src/modules/registros/dominio/sesiones';
@@ -87,4 +88,14 @@ describe('Lectura de lo enviado', () => {
     expect(campo(() => cuerpo.lista('lista', 3)[0].hora('hora'))).toBe('lista.0.hora');
     expect(cuerpo.texto('nota', 10)).toBe('a b');
   });
+});
+
+it('el grupo se guarda con su curso delante, y se lee sin él', () => {
+  const largo = 'Curso '.repeat(25).trim();
+  for (const curso of ['Nivelación', largo]) {
+    const completo = nombreCompleto(curso, 'Marzo 2027 · grupo 2');
+    expect(completo.length).toBeLessThanOrEqual(150);
+    expect(grupoDe(curso, completo)).toBe('Marzo 2027 · grupo 2');
+  }
+  expect(grupoDe('Nivelación', 'Grupo de la tarde')).toBe('Grupo de la tarde');
 });

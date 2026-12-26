@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
 import { Dia, DIAS, Sesion, sesionesDe, Turno } from './dominio/sesiones';
 import { activo, comparable, Fila, RegistroService, Tarea } from './registro.service';
@@ -10,7 +11,6 @@ const { CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 const TIPOS = ['CURSO', 'TALLER'] as const;
 const MODALIDADES = ['Presencial', 'Online', 'Híbrido'] as const;
 const MAXIMO_SESIONES = 300;
-const MESES = 'Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre'.split(' ');
 
 /** Un curso con su horario y todas sus clases, y la matrícula de sus alumnos. */
 @Injectable()
@@ -22,7 +22,7 @@ export class CursosService {
 
   /** Cursos en los que todavía se puede matricular, con su precio y sus lugares. */
   async abiertos() {
-    const data = (await this.dataSource.query(
+    const filas = (await this.dataSource.query(
       `SELECT cv.id_curso_version, pe.nombre AS curso, cv.nombre_version AS grupo, cv.fecha_inicio, cv.fecha_fin,
               COALESCE(cv.precio_version, pe.precio_base) AS precio, pe.lim_sup_estudiantes AS cupo,
               (SELECT count(*)::int FROM servicios_educativos.inscripcion_curso i
@@ -33,6 +33,7 @@ export class CursosService {
         ORDER BY cv.fecha_inicio DESC NULLS LAST, pe.nombre, cv.id_curso_version LIMIT 500`,
       [hoyLaPaz()],
     )) as Fila[];
+    const data = filas.map((fila) => ({ ...fila, grupo: grupoDe(String(fila.curso), String(fila.grupo)) }));
     return { success: true, message: 'Cursos abiertos.', data };
   }
 
@@ -52,13 +53,13 @@ export class CursosService {
       await this.exigirLibre(tarea, cuerpo, sesiones, { tutor, aula });
 
       const producto = await this.producto(tarea, cuerpo, precio);
-      const grupo = await this.nombreDeGrupo(tarea, cuerpo, producto.id, inicio);
+      const grupo = await elegirGrupo(tarea, cuerpo, producto, inicio);
       const horario = await this.guardarHorario(tarea, turnos);
       const [curso] = (await tarea.manager.query(
         `INSERT INTO servicios_educativos.curso_version
            (id_producto_educativo, nombre_version, fecha_inicio, fecha_fin, precio_version, id_horario, id_usuario)
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id_curso_version`,
-        [producto.id, grupo, inicio, fin, precio, horario, tarea.actor ?? null],
+        [producto.id, nombreCompleto(producto.nombre, grupo), inicio, fin, precio, horario, tarea.actor ?? null],
       )) as Fila[];
       await tarea.manager.query(
         `INSERT INTO servicios_educativos.clase_curso
@@ -143,7 +144,7 @@ export class CursosService {
         id_inscripcion: String(inscripcion.id_inscripcion),
         estudiante: alumno.nombre,
         curso: curso.nombre,
-        grupo: curso.nombre_version,
+        grupo: grupoDe(String(curso.nombre), String(curso.nombre_version)),
         precio: curso.precio,
         lugares_libres: Number(curso.cupo) - Number(inscritos) - 1,
       };
@@ -256,28 +257,6 @@ export class CursosService {
       [nombre, tipo, precio, cupo, tarea.actor ?? null],
     )) as Fila[];
     return { id: String(fila.id_producto_educativo), nombre };
-  }
-
-  /** «Marzo 2026», y «Marzo 2026 · grupo 2» si ese ya existe. */
-  private async nombreDeGrupo({ manager }: Tarea, cuerpo: Cuerpo, idProducto: string, inicio: string): Promise<string> {
-    const escrito = cuerpo.texto('grupo', 100);
-    const filas = (await manager.query(
-      `SELECT ${comparable('nombre_version')} AS nombre FROM servicios_educativos.curso_version
-        WHERE id_producto_educativo = $1 AND COALESCE(estado_registro, true)`,
-      [idProducto],
-    )) as Fila[];
-    const usados = new Set(filas.map(({ nombre }) => nombre));
-    const [{ buscado }] = (await manager.query(`SELECT ${comparable('$1::text')} AS buscado`, [
-      escrito ?? '',
-    ])) as Fila[];
-    if (escrito && usados.has(buscado)) {
-      throw cuerpo.error('grupo', 'Este curso ya tiene un grupo con ese nombre. Ponle otro.', 'YA_EXISTE', CONFLICT);
-    }
-    if (escrito) return escrito;
-    const base = `${MESES[Number(inicio.slice(5, 7)) - 1]} ${inicio.slice(0, 4)}`;
-    let nombre = base;
-    for (let n = 2; usados.has(nombre.toLowerCase()); n += 1) nombre = `${base} · grupo ${n}`;
-    return nombre;
   }
 
   private async guardarHorario({ manager, actor }: Tarea, turnos: Turno[]): Promise<unknown> {

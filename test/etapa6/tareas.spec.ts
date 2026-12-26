@@ -80,6 +80,18 @@ describe('Curso con horario', () => {
     );
     const segundo = await hecho('curso', curso({ curso: undefined, id_producto_educativo: id }));
     expect(segundo.grupo).toBe(`Marzo ${anio} · grupo 2`);
+    // Las listas muestran solo este nombre: lleva el curso delante para no confundirse con otro del mismo mes.
+    const nombres = await e.sql(
+      `SELECT nombre_version FROM servicios_educativos.curso_version WHERE id_producto_educativo = $1 ORDER BY 1`,
+      [id],
+    );
+    expect(nombres.map((fila) => fila.nombre_version)).toEqual([
+      `${primero.curso} · Marzo ${anio}`,
+      `${primero.curso} · Marzo ${anio} · grupo 2`,
+    ]);
+    expect(
+      await fallo('curso', curso({ curso: undefined, id_producto_educativo: id, grupo: `marzo ${anio}` })),
+    ).toEqual([409, 'YA_EXISTE', 'grupo']);
   });
 
   it('tutor o aula ocupados: no guarda nada, ni con dos envíos a la vez', async () => {
