@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { declararContextoEnConexiones } from '../common/auditoria/contexto-auditoria';
 import { ZONA_NEGOCIO } from '../common/utils/fecha-negocio.util';
 import { getPositiveInteger } from '../config/runtime-config.util';
 import './pg-tipos';
@@ -10,6 +12,11 @@ import { SafeSqlLogger } from './safe-sql.logger';
   imports: [
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
+      dataSourceFactory: async (options?: DataSourceOptions) => {
+        const dataSource = await new DataSource(options as DataSourceOptions).initialize();
+        declararContextoEnConexiones(dataSource);
+        return dataSource;
+      },
       useFactory: (config: ConfigService) => ({
         type: 'postgres' as const,
         host: config.getOrThrow<string>('PGHOST'),

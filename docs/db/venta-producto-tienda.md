@@ -108,3 +108,7 @@ y los asigna a `CAJERO`, `ENCARGADO_TIENDA`, `ADMIN_GENERAL`, `SUPER_ADMIN` y
 El rol `CAJERO` existía desde `003` pero sólo tenía el vocabulario legacy
 `CAJA.*`, que ningún endpoint de la API NestJS evalúa. Por eso un cajero no
 podía leer el catálogo ni registrar una venta hasta esta migración.
+
+Desde `051`, el cajero ve solo lo que vendió él mismo, por `/api/caja/*` y con el permiso
+`CAJA.MIS_VENTAS.VER`; ya no lee `contabilidad/transaccion`. Anular sigue siendo de contabilidad: la
+anulación aparece en la caja de quien hizo la venta, con signo contrario.

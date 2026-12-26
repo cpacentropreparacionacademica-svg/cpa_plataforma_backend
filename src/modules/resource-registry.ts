@@ -1,3 +1,4 @@
+import { RECURSO_TUTOR_ESTUDIANTE } from './servicios_educativos/tutor-estudiante.resource';
 export interface ResourceConfig {
   key: string;
   entity: string;
@@ -24,9 +25,8 @@ export interface ResourceConfig {
   personaJoin?: { personaFkColumn: string };
 }
 
-
 export const RESOURCES: ResourceConfig[] = [
-
+  RECURSO_TUTOR_ESTUDIANTE,
   {
     "key": "registro_borrador",
     "entity": "registro_borrador",

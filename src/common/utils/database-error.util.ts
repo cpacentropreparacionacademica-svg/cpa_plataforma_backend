@@ -143,6 +143,9 @@ export function toHttpDatabaseException(original: unknown): HttpException | null
     case '22007':
     case '22008':
       return errorDeFormato(error.code, error.message ?? '');
+    // Un carácter nulo: PostgreSQL no lo guarda en un texto.
+    case '22021':
+    case '22P05':
     case '22023':
     case '42804':
       return new ErrorNegocio(BAD_REQUEST, 'Uno de los datos enviados tiene un tipo que no corresponde.', {

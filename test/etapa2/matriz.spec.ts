@@ -1,0 +1,103 @@
+import { AppModule } from '../../src/app.module';
+import { PERMISOS } from '../../src/common/permisos/permisos.catalogo';
+import { ROLES } from '../../src/common/permisos/roles.catalogo';
+import { crearEntorno, Entorno } from '../etapa1/entorno';
+import { Ruta, rutasDe } from '../support/rutas';
+import { crearFichaTutor, crearUsuario } from './personas';
+
+jest.setTimeout(900000);
+
+let e: Entorno;
+const usuarios: Record<string, number> = {};
+const rutas = rutasDe(AppModule);
+
+/** Rutas que cualquier persona con sesión puede usar. Agregar una aquí es una decisión. */
+const SOLO_SESION = [
+  'get auth/privateAuth/me',
+  'get auth/privateAuth/menu',
+  'get catalogos/opciones',
+  'post auth/privateAuth/change-password',
+  'post auth/privateAuth/logout',
+  'post auth/privateAuth/me',
+  'post auth/privateAuth/refresh-session',
+  'post auth/privateAuth/refreshSession',
+];
+
+beforeAll(async () => {
+  e = await crearEntorno('matriz', { permisosReales: true, sinEscribir: true });
+  for (const rol of ['SIN_ROL', ...ROLES.map(({ codigo }) => codigo)]) {
+    usuarios[rol] = await crearUsuario(e, [rol]);
+    // Con ficha para todos: aquí se mide el permiso, no la vinculación.
+    await crearFichaTutor(e, usuarios[rol]);
+  }
+});
+afterAll(() => e?.cerrar());
+
+const nombre = ({ metodo, ruta }: Ruta) => `${metodo} ${ruta}`;
+
+/** ¿El guard de permisos dejó pasar? Un 403 de una regla posterior no cuenta como rechazo. */
+async function pasa(ruta: Ruta, usuario: number): Promise<boolean> {
+  const url = ruta.ruta.replace(/:\w+/g, '999999999');
+  const metodo = ruta.metodo as 'get';
+  const { status, body } = await e.llamar(metodo, url, metodo === 'get' ? undefined : {}, { usuario });
+  if (status >= 500) throw new Error(`${nombre(ruta)} respondió ${status}: ${JSON.stringify(body)}`);
+  return !(status === 403 && /^No tienes permiso para (ejecutar|usar)/.test(body.message));
+}
+
+it('toda ruta está clasificada', () => {
+  const sinClasificar = rutas.filter((r) => !r.publica && !r.soloSesion && !PERMISOS.has(r.permiso ?? ''));
+  expect(sinClasificar.map(nombre)).toEqual([]);
+  expect(
+    rutas
+      .filter((r) => r.soloSesion)
+      .map(nombre)
+      .sort(),
+  ).toEqual(SOLO_SESION);
+  expect(rutas.filter((r) => r.metodo === 'delete').map(nombre)).toEqual([]);
+  expect(rutas.length).toBeGreaterThan(700);
+});
+
+it.each(['SIN_ROL', ...ROLES.map(({ codigo }) => codigo)])('%s: cada ruta responde según el catálogo', async (rol) => {
+  const permisos = new Set(ROLES.find(({ codigo }) => codigo === rol)?.permisos ?? []);
+  const pendientes = rutas.filter((r) => !r.publica && !r.soloSesion);
+  const distintas: string[] = [];
+  const trabajar = async () => {
+    for (let ruta = pendientes.pop(); ruta; ruta = pendientes.pop()) {
+      if ((await pasa(ruta, usuarios[rol])) !== permisos.has(ruta.permiso as string)) distintas.push(nombre(ruta));
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, trabajar));
+  expect(distintas).toEqual([]);
+});
+
+/** Escrita a mano desde la matriz acordada: el catálogo no puede cambiarla sin que se note. */
+const ACORDADO: Array<[ruta: string, roles: string[]]> = [
+  ['post contabilidad/reportes/periodos/1/reabrir', ['DIRECCION']],
+  ['post contabilidad/reportes/periodos/1/cerrar', ['CONTADOR']],
+  ['post contabilidad/transaccion/con-movimientos', ['CONTADOR']],
+  ['post contabilidad/venta/1/anular', ['CONTADOR']],
+  ['post contabilidad/venta-clase/registrar-batch', ['CONTADOR']],
+  ['post contabilidad/venta-producto/registrar', ['DIRECCION', 'ADMINISTRACION', 'CAJERO']],
+  ['post personas/acceso', ['DIRECCION', 'ADMINISTRACION']],
+  ['put seguridad/usuarios/1/roles', ['DIRECCION', 'ADMINISTRACION']],
+  ['post personas/estudiante/registrar', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO']],
+  ['post servicios_educativos/clase-por-hora', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO']],
+  ['get personas/estudiante', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'AUDITOR_LECTURA']],
+  ['get contabilidad/pago-tutor', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['get tutor/clases', ['TUTOR_DOCENTE']],
+  ['put tutor/clases/1/cerrar', ['TUTOR_DOCENTE']],
+  ['get caja/ventas', ['DIRECCION', 'ADMINISTRACION', 'CAJERO']],
+  ['get contabilidad/transaccion', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
+  ['get infraestructura/tienda', ['DIRECCION', 'ADMINISTRACION', 'CAJERO', 'AUDITOR_LECTURA']],
+  ['get auditoria', ['DIRECCION', 'AUDITOR_LECTURA']],
+];
+
+it.each(ACORDADO)('%s: solo %p', async (linea, esperados) => {
+  const [metodo, ruta] = linea.split(' ');
+  const operativos = ROLES.filter(({ clase }) => clase === 'OPERATIVO').map(({ codigo }) => codigo);
+  const pasan: string[] = [];
+  for (const rol of operativos) {
+    if (await pasa({ metodo, ruta } as Ruta, usuarios[rol])) pasan.push(rol);
+  }
+  expect(pasan).toEqual(esperados);
+});

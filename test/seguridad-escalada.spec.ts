@@ -154,10 +154,13 @@ describe('Nadie entrega más acceso del que tiene', () => {
   });
 
   it('el correo de otra persona no estorba el ingreso por nombre de usuario', async () => {
-    await db.query('UPDATE persona.persona SET email = $2 WHERE id_persona = $1', [
-      IDS.superusuario,
-      users.tutor.username,
-    ]);
+    const repetir = () =>
+      db.query('UPDATE persona.persona SET email = $2 WHERE id_persona = $1', [IDS.superusuario, users.tutor.username]);
+    await expect(repetir()).rejects.toMatchObject({ code: '23505' });
+    // Un repetido anterior a la migración 053 sigue ahí: el ingreso tiene que resolverlo igual.
+    await db.query('ALTER TABLE persona.persona DISABLE TRIGGER trg_identidad_de_acceso_unica');
+    await repetir();
+    await db.query('ALTER TABLE persona.persona ENABLE TRIGGER trg_identidad_de_acceso_unica');
     expect((await login(users.tutor)).body.data.user.id_persona).toBe(users.tutor.id);
   });
 

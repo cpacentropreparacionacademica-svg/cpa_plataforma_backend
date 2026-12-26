@@ -1,0 +1,96 @@
+import { RESOURCES } from '../../modules/resource-registry';
+
+/**
+ * Único catálogo de permisos del sistema.
+ *
+ * Un permiso existe si alguna ruta lo exige, y ninguna ruta exige uno que no esté aquí. Los
+ * del CRUD salen del registro de recursos; el resto se declara abajo. La tabla
+ * `seguridad.permiso` es una copia: `test/etapa2/catalogo.spec.ts` falla si se separan.
+ */
+export interface PermisoCatalogo {
+  codigo: string;
+  descripcion: string;
+  modulo: string;
+  /**
+   * Presente en los permisos que solo alcanzan los registros de quien los tiene. Es el
+   * permiso amplio equivalente: quien lo posee puede otorgar este, porque da menos.
+   */
+  propioDe?: string;
+}
+
+const ACCION = { create: 'Crear', read: 'Ver', update: 'Editar' } as const;
+
+/** Rutas con nombre propio, fuera del CRUD genérico. */
+const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string]> = [
+  ['ADMINISTRACION.EMPLEADO.REGISTRAR', 'Dar de alta a un empleado con su ficha laboral'],
+  ['AUDITORIA.VER', 'Consultar el registro de auditoría'],
+  ['CAJA.MIS_VENTAS.VER', 'Ver mis ventas y los cobros de mi caja', 'CONTABILIDAD.TRANSACCION_VENTA.READ'],
+  ['CONTABILIDAD.BALANCE_COMPROBACION.READ', 'Ver el balance de comprobación'],
+  ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],
+  ['CONTABILIDAD.DASHBOARD.READ', 'Ver el resumen contable'],
+  ['CONTABILIDAD.ESTADO_RESULTADOS.READ', 'Ver el estado de resultados'],
+  ['CONTABILIDAD.LIBRO_DIARIO.READ', 'Ver el libro diario'],
+  ['CONTABILIDAD.LIBRO_MAYOR.READ', 'Ver el libro mayor'],
+  ['CONTABILIDAD.PERIODO.CERRAR', 'Cerrar un periodo contable'],
+  ['CONTABILIDAD.PERIODO.CREATE', 'Abrir un periodo contable nuevo'],
+  ['CONTABILIDAD.PERIODO.READ', 'Ver los periodos contables'],
+  ['CONTABILIDAD.PERIODO.REABRIR', 'Autorizar la reapertura de un periodo cerrado (solo dirección)'],
+  ['CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS', 'Registrar un asiento con sus movimientos'],
+  ['CONTABILIDAD.TRANSACCION.REVERT', 'Anular un documento contable con su inverso'],
+  ['CONTABILIDAD.VENTA_CLASE.REGISTRAR', 'Registrar el parte de clases con su venta'],
+  ['CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR', 'Registrar una venta de tienda'],
+  ['INVENTARIO.CATALOGO_TIENDA.READ', 'Ver los productos de tienda con existencias'],
+  ['PERSONAS.ESTUDIANTE.REGISTRAR', 'Dar de alta a un estudiante con su persona'],
+  ['PERSONAS.SELECTOR.READ', 'Elegir de una lista viendo solo número y nombre'],
+  ['PERSONAS.TUTOR.REGISTRAR', 'Dar de alta a un tutor con su persona'],
+  ['PERSONAS.USUARIO.REGISTRAR', 'Crear el acceso de una persona'],
+  ['REPORTERIA.CONTABILIDAD.READ', 'Exportar los movimientos contables'],
+  ['SISTEMA.USUARIOS.RESET_PASSWORD', 'Asignar una clave temporal a otra persona'],
+  [
+    'TUTORIA.ASISTENCIA.REGISTRAR',
+    'Marcar asistencia en mis cursos',
+    'SERVICIOS_EDUCATIVOS.ASISTENCIA_CLASE_CURSO.CREATE',
+  ],
+  ['TUTORIA.CLASES.CERRAR', 'Cerrar mis clases', 'SERVICIOS_EDUCATIVOS.CLASE_POR_HORA.UPDATE'],
+  ['TUTORIA.CLASES.VER', 'Ver mis clases', 'SERVICIOS_EDUCATIVOS.CLASE_POR_HORA.READ'],
+  ['TUTORIA.ESTUDIANTES.VER', 'Ver a mis estudiantes', 'PERSONAS.PERSONA_ESTUDIANTE.READ'],
+  ['TUTORIA.HORARIOS.VER', 'Ver mis cursos y horarios', 'SERVICIOS_EDUCATIVOS.HORARIOS.READ'],
+  ['TUTORIA.PAGOS.VER', 'Ver mis pagos', 'CONTABILIDAD.PAGO_TUTOR.READ'],
+];
+
+/** Los de seguridad no siguen el patrón MODULO.TABLA.ACCION. */
+const DESCRIPCION_SISTEMA: Record<string, string> = {
+  'SISTEMA.PERMISOS.GESTIONAR': 'Otorgar o negar permisos a roles y personas',
+  'SISTEMA.PERMISOS.VER': 'Ver permisos y sus asignaciones',
+  'SISTEMA.ROLES.GESTIONAR': 'Crear y editar roles',
+  'SISTEMA.ROLES.VER': 'Ver roles',
+  'SISTEMA.USUARIOS.ASIGNAR_ROL': 'Asignar roles a una persona',
+  'SISTEMA.USUARIOS.VER': 'Ver los roles de cada persona',
+};
+
+function construir(): Map<string, PermisoCatalogo> {
+  const catalogo = new Map<string, PermisoCatalogo>();
+  for (const recurso of RESOURCES) {
+    for (const accion of ['read', 'create', 'update'] as const) {
+      const codigo = recurso.permissions?.[accion];
+      if (!codigo || catalogo.has(codigo)) continue;
+      const descripcion = DESCRIPCION_SISTEMA[codigo] ?? `${ACCION[accion]} ${recurso.entity.replaceAll('_', ' ')}`;
+      catalogo.set(codigo, { codigo, descripcion, modulo: codigo.split('.')[0] });
+    }
+  }
+  for (const [codigo, descripcion, propioDe] of ESPECIFICOS) {
+    catalogo.set(codigo, { codigo, descripcion, modulo: codigo.split('.')[0], propioDe });
+  }
+  return catalogo;
+}
+
+export const PERMISOS: ReadonlyMap<string, PermisoCatalogo> = construir();
+
+export const esPermisoPropio = (codigo: string): boolean => PERMISOS.get(codigo)?.propioDe !== undefined;
+
+/** ¿Lo que alguien posee alcanza para dar este permiso? El amplio contiene al propio. */
+export function cubre(poseidos: ReadonlySet<string>, codigo: string): boolean {
+  if (poseidos.has(codigo)) return true;
+  const amplio = PERMISOS.get(codigo)?.propioDe;
+  return amplio !== undefined && poseidos.has(amplio);
+}
