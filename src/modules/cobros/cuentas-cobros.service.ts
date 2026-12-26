@@ -13,7 +13,7 @@ export interface Cuenta {
 export type CuentasDeCobro = Record<Concepto, Cuenta | null>;
 
 /** La configuración que el contador puede cambiar en «Cuentas operativas». */
-const CONFIGURACION = {
+export const CONFIGURACION = {
   CAJA: 'CANAL_COBRO_EFECTIVO',
   BANCO_QR: 'CANAL_COBRO_QR',
   DESCUENTO: 'INGRESO_DESCUENTO_CLASE',

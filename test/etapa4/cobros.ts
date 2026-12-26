@@ -84,6 +84,9 @@ export async function crearCobros(nombre: string): Promise<Cobros> {
         version_fila: declaracion.version_fila,
         efectivo_recibido: suma('efectivo'),
         qr_recibido: suma('qr'),
+        ...(Number(recibido.efectivo_recibido ?? suma('efectivo')) === Number(suma('efectivo'))
+          ? {}
+          : { motivo_diferencia: 'Se contó dos veces' }),
         ...recibido,
       },
       usuario,

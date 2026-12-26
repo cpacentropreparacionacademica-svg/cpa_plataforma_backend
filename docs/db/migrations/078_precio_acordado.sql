@@ -162,6 +162,7 @@ BEGIN
       (id_declaracion, tipo, version, id_usuario, motivo, efectivo_recibido, qr_recibido, id_transaccion)
     VALUES (NEW.id_declaracion, v_tipo, NEW.version, COALESCE(NEW.id_usuario_modificacion, NEW.id_usuario_creador),
       CASE WHEN v_tipo = 'OBSERVADA' THEN NEW.observacion
+           WHEN v_tipo = 'CONFIRMADA' THEN NEW.motivo_diferencia
            WHEN v_tipo IN ('DEVUELTA', 'SALDO_A_FAVOR') OR v_tipo LIKE 'REBAJA%' THEN left(NULLIF(current_setting('cpa.motivo', true), ''), 300)
            WHEN v_tipo IN ('DECLARADA', 'CORREGIDA') THEN NEW.declarada_motivo END,
       NEW.efectivo_recibido, NEW.qr_recibido, CASE v_tipo WHEN 'DEVUELTA' THEN OLD.id_transaccion ELSE NEW.id_transaccion END);

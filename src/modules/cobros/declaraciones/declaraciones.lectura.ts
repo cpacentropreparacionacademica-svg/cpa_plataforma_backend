@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
-import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { CORRECCION_FIN, Db, exigirId, falta, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { normalizarReferencia } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
+import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from './asiento-real';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
   nombre: string;
@@ -42,6 +43,8 @@ export interface DeclaracionFila {
   materia: { id: string; nombre: string };
   efectivo_recibido: string | null;
   qr_recibido: string | null;
+  /** Por qué se confirmó con otro efectivo. */
+  motivo_diferencia: string | null;
   alumnos: AlumnoDeclarado[];
   atraso: object | null;
   cierre_por: object | null;
@@ -68,11 +71,30 @@ export const paquetesSinConfirmar = ({ alumnos }: Pick<DeclaracionFila, 'alumnos
 export const rebajaPendiente = ({ alumnos }: Pick<DeclaracionFila, 'alumnos'>): number =>
   alumnos.reduce((total, { por_autorizar }) => total + aCentavos(por_autorizar), 0);
 
+const sumar = (alumnos: AlumnoDeclarado[], campo: 'efectivo' | 'qr'): number =>
+  alumnos.reduce((total, alumno) => total + aCentavos(alumno[campo]), 0);
+
+/** Confirmar con más o menos efectivo del declarado exige decir por qué. Si coincide, no se guarda nada. */
+export function motivoDeDiferencia(
+  { numero, alumnos }: DeclaracionFila,
+  efectivo: string,
+  motivo?: string | null,
+): string | null {
+  const [declarado, contado] = [sumar(alumnos, 'efectivo'), aCentavos(efectivo)];
+  if (declarado === contado) return null;
+  if (motivo) return motivo;
+  const diferencia = `${contado < declarado ? 'Faltan' : 'Sobran'} Bs ${aImporte(Math.abs(contado - declarado))}`;
+  throw falta('motivo_diferencia', `${diferencia} de efectivo en ${numero}. Escribe por qué.`);
+}
+
+/** Lo que espera se atiende de lo más antiguo a lo más nuevo; lo ya resuelto se consulta al revés. */
+const ORDEN = (sentido: 'ASC' | 'DESC') => `d.fecha ${sentido}, c.inicio ${sentido}, d.id_declaracion ${sentido}`;
+
 /** `condicion` usa `d` y `c`. El costo de las horas es el que se fijó al reservarlas: no cambia al confirmar. */
-const consulta = (condicion: string, resto = '') => `
+const consulta = (condicion: string, resto = '', sentido: 'ASC' | 'DESC' = 'ASC') => `
 WITH elegidas AS MATERIALIZED (
   SELECT d.* FROM contabilidad.declaracion_cobro d JOIN servicios_educativos.cita c USING (id_cita)
-   WHERE ${condicion} ORDER BY d.fecha, c.inicio, d.id_declaracion ${resto}),
+   WHERE ${condicion} ORDER BY ${ORDEN(sentido)} ${resto}),
 costos AS (
   SELECT r.id_declaracion, p.id_estudiante, SUM(r.valor) AS costo,
          COALESCE(json_agg(json_build_object('id', p.id_paquete_alumno::text, 'numero', p.numero, 'estado', p.estado) ORDER BY p.id_paquete_alumno)
@@ -109,7 +131,7 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
        d.fecha::text, d.fecha_contable::text, to_char(c.inicio, 'HH24:MI') AS hora_inicio, to_char(c.fin, 'HH24:MI') AS hora_fin,
        json_build_object('id', d.id_tutor::text, 'nombre', ${nombreDe('pt')}, 'color', color.color) AS tutor,
        json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre) AS materia,
-       d.efectivo_recibido::text, d.qr_recibido::text, COALESCE(alumnos.lista, '[]') AS alumnos,
+       d.efectivo_recibido::text, d.qr_recibido::text, d.motivo_diferencia, COALESCE(alumnos.lista, '[]') AS alumnos,
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo, 'por', ${nombreDe('pa')},
          'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        CASE WHEN d.declarada_motivo IS NOT NULL THEN json_build_object('nombre', ${nombreDe('pd')}, 'motivo', d.declarada_motivo) END AS cierre_por,
@@ -133,7 +155,14 @@ SELECT d.id_declaracion::text AS id, d.numero, d.version, d.version_registro AS 
   LEFT JOIN persona.persona pa ON pa.id_persona = c.atraso_por
   LEFT JOIN persona.persona pd ON pd.id_persona = d.declarada_por
   LEFT JOIN persona.persona pc ON pc.id_persona = d.confirmada_por
- ORDER BY d.fecha, c.inicio, d.id_declaracion`;
+ ORDER BY ${ORDEN(sentido)}`;
+
+/** Lo contado en el banco, si no es lo declarado: se observa, no se confirma. */
+function qrDistinto({ qr_recibido, alumnos }: DeclaracionFila): { declarado: string; recibido: string } | null {
+  const declarado = sumar(alumnos, 'qr');
+  if (qr_recibido === null || aCentavos(qr_recibido) === declarado) return null;
+  return { declarado: aImporte(declarado), recibido: qr_recibido };
+}
 
 @Injectable()
 export class DeclaracionesLectura {
@@ -142,8 +171,14 @@ export class DeclaracionesLectura {
     private readonly pagosQr: PagosQrService,
   ) {}
 
-  async filas(db: Db, condicion: string, valores: unknown[], resto = ''): Promise<DeclaracionFila[]> {
-    return (await db.query(consulta(condicion, resto), valores)) as DeclaracionFila[];
+  async filas(
+    db: Db,
+    condicion: string,
+    valores: unknown[],
+    resto = '',
+    sentido: 'ASC' | 'DESC' = 'ASC',
+  ): Promise<DeclaracionFila[]> {
+    return (await db.query(consulta(condicion, resto, sentido), valores)) as DeclaracionFila[];
   }
 
   async fila(db: Db, id: string): Promise<DeclaracionFila> {
@@ -164,10 +199,17 @@ export class DeclaracionesLectura {
       db,
       referencias.filter((referencia): referencia is string => referencia !== null),
     );
-    return filas.map((fila) => this.vista(fila, sesion, cuentas, pagos));
+    const reales = await asientosReales(
+      db,
+      filas.flatMap(({ id_transaccion }) => id_transaccion ?? []),
+    );
+    return filas.map((fila) => ({
+      ...this.vista(fila, sesion, pagos),
+      asiento_propuesto: this.asiento(fila, cuentas, reales),
+    }));
   }
 
-  private vista(fila: DeclaracionFila, sesion: SesionContable, cuentas: CuentasDeCobro, pagos: Map<string, PagoQr>) {
+  private vista(fila: DeclaracionFila, sesion: SesionContable, pagos: Map<string, PagoQr>) {
     const { declarantes, id_transaccion, id_clase: _clase, ...declaracion } = fila;
     const abierta = fila.estado === 'POR_CONFIRMAR' || fila.estado === 'OBSERVADA';
     const suya = declarantes.includes(sesion.idPersona);
@@ -184,18 +226,43 @@ export class DeclaracionesLectura {
         pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
       })),
       id_asiento: id_transaccion,
-      asiento_propuesto: abierta ? this.propuesta(fila, cuentas) : null,
+      qr_no_coincide: abierta ? qrDistinto(fila) : null,
       rebaja_por_autorizar: aImporte(porAutorizar),
       acciones: abierta && sesion.confirma && !suya ? acciones : [],
     };
   }
 
-  /** Mientras no se cuenta el dinero, se propone como si llegara todo lo declarado. */
-  private propuesta(fila: DeclaracionFila, cuentas: CuentasDeCobro) {
-    const declarado = fila.alumnos.reduce((total, { efectivo }) => total + aCentavos(efectivo), 0) / 100;
-    const nombres = new Map(fila.alumnos.map(({ id, nombre }) => [id, nombre]));
-    const lineas = lineasDeDeclaracion(fila.alumnos, fila.tutor.id, fila.efectivo_recibido ?? declarado.toFixed(2));
+  /**
+   * El registrado, si ya se confirmó. Antes, el que saldría; ninguno si el QR contado no es el
+   * declarado: así no se puede confirmar, y mostrarlo diría que entró al banco lo que no entró.
+   */
+  private asiento(
+    fila: DeclaracionFila,
+    cuentas: CuentasDeCobro,
+    reales: Map<string, LineaReal[]>,
+  ): AsientoVisto | null {
+    if (fila.estado === 'RETIRADA') return null;
+    if (fila.estado !== 'CONFIRMADA') return qrDistinto(fila) ? null : this.propuesta(fila, cuentas);
+    const lineas = reales.get(fila.id_transaccion ?? '') ?? [];
     return {
+      definitivo: true,
+      fecha: fila.fecha_contable ?? fila.fecha,
+      contado: true,
+      lineas,
+      total: sumaDebe(lineas),
+    };
+  }
+
+  /** Mientras no se cuenta el dinero, se propone como si llegara todo lo declarado. */
+  private propuesta(fila: DeclaracionFila, cuentas: CuentasDeCobro): AsientoVisto {
+    const nombres = new Map(fila.alumnos.map(({ id, nombre }) => [id, nombre]));
+    const lineas = lineasDeDeclaracion(
+      fila.alumnos,
+      fila.tutor.id,
+      fila.efectivo_recibido ?? aImporte(sumar(fila.alumnos, 'efectivo')),
+    );
+    return {
+      definitivo: false,
       fecha: fila.fecha,
       contado: fila.efectivo_recibido !== null,
       lineas: lineas.map((linea) => ({
@@ -208,7 +275,7 @@ export class DeclaracionesLectura {
         debe: linea.debe,
         haber: linea.haber,
       })),
-      total: (lineas.reduce((total, { debe }) => total + aCentavos(debe), 0) / 100).toFixed(2),
+      total: sumaDebe(lineas),
     };
   }
 }

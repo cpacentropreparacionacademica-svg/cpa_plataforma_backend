@@ -30,6 +30,11 @@ export class ConfirmarDto {
   @EsImporte(QR)
   qr_recibido?: string | null;
 
+  /** Obligatorio si el efectivo contado no es el declarado. */
+  @IsOptional()
+  @EsMotivo('Escribe por qué el efectivo no coincide (de 3 a 200 letras).')
+  motivo_diferencia?: string | null;
+
   /** Solo si el periodo de la clase ya se cerró: con qué fecha se asienta. */
   @IsOptional()
   @EsFecha('La fecha contable no es válida.')

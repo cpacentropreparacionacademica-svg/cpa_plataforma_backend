@@ -222,8 +222,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     await manager.query(`SELECT set_config('cpa.motivo', $1, true)`, [motivo]);
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
-          SET estado = 'POR_CONFIRMAR', efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL, confirmada_por = NULL,
-              confirmada_en = NULL, fecha_contable = NULL, id_transaccion = NULL, id_usuario_modificacion = $2
+          SET estado = 'POR_CONFIRMAR', efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL, motivo_diferencia = NULL,
+              confirmada_por = NULL,              confirmada_en = NULL, fecha_contable = NULL, id_transaccion = NULL, id_usuario_modificacion = $2
         WHERE id_declaracion = $1`,
       [id, idPersona],
     );

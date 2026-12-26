@@ -34,10 +34,16 @@ export class BandejaService {
 
   async listar(usuario: AuthUser | undefined, query: Record<string, unknown>) {
     const sesion = await sesionContable(this.dataSource, usuario);
-    const { condicion, valores } = this.filtros(query);
+    const { condicion, valores, sentido } = this.filtros(query);
     const { limit, offset } = leerPaginacion(query);
     const [filas, [resumen], cuentas] = await Promise.all([
-      this.lectura.filas(this.dataSource, condicion, valores, `LIMIT ${Math.min(limit, 100)} OFFSET ${offset}`),
+      this.lectura.filas(
+        this.dataSource,
+        condicion,
+        valores,
+        `LIMIT ${Math.min(limit, 100)} OFFSET ${offset}`,
+        sentido,
+      ),
       this.dataSource.query(
         `SELECT ${AHORA_INSTANTE} AS ahora, (SELECT COUNT(*)::int FROM contabilidad.declaracion_cobro d WHERE ${condicion}) AS total,
                 COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
@@ -124,6 +130,7 @@ export class BandejaService {
       }
       partes.push(CON_REBAJA('d', query.rebaja === 'SI' ? 'descuento + r.por_autorizar' : 'por_autorizar'));
     }
-    return { condicion: partes.join(' AND '), valores };
+    const pendientes = estados.some((estado) => ESTADOS.indexOf(estado) < 2);
+    return { condicion: partes.join(' AND '), valores, sentido: pendientes ? ('ASC' as const) : ('DESC' as const) };
   }
 }

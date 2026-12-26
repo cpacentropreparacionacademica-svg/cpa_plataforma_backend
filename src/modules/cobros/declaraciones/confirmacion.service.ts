@@ -25,6 +25,7 @@ import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from '.
 import {
   DeclaracionesLectura,
   DeclaracionFila,
+  motivoDeDiferencia,
   paquetesSinConfirmar,
   rebajaPendiente,
   SesionContable,
@@ -200,6 +201,7 @@ export class ConfirmacionService {
         `Se declararon Bs ${aImporte(qr)} por QR y en el banco hay Bs ${aImporte(aCentavos(contado.qr))}. Obsérvala para que el tutor la corrija.`,
       );
     }
+    const motivo = motivoDeDiferencia(fila, contado.efectivo, cuerpo.motivo_diferencia);
     const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
     await bloquearAlumnos(
       manager,
@@ -262,9 +264,10 @@ export class ConfirmacionService {
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'CONFIRMADA', observacion = NULL, efectivo_recibido = $2, qr_recibido = $3, contada_por = $4,
-              confirmada_por = $4, confirmada_en = now(), fecha_contable = $5, id_transaccion = $6, id_usuario_modificacion = $4
+              confirmada_por = $4, confirmada_en = now(), fecha_contable = $5, id_transaccion = $6, id_usuario_modificacion = $4,
+              motivo_diferencia = $7
         WHERE id_declaracion = $1`,
-      [fila.id, contado.efectivo, contado.qr, sesion.idPersona, fecha, idTransaccion],
+      [fila.id, contado.efectivo, contado.qr, sesion.idPersona, fecha, idTransaccion, motivo],
     );
   }
 

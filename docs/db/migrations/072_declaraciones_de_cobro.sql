@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS contabilidad.declaracion_cobro (
   efectivo_recibido       numeric(12,2) CHECK (efectivo_recibido >= 0),
   qr_recibido             numeric(12,2) CHECK (qr_recibido >= 0),
   contada_por             bigint,
+  motivo_diferencia       varchar(200),
   confirmada_por          bigint,
   confirmada_en           timestamptz,
   fecha_contable          date,
@@ -129,11 +130,13 @@ CREATE TABLE IF NOT EXISTS contabilidad.declaracion_cobro (
   CONSTRAINT ck_declaracion_confirmada CHECK (CASE WHEN estado = 'CONFIRMADA'
     THEN num_nonnulls(confirmada_por, confirmada_en, fecha_contable, efectivo_recibido) = 4 AND confirmada_por <> declarada_por
     ELSE num_nonnulls(confirmada_por, confirmada_en, fecha_contable, id_transaccion) = 0 END),
+  CONSTRAINT ck_declaracion_diferencia CHECK (motivo_diferencia IS NULL OR (estado = 'CONFIRMADA' AND length(btrim(motivo_diferencia)) >= 3)),
   CONSTRAINT ck_declaracion_observada CHECK ((estado = 'OBSERVADA') = (observacion IS NOT NULL))
 );
 COMMENT ON TABLE contabilidad.declaracion_cobro IS
   'Lo cobrado en una clase según el tutor, hasta que contabilidad lo confirma. Es una propuesta: no es un asiento.';
 COMMENT ON COLUMN contabilidad.declaracion_cobro.efectivo_recibido IS 'Lo que contó contabilidad. Nulo: todavía no se contó.';
+COMMENT ON COLUMN contabilidad.declaracion_cobro.motivo_diferencia IS 'Por qué se confirmó con más o menos efectivo del declarado.';
 COMMENT ON COLUMN contabilidad.declaracion_cobro.id_transaccion IS 'Vacío en una confirmada: no había importe que asentar.';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_declaracion_por_cita ON contabilidad.declaracion_cobro (id_cita) WHERE estado <> 'RETIRADA';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_declaracion_transaccion ON contabilidad.declaracion_cobro (id_transaccion);
@@ -275,7 +278,7 @@ BEGIN
     INSERT INTO contabilidad.declaracion_evento
       (id_declaracion, tipo, version, id_usuario, motivo, efectivo_recibido, qr_recibido, id_transaccion)
     VALUES (NEW.id_declaracion, v_tipo, NEW.version, COALESCE(NEW.id_usuario_modificacion, NEW.id_usuario_creador),
-      CASE v_tipo WHEN 'OBSERVADA' THEN NEW.observacion
+      CASE v_tipo WHEN 'OBSERVADA' THEN NEW.observacion WHEN 'CONFIRMADA' THEN NEW.motivo_diferencia
                   WHEN 'DEVUELTA' THEN left(NULLIF(current_setting('cpa.motivo', true), ''), 300)
                   WHEN 'DECLARADA' THEN NEW.declarada_motivo WHEN 'CORREGIDA' THEN NEW.declarada_motivo END,
       NEW.efectivo_recibido, NEW.qr_recibido, CASE v_tipo WHEN 'DEVUELTA' THEN OLD.id_transaccion ELSE NEW.id_transaccion END);
@@ -292,6 +295,30 @@ CREATE OR REPLACE TRIGGER trg_historial_inmutable BEFORE UPDATE OR DELETE ON con
 
 SELECT seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass)
   FROM unnest(ARRAY['pago_qr', 'pago_qr_parte', 'declaracion_cobro', 'declaracion_alumno', 'declaracion_evento']) AS t;
+
+-- Se confirma lo contado: el QR tiene que ser el declarado, porque es lo que entra al banco en el
+-- asiento, y si el efectivo no coincide queda escrito por qué.
+CREATE OR REPLACE FUNCTION contabilidad.fn_exigir_contado()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_efectivo numeric;
+  v_qr numeric;
+BEGIN
+  SELECT COALESCE(SUM(a.efectivo), 0), COALESCE(SUM(a.qr), 0) INTO v_efectivo, v_qr
+    FROM contabilidad.declaracion_alumno a WHERE a.id_declaracion = NEW.id_declaracion AND a.version = NEW.version;
+  IF NEW.qr_recibido <> v_qr THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_declaracion_qr',
+      MESSAGE = format('Se declararon Bs %s por QR y se contaron Bs %s: la declaración no se confirma.', v_qr, NEW.qr_recibido);
+  END IF;
+  IF NEW.efectivo_recibido <> v_efectivo AND NEW.motivo_diferencia IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_declaracion_motivo_diferencia',
+      MESSAGE = format('Se declararon Bs %s en efectivo y se contaron Bs %s: escribe por qué.', v_efectivo, NEW.efectivo_recibido);
+  END IF;
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_declaracion_contado BEFORE UPDATE ON contabilidad.declaracion_cobro
+  FOR EACH ROW WHEN (NEW.estado = 'CONFIRMADA' AND OLD.estado IS DISTINCT FROM NEW.estado)
+  EXECUTE FUNCTION contabilidad.fn_exigir_contado();
 
 -- Clase cerrada y declaración van juntas o no va ninguna. Protege también mientras se actualiza el
 -- servidor: la versión anterior cerraba sin declarar, y aquí se le rechaza en vez de perderse.

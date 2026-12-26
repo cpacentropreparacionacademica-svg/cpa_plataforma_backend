@@ -37,7 +37,9 @@ Con paquete, el ingreso es lo que costaron esas horas, no la tarifa del día: as
 ## Reglas
 
 - Cobrar de menos es deuda. La rebaja es la acordada con el alumno y vive en `cita_estudiante`; lo que pasa del límite (`agenda_regla.rebaja_maxima_porcentaje`) queda en `por_autorizar` y la declaración no se confirma hasta que otra persona de administración lo aprueba (descuento) o lo rechaza (deuda). Quien la acordó no decide, tampoco administración. No cambia el pago al tutor.
-- El QR que no coincide se observa; nunca se confirma por otro importe.
+- El QR que no coincide se observa; nunca se confirma por otro importe. Mientras tanto no hay asiento que mostrar (`qr_no_coincide`).
+- Confirmar con más o menos efectivo del declarado exige `motivo_diferencia`; también lo exige la base.
+- Una declaración confirmada muestra el asiento que quedó en los libros (`declaraciones/asiento-real.ts`), no uno recalculado.
 - Un paquete se vende sin asiento y queda por confirmar. Sus horas ya se reservan, pero la clase no se confirma antes que él. Quien lo vendió o corrigió no lo confirma. Observado, no admite más reservas.
 - Lo que cobra un cajero entra a su caja al vender. Confirmar no la toca; corregir y anular dejan otro movimiento.
 - Un pago por QR se reparte entre clases, paquetes y recibos sin pasar de su total (`pagos-qr/reparto-qr.ts`; la base lo repite). Sin total escrito, el pago es lo declarado. Lo escrito solo lo corrige contabilidad.
@@ -70,7 +72,7 @@ Para la lista de control del cierre de gestión: `$1` primer día, `$2` último 
 <!-- control -->
 
 ```sql
-SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0) AS importe,
+SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0)::numeric(14,2) AS importe,
        (ARRAY_AGG(x.numero ORDER BY x.fecha, x.numero))[1:5] AS ejemplos
   FROM (SELECT d.numero, d.fecha,
                (SELECT COALESCE(SUM(a.efectivo + a.qr), 0) FROM contabilidad.declaracion_alumno a

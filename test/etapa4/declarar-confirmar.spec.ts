@@ -126,7 +126,9 @@ describe('Bandeja del contador', () => {
     expect(contada.asiento_propuesto.lineas).toContainEqual(
       expect.objectContaining({ concepto: 'CXC_TUTOR', debe: '5.00' }),
     );
-    await s.contaOk(`declaraciones/${declarada.id}/confirmar`, { version_fila: contada.version_fila });
+    await s.contaOk(`declaraciones/${declarada.id}/confirmar`, {
+      ...{ version_fila: contada.version_fila, motivo_diferencia: 'Faltó un billete' },
+    });
     expect(await s.saldo(`1.1.02.02.T${s.tutorAna}`)).toBe('5.00');
   });
 
