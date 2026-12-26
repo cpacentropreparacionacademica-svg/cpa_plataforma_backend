@@ -1,4 +1,5 @@
 import { MENSAJES_COBROS } from './database-error-mensajes-cobros';
+import { MENSAJES_DE_COMPRAS } from './database-error-mensajes-compras';
 
 /**
  * Mensajes para las restricciones que una persona puede provocar desde la pantalla.
@@ -15,6 +16,7 @@ export interface MensajeRestriccion {
 }
 
 export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
+  ...MENSAJES_DE_COMPRAS,
   // Reglas que ya redactan su propio mensaje en la base: solo se clasifican.
   ck_declaraciones_pendientes: { code: 'DECLARACIONES_PENDIENTES', status: 409, field: 'motivo_pendientes' },
   ck_periodo_abierto: { code: 'PERIODO_CERRADO', status: 409, field: 'fecha_transaccion' },

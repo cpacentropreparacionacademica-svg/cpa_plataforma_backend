@@ -34,7 +34,7 @@ export class CajasSinCerrarService {
       this.dataSource.query(`SELECT COUNT(*)::int AS total FROM (${cajas}) c`, valores),
       this.dataSource.query(
         `SELECT c.fecha::text AS fecha, c.cajero AS id_cajero, ${nombre('ca')} AS cajero, c.id_tienda, ti.nombre AS tienda,
-                c.ventas, c.anulaciones, c.efectivo, c.qr, ${hora('c.ultimo')} AS ultimo_movimiento,
+                c.ventas, c.anulaciones, c.salidas, c.efectivo_salidas, c.efectivo, c.qr, ${hora('c.ultimo')} AS ultimo_movimiento,
                 (SELECT r.numero FROM contabilidad.cierre_caja r
                   WHERE r.id_cajero = c.cajero AND r.id_tienda = c.id_tienda AND r.fecha = c.fecha
                   ORDER BY r.id_cierre DESC LIMIT 1) AS reabierto

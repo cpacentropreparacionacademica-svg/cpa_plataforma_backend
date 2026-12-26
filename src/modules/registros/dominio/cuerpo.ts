@@ -167,6 +167,13 @@ export class Cuerpo {
   }
 }
 
+/**
+ * Lo que solo falta si la pantalla abierta es la de antes: ahí no hay dónde elegirlo, así que se dice
+ * qué hacer en vez de pedir un dato que la persona no ve.
+ */
+export const PANTALLA_ANTERIOR =
+  'Esta tarea cambió y ahora pregunta algo más. No se guardó nada: vuelve a cargar la página en unos minutos y regístralo de nuevo.';
+
 const vacio = (valor: unknown) =>
   valor === undefined || valor === null || (typeof valor === 'string' && valor.trim() === '');
 const esObjeto = (valor: unknown): valor is Fila =>

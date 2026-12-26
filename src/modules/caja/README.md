@@ -15,6 +15,8 @@ Vender y anular son procesos de contabilidad. Aquí el cajero ve lo suyo y cierr
 
 La venta y la anulación toman el turno compartido con un trigger, así que vale para cualquier camino que las escriba. Un movimiento que no está entre los contados es posterior: se deduce, no se anota.
 
+El efectivo de la caja con el que se pagó una compra o una deuda (`caja_salida`) aparece como `SALIDA`, y como `DEVOLUCION` si ese pago se anula. Toma el mismo turno.
+
 Un cierre no se edita. Se revisa, y vuelve a pedir revisión si aparecen más movimientos posteriores. O se reabre con motivo: queda como `REABIERTO` y el cajero cierra con otro documento. Reabrir es solo de dirección, como los periodos. Nadie revisa ni reabre su propia caja.
 
 `cierres-caja/sin-cerrar` lista las cajas con movimientos y sin cierre vigente, por día. Sale de los movimientos: nadie la mantiene.

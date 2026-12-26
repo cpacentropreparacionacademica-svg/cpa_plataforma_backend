@@ -200,7 +200,7 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     titulo: 'Inventario igual a la contabilidad',
     nivel: 'ADVIERTE',
     mensaje:
-      'El valor de la mercadería no coincide hoy con su cuenta contable. Las compras de mercadería no generan asiento: regístralo como ajuste.',
+      'El valor de la mercadería no coincide hoy con su cuenta contable. Mira de dónde sale la diferencia en «Inventario y contabilidad».',
     sql: `SELECT (ROUND(i.valor, 2) <> l.valor)::int AS cantidad, ROUND(i.valor, 2) - l.valor AS importe
             FROM (SELECT COALESCE(SUM(valor_total), 0) AS valor FROM inventario.v_stock_bien WHERE es_producto_tienda) i,
                  (SELECT COALESCE(SUM(m.debe - m.haber), 0) AS valor FROM contabilidad.v_movimiento_contable m

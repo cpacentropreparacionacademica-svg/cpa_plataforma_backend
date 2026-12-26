@@ -8,6 +8,7 @@ import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { PersonaVisibleService } from '../../common/services/persona-visible.service';
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
+import { assertAltaSinAsiento } from './alta-sin-asiento.util';
 import { assertDocumentoEditable, assertSinCamposDelSistema } from './documentos-protegidos.util';
 import { assertImportPermission } from './import-permission.util';
 
@@ -36,6 +37,7 @@ export class CrudService {
     this.assertWriteAllowedForSmoke('POST', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId);
     assertSinCamposDelSistema(resource, payload, 'crear');
+    await assertAltaSinAsiento(this.permissions, resource, [payload], authUserId);
     const data = await this.repository.create(resource, payload, authUserId);
     await this.provisionAccountingAccountsAfterCreate(resource, data, authUserId);
     return { success: true, message: 'Registro creado correctamente.', data };
@@ -50,6 +52,7 @@ export class CrudService {
       await this.assertSecurityWriteAllowed(resource, item, authUserId);
       assertSinCamposDelSistema(resource, item, 'crear');
     }
+    await assertAltaSinAsiento(this.permissions, resource, items, authUserId);
     const data = await this.repository.createMany(resource, items, authUserId);
     for (const row of data) {
       await this.provisionAccountingAccountsAfterCreate(resource, row, authUserId);

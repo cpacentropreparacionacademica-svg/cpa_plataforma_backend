@@ -3,6 +3,15 @@ import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { etiquetaCampo } from '../../common/utils/database-error-mensajes';
 import { ResourceConfig } from '../resource-registry';
 
+const DE_DOCUMENTO = [
+  'numero',
+  'id_transaccion',
+  'estado',
+  'id_transaccion_anulacion',
+  'motivo_anulacion',
+  'anulado_en',
+  'anulado_por',
+];
 const REVERTIR =
   'Un asiento contabilizado no se edita ni se elimina. Reviértelo con la opción «Anular» y registra uno nuevo.';
 const ANULAR_VENTA =
@@ -22,7 +31,10 @@ const LIQUIDACION = ['contabilidad.pago_tutor', 'contabilidad.pago_tutor_detalle
 
 /** Campos que solo fija el proceso que genera el documento. */
 const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
-  'inventario.movimiento_detalle': ['id_transaccion', 'id_movimiento_origen', 'costo_total'],
+  'inventario.movimiento_detalle': ['id_transaccion', 'id_movimiento_origen', 'costo_total', 'id_ajuste'],
+  'inventario.bien_lote': ['costo_compra_total'],
+  'deuda.deuda': [...DE_DOCUMENTO, 'motivo', 'id_cuenta_pasivo', 'id_cuenta_amortizacion'],
+  'deuda.pago': [...DE_DOCUMENTO, 'medio'],
   'administracion.empleado_registro_pago': ['id_transaccion', 'estado_pago'],
   // Una ficha no cambia de dueño: con ella cambiarían de manos el acceso y los pagos.
   'administracion.empleado': ['id_persona'],

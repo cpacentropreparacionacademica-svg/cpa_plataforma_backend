@@ -16,9 +16,14 @@ export const DESDE_CIERRE = `contabilidad.cierre_caja c
 
 export const REQUIERE_REVISION = `(c.estado = 'CERRADO' OR (c.estado = 'REVISADO' AND pos.cantidad <> c.posteriores_revisados))`;
 
+/** Efectivo con que se pagó una compra o una deuda, y el que volvió al anularla. */
+const SALIDAS = `('SALIDA', 'DEVOLUCION')`;
+
 /** Lo que suma una caja. El alias de `v_movimiento_caja` es `m`. */
 export const TOTALES = `COUNT(*) FILTER (WHERE m.tipo = 'COBRO')::int AS ventas,
   COUNT(*) FILTER (WHERE m.tipo = 'ANULACION')::int AS anulaciones,
+  COUNT(*) FILTER (WHERE m.tipo IN ${SALIDAS})::int AS salidas,
+  COALESCE(SUM(m.efectivo) FILTER (WHERE m.tipo IN ${SALIDAS}), 0)::numeric(14,2) AS efectivo_salidas,
   COALESCE(SUM(m.efectivo), 0)::numeric(14,2) AS efectivo, COALESCE(SUM(m.qr), 0)::numeric(14,2) AS qr`;
 
 export const COLUMNAS_CIERRE: Record<string, string> = {
@@ -32,6 +37,9 @@ export const COLUMNAS_CIERRE: Record<string, string> = {
   anulaciones: 'c.anulaciones',
   fondo_cambio: 'c.fondo_cambio',
   efectivo_cobrado: 'c.efectivo_cobrado',
+  // Ya está restado de `efectivo_cobrado`: se muestra para que el cajero entienda la cuenta.
+  efectivo_salidas: `(SELECT COALESCE(SUM(d.efectivo), 0)::numeric(14,2) FROM contabilidad.cierre_caja_movimiento d
+     WHERE d.id_cierre = c.id_cierre AND d.tipo IN ${SALIDAS})`,
   efectivo_esperado: 'c.efectivo_esperado',
   qr_esperado: 'c.qr_esperado',
   efectivo_contado: 'c.efectivo_contado',
