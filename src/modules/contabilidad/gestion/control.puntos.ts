@@ -1,0 +1,187 @@
+/**
+ * Lo que el sistema comprueba antes de cerrar una gestión.
+ *
+ * Cada consulta recibe `$1` = primer día y `$2` = último día, y devuelve una fila con `cantidad`,
+ * `importe` (opcional) y `ejemplos` (opcional, hasta 5 textos). Cantidad 0 = todo bien.
+ */
+export interface PuntoAutomatico {
+  codigo: string;
+  titulo: string;
+  nivel: 'BLOQUEA' | 'ADVIERTE';
+  /** Qué hacer cuando hay pendientes. */
+  mensaje: string;
+  sql: string;
+  /** Tablas o vistas que tienen que existir. Las de citas y cobros pueden no estar todavía. */
+  requiere?: string[];
+}
+
+const EJEMPLOS = (texto: string, orden: string) => `(ARRAY_AGG(${texto} ORDER BY ${orden}))[1:5] AS ejemplos`;
+const ACTIVA = (alias: string) => `lower(COALESCE(${alias}.estado_registro, 'activo')) = 'activo'`;
+
+export const PUNTOS: readonly PuntoAutomatico[] = [
+  {
+    codigo: 'GESTION_ANTERIOR_ABIERTA',
+    titulo: 'Gestión anterior cerrada',
+    nivel: 'BLOQUEA',
+    mensaje: 'Primero hay que cerrar la gestión anterior.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS('anio::text', 'anio')}
+            FROM contabilidad.gestion_contable WHERE fecha_fin < $1::date AND estado <> 'CERRADA' AND $2::date IS NOT NULL`,
+  },
+  {
+    codigo: 'MESES_ABIERTOS',
+    titulo: 'Meses cerrados',
+    nivel: 'BLOQUEA',
+    mensaje: 'Cierra estos meses en orden. El último puede quedar abierto: lo cierra la gestión.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS('codigo', 'fecha_inicio')} FROM contabilidad.periodo_contable p
+           WHERE fecha_inicio >= $1::date AND fecha_fin < $2::date AND estado <> 'CERRADO' AND ${ACTIVA('p')}`,
+  },
+  {
+    codigo: 'ASIENTOS_DESCUADRADOS',
+    titulo: 'Asientos completos y cuadrados',
+    nivel: 'BLOQUEA',
+    mensaje: 'Hay asientos descuadrados o sin líneas. Corrígelos antes de cerrar.',
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(ABS(d.diferencia)), 0) AS importe, ${EJEMPLOS("concat('Asiento ', d.id)", 'd.id')}
+            FROM (SELECT t.id_transaccion AS id, COALESCE(SUM(m.debe - m.haber), 0) AS diferencia
+                    FROM contabilidad.transaccion t LEFT JOIN contabilidad.transaccion_movimiento_cuenta m
+                      ON m.id_transaccion = t.id_transaccion AND ${ACTIVA('m')}
+                   WHERE t.fecha_transaccion BETWEEN $1::date AND $2::date AND ${ACTIVA('t')}
+                   GROUP BY 1 HAVING COALESCE(SUM(m.debe - m.haber), 0) <> 0 OR COUNT(m.id_movimiento) < 2) d`,
+  },
+  {
+    codigo: 'LIBRO_NO_COINCIDE',
+    titulo: 'El libro diario suma lo mismo que los asientos',
+    nivel: 'BLOQUEA',
+    mensaje: 'Los reportes no suman lo mismo que los asientos registrados. Avisa a soporte.',
+    sql: `SELECT (a.suma <> l.suma)::int AS cantidad, a.suma - l.suma AS importe
+            FROM (SELECT COALESCE(SUM(m.debe), 0) AS suma FROM contabilidad.transaccion_movimiento_cuenta m
+                    JOIN contabilidad.transaccion t USING (id_transaccion)
+                   WHERE t.fecha_transaccion BETWEEN $1::date AND $2::date AND ${ACTIVA('t')} AND ${ACTIVA('m')}) a,
+                 (SELECT COALESCE(SUM(debe), 0) AS suma FROM contabilidad.v_movimiento_contable
+                   WHERE fecha_transaccion BETWEEN $1::date AND $2::date) l`,
+  },
+  {
+    codigo: 'CUENTAS_INACTIVAS',
+    titulo: 'Cuentas con saldo activas',
+    nivel: 'BLOQUEA',
+    mensaje: 'Estas cuentas tienen saldo y están inactivas: actívalas o traslada su saldo con un ajuste.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat(c.codigo, ' ', c.nombre_cuenta)", 'c.codigo')}
+            FROM contabilidad.fn_saldos_de_gestion($1::date, $2::date) s JOIN contabilidad.cuenta c USING (id_cuenta)
+            JOIN contabilidad.grupo_cuenta g USING (id_grupo_cuenta) WHERE NOT (${ACTIVA('c')} AND ${ACTIVA('g')})`,
+  },
+  {
+    codigo: 'COBROS_OBSERVADOS',
+    titulo: 'Cobros observados resueltos',
+    nivel: 'BLOQUEA',
+    mensaje: 'Hay cobros observados que el tutor todavía no corrigió.',
+    requiere: ['contabilidad.declaracion_cobro'],
+    sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
+           WHERE estado = 'OBSERVADA' AND fecha BETWEEN $1::date AND $2::date`,
+  },
+  {
+    codigo: 'AUXILIARES',
+    titulo: 'Saldos de alumnos y tutores iguales al mayor',
+    nivel: 'BLOQUEA',
+    mensaje: 'Lo que se debe por persona no coincide con su cuenta contable.',
+    requiere: ['contabilidad.v_cuadre_auxiliares'],
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(ABS(diferencia)), 0) AS importe, ${EJEMPLOS("concat(codigo, ' ', nombre)", 'codigo')}
+            FROM contabilidad.v_cuadre_auxiliares WHERE diferencia <> 0 AND entidad_tipo <> 'SIN_TITULAR' AND $1::date <= $2::date`,
+  },
+  {
+    codigo: 'SIN_APERTURA',
+    titulo: 'Balance de apertura registrado',
+    nivel: 'ADVIERTE',
+    mensaje: 'La gestión no tiene balance de apertura.',
+    sql: `SELECT (COUNT(*) = 0)::int AS cantidad FROM contabilidad.asiento_de_gestion a JOIN contabilidad.gestion_contable g USING (id_gestion)
+           WHERE g.fecha_inicio = $1::date AND g.fecha_fin = $2::date AND a.vigente AND a.clase IN ('APERTURA_INICIAL', 'APERTURA')`,
+  },
+  {
+    codigo: 'MOVIMIENTOS_ANTERIORES',
+    titulo: 'Sin movimientos antes de la apertura',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay asientos con fecha anterior al balance de apertura: podrían estar contados dos veces.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat('Asiento ', t.id_transaccion, ' del ', to_char(t.fecha_transaccion, 'DD/MM/YYYY'))", 't.fecha_transaccion')}
+            FROM contabilidad.transaccion t
+            JOIN (SELECT o.fecha_transaccion AS fecha FROM contabilidad.asiento_de_gestion a JOIN contabilidad.transaccion o USING (id_transaccion)
+                    JOIN contabilidad.gestion_contable g USING (id_gestion)
+                   WHERE a.vigente AND a.clase = 'APERTURA_INICIAL' AND g.fecha_inicio = $1::date AND g.fecha_fin = $2::date) ap
+              ON t.fecha_transaccion < ap.fecha
+           WHERE ${ACTIVA('t')} AND NOT EXISTS (SELECT 1 FROM contabilidad.asiento_de_gestion x WHERE x.id_transaccion = t.id_transaccion)`,
+  },
+  {
+    codigo: 'CLASES_ABIERTAS',
+    titulo: 'Clases cerradas',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay clases sin cerrar: su ingreso no está registrado.',
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS("concat('Clase del ', to_char(c.hora_llegada, 'DD/MM/YYYY'))", 'c.hora_llegada')}
+            FROM servicios_educativos.clase_por_hora c
+           WHERE c.estado_operativo = 'ABIERTA' AND ${ACTIVA('c')} AND c.hora_llegada >= $1::date AND c.hora_llegada < $2::date + 1`,
+  },
+  {
+    codigo: 'CITAS_SIN_RESOLVER',
+    titulo: 'Clases del calendario resueltas',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay clases del calendario programadas o en curso que nadie cerró ni canceló.',
+    requiere: ['servicios_educativos.cita'],
+    sql: `SELECT COUNT(*)::int AS cantidad FROM servicios_educativos.cita c
+           WHERE c.estado IN ('PROGRAMADA', 'EN_CURSO') AND ${ACTIVA('c')} AND c.inicio >= $1::date AND c.inicio < $2::date + 1`,
+  },
+  {
+    codigo: 'COBROS_POR_CONFIRMAR',
+    titulo: 'Cobros confirmados',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay cobros declarados que nadie confirmó. Si cierras así, se asentarán en la gestión siguiente.',
+    requiere: ['contabilidad.declaracion_cobro'],
+    sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
+           WHERE estado = 'POR_CONFIRMAR' AND fecha BETWEEN $1::date AND $2::date`,
+  },
+  {
+    codigo: 'CAJAS_SIN_CERRAR',
+    titulo: 'Cajas cerradas',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay cajas que movieron dinero y nadie cerró.',
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(d.total), 0) AS importe, ${EJEMPLOS("to_char(d.fecha, 'DD/MM/YYYY')", 'd.fecha')}
+            FROM (SELECT m.fecha, m.cajero, m.id_tienda, SUM(m.efectivo + m.qr) AS total FROM contabilidad.v_movimiento_caja m
+                   WHERE m.id_cierre IS NULL AND m.cajero IS NOT NULL AND m.id_tienda IS NOT NULL AND m.fecha BETWEEN $1::date AND $2::date
+                   GROUP BY 1, 2, 3) d`,
+  },
+  {
+    codigo: 'LIQUIDACIONES_EN_BORRADOR',
+    titulo: 'Liquidaciones de tutores registradas',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay liquidaciones de tutores en borrador: lo que se les debe no está en la contabilidad.',
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(p.total), 0) AS importe FROM contabilidad.pago_tutor p
+           WHERE p.estado_pago = 'BORRADOR' AND ${ACTIVA('p')}
+             AND (p.periodo_inicio AT TIME ZONE 'America/La_Paz')::date BETWEEN $1::date AND $2::date`,
+  },
+  {
+    codigo: 'SALDOS_SIN_TITULAR',
+    titulo: 'Saldos por cobrar y pagar con titular',
+    nivel: 'ADVIERTE',
+    mensaje: 'Hay saldos por cobrar o por pagar en cuentas que no son de nadie.',
+    requiere: ['contabilidad.v_cuadre_auxiliares'],
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(ABS(mayor)), 0) AS importe, ${EJEMPLOS("concat(codigo, ' ', nombre)", 'codigo')}
+            FROM contabilidad.v_cuadre_auxiliares WHERE entidad_tipo = 'SIN_TITULAR' AND $1::date <= $2::date`,
+  },
+  {
+    codigo: 'INVENTARIO',
+    titulo: 'Inventario igual a la contabilidad',
+    nivel: 'ADVIERTE',
+    mensaje:
+      'El valor de la mercadería no coincide hoy con su cuenta contable. Las compras de mercadería no generan asiento: regístralo como ajuste.',
+    sql: `SELECT (ROUND(i.valor, 2) <> l.valor)::int AS cantidad, ROUND(i.valor, 2) - l.valor AS importe
+            FROM (SELECT COALESCE(SUM(valor_total), 0) AS valor FROM inventario.v_stock_bien WHERE es_producto_tienda) i,
+                 (SELECT COALESCE(SUM(m.debe - m.haber), 0) AS valor FROM contabilidad.v_movimiento_contable m
+                   WHERE $1::date <= $2::date AND m.id_cuenta IN (SELECT id_cuenta FROM contabilidad.configuracion_cuenta_operativa
+                          WHERE codigo = 'EXISTENCIAS_PRODUCTO_TIENDA')) l`,
+  },
+  {
+    codigo: 'CAJA_EN_NEGATIVO',
+    titulo: 'Caja y bancos sin saldo negativo',
+    nivel: 'ADVIERTE',
+    mensaje: 'Una cuenta de efectivo o banco quedó en negativo: falta un ingreso o sobra un pago.',
+    sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(s.saldo), 0) AS importe, ${EJEMPLOS("concat(c.codigo, ' ', c.nombre_cuenta)", 'c.codigo')}
+            FROM contabilidad.fn_saldos_de_gestion($1::date, $2::date) s JOIN contabilidad.cuenta c USING (id_cuenta)
+           WHERE s.saldo < 0 AND s.id_cuenta IN (SELECT id_cuenta FROM contabilidad.configuracion_cuenta_operativa
+                                                  WHERE codigo LIKE 'CANAL\\_%')`,
+  },
+];
