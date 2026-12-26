@@ -50,6 +50,7 @@ ALTER TABLE contabilidad.pago_tutor
   ADD COLUMN IF NOT EXISTS id_transaccion_devengo bigint REFERENCES contabilidad.transaccion (id_transaccion),
   ADD COLUMN IF NOT EXISTS id_transaccion_pago bigint REFERENCES contabilidad.transaccion (id_transaccion),
   ADD COLUMN IF NOT EXISTS id_usuario_creador bigint,
+  ADD COLUMN IF NOT EXISTS id_usuario_modificacion bigint,
   ADD COLUMN IF NOT EXISTS id_usuario_aprobacion bigint,
   ADD COLUMN IF NOT EXISTS id_usuario_pago bigint;
 ALTER TABLE contabilidad.pago_tutor DROP CONSTRAINT IF EXISTS ck_pago_tutor_liquidacion;
