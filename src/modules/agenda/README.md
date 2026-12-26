@@ -4,15 +4,15 @@ Citas de uno o varios alumnos, series, choques, dictado y calendario por rango. 
 
 ## Quién guarda qué
 
-| Tabla | Verdad que guarda |
-|---|---|
-| `cita` | Cuándo, dónde, con quién y en qué estado. `version_registro` sube con cualquier cambio |
-| `cita_estudiante` | Precio congelado, descuento, asistencia y cargo de cada alumno |
-| `clase_por_hora` | La clase **dictada**: horas reales. Nace al iniciar, una sola por cita, y de ahí se paga al tutor. No repite precios ni alumnos |
-| `agenda_ocupacion` | Quién está ocupado. La derivan triggers de `cita`, `cita_estudiante` y `clase_curso`; `ex_agenda_ocupacion` impide el choque |
-| `cita_evento` | Historial. Solo se agrega |
-| `cita_operacion` | Antes y después de cada operación, para deshacerla |
-| `cita_cierre` | Hora en que se abrió el cierre, borrador y lo declarado al enviar |
+| Tabla              | Verdad que guarda                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `cita`             | Cuándo, dónde, con quién y en qué estado. `version_registro` sube con cualquier cambio                                          |
+| `cita_estudiante`  | Precio congelado, descuento, asistencia y cargo de cada alumno                                                                  |
+| `clase_por_hora`   | La clase **dictada**: horas reales. Nace al iniciar, una sola por cita, y de ahí se paga al tutor. No repite precios ni alumnos |
+| `agenda_ocupacion` | Quién está ocupado. La derivan triggers de `cita`, `cita_estudiante` y `clase_curso`; `ex_agenda_ocupacion` impide el choque    |
+| `cita_evento`      | Historial. Solo se agrega                                                                                                       |
+| `cita_operacion`   | Antes y después de cada operación, para deshacerla                                                                              |
+| `cita_cierre`      | Hora en que se abrió el cierre, borrador y lo declarado al enviar                                                               |
 
 ## Cómo escribe
 

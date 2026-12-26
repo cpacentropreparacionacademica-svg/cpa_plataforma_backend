@@ -34,6 +34,7 @@ export interface Fila {
   cierre_por: object | null;
   reprogramacion: object | null;
   ya_termino: boolean;
+  de_otro_dia: boolean;
 }
 
 const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
@@ -49,7 +50,7 @@ export const AHORA_INSTANTE = instante(`(${AHORA} AT TIME ZONE 'America/La_Paz')
  * La cita tal como sale de la API. `condicion` elige cuáles; `$1` son los valores.
  * Una sola consulta: 300 citas con sus alumnos y totales de serie.
  */
-const consulta = (condicion: string) => `
+const consulta = (condicion: string, deLaSerie: string) => `
 WITH ahora AS MATERIALIZED (SELECT ${AHORA} AS t),
 elegidas AS MATERIALIZED (
   SELECT c.* FROM servicios_educativos.cita c WHERE c.estado_registro = 'Activo' AND ${condicion}),
@@ -60,7 +61,7 @@ en_serie AS (
     FROM (SELECT m.id_cita, m.id_serie, m.inicio, m.estado = 'PROGRAMADA' AND m.inicio > ahora.t AS pendiente
             FROM servicios_educativos.cita m, ahora
            WHERE m.id_serie IN (SELECT id_serie FROM elegidas WHERE id_serie IS NOT NULL)
-             AND m.estado_registro = 'Activo') s),
+             AND m.estado_registro = 'Activo'${deLaSerie}) s),
 alumnos AS (
   SELECT e.id_cita, json_agg(json_build_object(
            'id', e.id_estudiante::text, 'nombre', ${nombre('p')},
@@ -96,7 +97,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
          'motivo', c.reprogramacion_motivo, 'id_cita_anterior', c.id_cita_anterior::text,
          'id_cita_nueva', (SELECT n.id_cita::text FROM servicios_educativos.cita n
                             WHERE n.id_cita_anterior = c.id_cita AND n.estado_registro = 'Activo' LIMIT 1)) END AS reprogramacion,
-       c.fin <= ahora.t AS ya_termino
+       c.fin <= ahora.t AS ya_termino, c.inicio::date < ahora.t::date AS de_otro_dia
   FROM elegidas c CROSS JOIN ahora
   JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona
@@ -114,7 +115,10 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
 const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
 
 /** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
-export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino'>): string[] {
+export function accionesDe(
+  sesion: SesionAgenda,
+  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia'>,
+): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
   const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
   const edita = puede('TUTORIA.CITAS.EDITAR', `${CITA}.UPDATE`);
@@ -123,13 +127,14 @@ export function accionesDe(sesion: SesionAgenda, cita: Pick<Fila, 'id_tutor' | '
   const registraPasada = sesion.puede(`${CITA}.REGISTRAR_PASADA`);
   const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR');
   const { estado } = cita;
-  const programada = estado === 'PROGRAMADA';
+  // Lo que no se registró en su día lo resuelve coordinación.
+  const programada = estado === 'PROGRAMADA' && !(sesion.soloLoMio && cita.de_otro_dia);
   return (
     [
       ['EDITAR', programada && edita],
       ['REPROGRAMAR', programada && edita],
       ['CANCELAR', programada && cancela],
-      ['INICIAR', programada && dicta],
+      ['INICIAR', programada && dicta && !cita.ya_termino],
       ['NADIE_VINO', programada && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta],
@@ -147,9 +152,9 @@ export class CitasLectura {
 
   /** `condicion` usa `c` y parámetros desde `$1`. La propiedad se añade aquí, no en quien llama. */
   async leer(db: Db, sesion: SesionAgenda, condicion: string, valores: unknown[]) {
-    const mia = sesion.soloLoMio ? ` AND c.id_tutor = $${valores.length + 1}` : '';
+    const mia = (alias: string) => (sesion.soloLoMio ? ` AND ${alias}.id_tutor = $${valores.length + 1}` : '');
     const filas = (await db.query(
-      consulta(`(${condicion})${mia}`),
+      consulta(`(${condicion})${mia('c')}`, mia('m')),
       sesion.soloLoMio ? [...valores, sesion.idTutor] : valores,
     )) as Fila[];
     const estudiantes = [...new Set(filas.flatMap(({ alumnos }) => alumnos.map(({ id }) => id)))];
@@ -160,9 +165,9 @@ export class CitasLectura {
       ),
       this.union.saldos(db, estudiantes),
     ]);
-    return filas.map(({ id_tutor, ya_termino, ...cita }) => ({
+    return filas.map(({ id_tutor, ya_termino, de_otro_dia, ...cita }) => ({
       ...cita,
-      acciones: accionesDe(sesion, { id_tutor, ya_termino, estado: cita.estado }),
+      acciones: accionesDe(sesion, { id_tutor, ya_termino, de_otro_dia, estado: cita.estado }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',
       alumnos: cita.alumnos.map((alumno) => ({ ...alumno, saldo_paquete_minutos: saldos.get(alumno.id) ?? 0 })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,

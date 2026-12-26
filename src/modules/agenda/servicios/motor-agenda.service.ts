@@ -3,7 +3,7 @@ import type { EntityManager } from 'typeorm';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { CABECERA_IDEMPOTENCIA } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
-import { falta, noEncontrado, sinTransicion, versionVieja } from '../agenda.errores';
+import { conflicto, falta, noEncontrado, sinTransicion, versionVieja } from '../agenda.errores';
 import type { EstadoCita } from '../dominio/tipos';
 import { HERMANAS } from './agenda-consulta.service';
 import { AHORA, CitasLectura } from './citas.lectura';
@@ -74,6 +74,9 @@ export class MotorAgendaService {
     if (!cita) throw noEncontrado();
     if (cita.version !== version) throw versionVieja(await this.lectura.una(manager, sesion, id));
     if (!estados.includes(cita.estado)) throw sinTransicion(mensaje);
+    if (sesion.soloLoMio && cita.estado === 'PROGRAMADA' && cita.inicio.slice(0, 10) < turno.hoy) {
+      throw conflicto('FECHA_PASADA', 'Esta clase es de otro día. Pide a coordinación que la registre o la cancele.');
+    }
     return cita;
   }
 
