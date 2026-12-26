@@ -14,6 +14,9 @@ const DOCUMENTOS: Record<string, string> = {
   'contabilidad.venta_clase_registro': ANULAR_VENTA,
 };
 
+/** Tampoco se crean por el CRUD: sus importes salen de las clases y generan asientos. */
+const LIQUIDACION = ['contabilidad.pago_tutor', 'contabilidad.pago_tutor_detalle'];
+
 /** Campos que solo fija el proceso que genera el documento. */
 const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
   'inventario.movimiento_detalle': ['id_transaccion', 'id_movimiento_origen', 'costo_total'],
@@ -31,6 +34,7 @@ const CAMPOS_DEL_SISTEMA: Record<string, string[]> = {
  * hacerlo bien.
  */
 export function assertDocumentoEditable(resource: ResourceConfig): void {
+  assertNoEsLiquidacion(resource);
   const alternativa = DOCUMENTOS[`${resource.schema}.${resource.tableName}`];
   if (!alternativa) return;
   throw new ErrorNegocio(
@@ -50,6 +54,7 @@ export function assertSinCamposDelSistema(
   payload: Record<string, unknown>,
   modo: 'crear' | 'actualizar',
 ): void {
+  if (modo === 'crear') assertNoEsLiquidacion(resource);
   const tabla = `${resource.schema}.${resource.tableName}`;
   if (tabla === 'inventario.movimiento_detalle' && String(payload?.tipo_movimiento ?? '').toUpperCase() === 'VENTA') {
     throw new ErrorNegocio(
@@ -69,4 +74,13 @@ export function assertSinCamposDelSistema(
       field: campo,
     });
   }
+}
+
+function assertNoEsLiquidacion(resource: ResourceConfig): void {
+  if (!LIQUIDACION.includes(`${resource.schema}.${resource.tableName}`)) return;
+  throw new ErrorNegocio(
+    HttpStatus.CONFLICT,
+    'El pago a tutores se prepara, aprueba y anula en «Pago a tutores», con las clases que ya se confirmaron.',
+    { code: 'DOCUMENTO_CONTABILIZADO' },
+  );
 }

@@ -198,7 +198,7 @@ export class LiquidacionesService {
   async descartar(manager: EntityManager, idPersona: string, fila: LiquidacionFila): Promise<void> {
     await this.tomarTutor(manager, idPersona, fila.tutor.id);
     const { estado } = await this.lectura.fila(manager, fila.id);
-    if (estado !== 'BORRADOR') throw conflicto('TRANSICION_NO_PERMITIDA', `La liquidación ${fila.numero} ya cambió.`);
+    if (estado !== fila.estado) throw conflicto('TRANSICION_NO_PERMITIDA', 'Esta liquidación ya cambió.');
     await this.soltarClases(manager, fila.id, idPersona);
   }
 

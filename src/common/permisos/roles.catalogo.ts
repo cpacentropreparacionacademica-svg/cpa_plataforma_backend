@@ -50,6 +50,8 @@ const DOCUMENTOS_CONTABLES = [
   'CONTABILIDAD.PAGO_TUTOR',
   'CONTABILIDAD.PAGO_TUTOR_DETALLE',
 ];
+/** Lo que declaran los tutores, paquetes, deudas y su cuadre. Mover dinero es solo del contador. */
+const COBRANZA = ['CUADRE', 'DECLARACION', 'DEUDA_ALUMNO', 'PAQUETE'].map((que) => `CONTABILIDAD.${que}.READ`);
 /** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
   'CAJA.MIS_VENTAS.VER',
@@ -103,6 +105,7 @@ const ADMINISTRACION = unir(
   CAJA,
   USUARIOS,
   REPORTES_CONTABLES,
+  COBRANZA,
   modulo('VCE', 'PERSONAS', 'INFRAESTRUCTURA', 'INVENTARIO'),
   sin(modulo('VCE', 'ADMINISTRACION'), ...crud('CE', 'ADMINISTRACION.EMPLEADO_REGISTRO_PAGO')),
   crud('VCE', 'CONTABILIDAD.ARCHIVO'),
@@ -115,6 +118,10 @@ const CONTADOR = unir(
   REPORTES_CONTABLES,
   sin(modulo('VCE', 'CONTABILIDAD', 'DEUDA'), ...crud('CE', 'CONTABILIDAD.TRANSACCION_VENTA')),
   [
+    'CONTABILIDAD.DECLARACION.CONFIRMAR',
+    'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
+    'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+    'CONTABILIDAD.PAQUETE.VENDER',
     'CONTABILIDAD.PERIODO.CERRAR',
     'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
     'CONTABILIDAD.TRANSACCION.REVERT',
@@ -261,7 +268,12 @@ export const FUNCIONES_INCOMPATIBLES: ReadonlyArray<{ una: string[]; otra: strin
   },
   {
     una: ['TUTORIA.CLASES.CERRAR', 'TUTORIA.CITAS.DICTAR', DICTAR_POR_TUTOR, REGISTRAR_PASADA],
-    otra: ['CONTABILIDAD.VENTA_CLASE.REGISTRAR', 'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS'],
+    otra: [
+      'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+      'CONTABILIDAD.VENTA_CLASE.REGISTRAR',
+      'CONTABILIDAD.TRANSACCION.CON_MOVIMIENTOS',
+    ],
     aviso: 'La misma persona podría dictar la clase y confirmar su cobro.',
   },
 ];

@@ -62,6 +62,7 @@ const PROCESOS: Proceso[] = [
   ['tutor', 'tutor/horarios', 'Mis horarios', { ver: 'TUTORIA.HORARIOS.VER' }],
   ['tutor', 'tutor/estudiantes', 'Mis estudiantes', { ver: 'TUTORIA.ESTUDIANTES.VER' }],
   ['tutor', 'tutor/pagos', 'Mis pagos', { ver: 'TUTORIA.PAGOS.VER' }],
+  ['tutor', 'tutor/efectivo', 'Mi efectivo por entregar', { ver: 'TUTORIA.EFECTIVO.VER' }],
   [
     'servicios_educativos',
     'agenda/calendario',
@@ -80,6 +81,54 @@ const PROCESOS: Proceso[] = [
   ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
+  [
+    'contabilidad',
+    'contabilidad/por-confirmar',
+    'Por confirmar',
+    {
+      ver: 'CONTABILIDAD.DECLARACION.READ',
+      confirmar: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/rendicion',
+    'Efectivo de tutores',
+    { ver: 'CONTABILIDAD.DECLARACION.READ', cobrar: 'CONTABILIDAD.DECLARACION.CONFIRMAR' },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/paquetes',
+    'Paquetes de horas',
+    {
+      ver: 'CONTABILIDAD.PAQUETE.READ',
+      vender: 'CONTABILIDAD.PAQUETE.VENDER',
+      vencer: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/deudas',
+    'Deudas de alumnos',
+    {
+      ver: 'CONTABILIDAD.DEUDA_ALUMNO.READ',
+      cobrar: 'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/liquidaciones',
+    'Pago a tutores',
+    {
+      ver: 'CONTABILIDAD.PAGO_TUTOR.READ',
+      gestionar: 'CONTABILIDAD.LIQUIDACION.GESTIONAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+    },
+  ],
+  ['contabilidad', 'contabilidad/cuadre', 'Cuadre de cobros', { ver: 'CONTABILIDAD.CUADRE.READ' }],
   ['contabilidad', 'parte-clases', 'Parte de clases', { ver: 'CONTABILIDAD.VENTA_CLASE.REGISTRAR' }],
   [
     'contabilidad',

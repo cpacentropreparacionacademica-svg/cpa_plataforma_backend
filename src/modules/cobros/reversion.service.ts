@@ -89,7 +89,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
         ANULADO: null,
       }[fila.estado];
       if (asiento) await this.revertir(manager, asiento, idPersona, cuerpo);
-      else if (fila.estado === 'BORRADOR' && fila.numero)
+      // Un pago anterior a las liquidaciones no tiene asientos: se descarta igual que un borrador.
+      else if (fila.estado === 'BORRADOR' || (fila.estado === 'APROBADO' && !fila.numero))
         await this.procesoLiquidacion.descartar(manager, idPersona, fila);
       else throw conflicto('TRANSICION_NO_PERMITIDA', 'Esta liquidación no se puede anular.');
       return this.liquidaciones.una(manager, id);
