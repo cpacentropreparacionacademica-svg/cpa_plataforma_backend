@@ -20,17 +20,8 @@ const NOMBRE_DEL_TRAMO: Record<string, string> = {
 };
 const COLUMNAS = [
   ...['alumno', 'telefono', 'responsable', 'telefono_responsable', 'documento', 'concepto', 'fecha', 'dias', 'total'],
-  ...[
-    'pagado',
-    'por_revisar_pagado',
-    'por_revisar_rebajado',
-    'saldo',
-    'tramo',
-    'ultimo_pago',
-    'importe_ultimo_pago',
-    'ultima_gestion',
-  ],
-  ...['resultado_gestion', 'promesa', 'importe_promesa', 'estado_promesa'],
+  ...['pagado', 'por_revisar_pagado', 'por_revisar_rebajado', 'saldo', 'tramo', 'ultimo_pago', 'importe_ultimo_pago'],
+  ...['ultima_gestion', 'resultado_gestion', 'promesa', 'importe_promesa', 'estado_promesa'],
 ];
 
 interface Documento {
