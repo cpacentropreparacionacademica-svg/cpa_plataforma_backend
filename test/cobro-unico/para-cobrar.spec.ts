@@ -106,7 +106,7 @@ describe('Un alumno dado de baja', () => {
     const cobro = await s.cobrarOk({ id_estudiante: s.a, renglones, saldo_a_favor: '105.00' });
     expect((await s.revisar(cobro.id)).status).toBe(200);
     expect(await buscar()).toMatchObject({ activo: false, debe: '0.00', a_favor: '25.00' });
-    const devolver = { importe: '25.00', motivo, es_otra: true };
+    const devolver = { importe: '25.00', motivo, es_otra: true, fuera_de_caja: 'Lo entregó dirección' };
     expect((await s.conta(`deudas/${s.a}/devoluciones`, devolver)).status).toBe(201);
     expect(await buscar()).toBeUndefined();
   });

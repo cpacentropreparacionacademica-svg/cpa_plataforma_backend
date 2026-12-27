@@ -290,7 +290,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       2,
       async () => {
         const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'`);
-        if (cobro) anotar('anular', await s.conta(`cobros/${cobro.id}/anular`, { motivo }, otro(cobro.quien)));
+        if (cobro) anotar('anular', await s.contaConCaja(`cobros/${cobro.id}/anular`, { motivo }, otro(cobro.quien)));
       },
     ],
     [
@@ -400,7 +400,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         );
         // Lo propuso el otro contador.
         if (castigo)
-          anotar('anular castigo', await s.conta(`transaccion/${castigo.id}/revert`, { motivo }, s.contador2));
+          anotar('anular castigo', await s.contaConCaja(`transaccion/${castigo.id}/revert`, { motivo }, s.contador2));
       },
     ],
     [
@@ -422,7 +422,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         const libre = cts((await s.leer(`deudas/${alumno}`)).saldo_a_favor.disponible);
         if (libre <= 0) return;
         const cuerpo = { importe: bs(entero(1, libre)), motivo, es_otra: true };
-        anotar('devolver saldo', await s.conta(`deudas/${alumno}/devoluciones`, cuerpo));
+        anotar('devolver saldo', await s.contaConCaja(`deudas/${alumno}/devoluciones`, cuerpo));
       },
     ],
     [
@@ -493,9 +493,9 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       for (const [consulta, ruta] of DESHACER) {
         for (const { id } of await s.e.sql(consulta)) {
           // Lo de un contador lo deshace el otro.
-          let respuesta = await s.conta(ruta(id), { motivo });
+          let respuesta = await s.contaConCaja(ruta(id), { motivo });
           if (respuesta.body.error?.code === 'SEPARACION_DE_FUNCIONES') {
-            respuesta = await s.conta(ruta(id), { motivo }, s.contador2);
+            respuesta = await s.contaConCaja(ruta(id), { motivo }, s.contador2);
           }
           if (!anotar(`deshacer ${ruta('').split('/')[0]}`, respuesta)) quedan.push([ruta(id), respuesta.body.error]);
         }
@@ -513,8 +513,8 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       'cada paquete': `SELECT numero FROM contabilidad.paquete_alumno WHERE estado <> 'ANULADO'`,
       'cada producto': `SELECT id_bien, cantidad_disponible, valor_total FROM inventario.v_stock_bien
         WHERE id_bien IN (${bienes.join()}) AND (cantidad_disponible <> 40 OR valor_total <> 200)`,
-      'cada caja': `SELECT cajero, SUM(efectivo) FROM contabilidad.v_movimiento_caja WHERE cajero IN (${[s.cajero, s.cajero2].join()})
-        GROUP BY 1 HAVING SUM(efectivo) <> 0 OR SUM(qr) <> 0`,
+      // De una caja a otra puede pasar dinero: quien entrega lo devuelto dice de cuál sale.
+      'entre todas las cajas': `SELECT SUM(efectivo) AS efectivo, SUM(qr) AS qr FROM contabilidad.v_movimiento_caja HAVING SUM(efectivo) <> 0 OR SUM(qr) <> 0`,
       'cada deuda y cada saldo': `SELECT * FROM contabilidad.partida_abierta WHERE saldo <> 0 AND id_estudiante IN (${s.alumnos.join()})`,
     };
     for (const [que, consulta] of Object.entries(enCero)) expect([que, await s.e.sql(consulta)]).toEqual([que, []]);

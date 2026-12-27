@@ -168,7 +168,7 @@ describe('Cajeros, contadores y dirección a la vez', () => {
         async () => {
           const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'`);
           if (cobro)
-            await dosVeces(async () => anotar('anular', await s.conta(`cobros/${cobro.id}/anular`, { motivo })));
+            await dosVeces(async () => anotar('anular', await s.contaConCaja(`cobros/${cobro.id}/anular`, { motivo })));
         },
         async () => {
           const deuda = await alguno(
@@ -207,14 +207,18 @@ describe('Cajeros, contadores y dirección a la vez', () => {
           const { disponible } = (await s.leer(`deudas/${alumno}`)).saldo_a_favor;
           if (cts(disponible) <= 0) return;
           const cuerpo = { importe: disponible, motivo, es_otra: true };
-          await dosVeces(async () => anotar('devolver saldo', await s.conta(`deudas/${alumno}/devoluciones`, cuerpo)));
+          await dosVeces(async () =>
+            anotar('devolver saldo', await s.contaConCaja(`deudas/${alumno}/devoluciones`, cuerpo)),
+          );
         },
         async () => {
           const asiento = await alguno(
             `SELECT id_transaccion::text AS id FROM contabilidad.transaccion WHERE id_transaccion_revertida IS NULL AND id_usuario_creador IN (${contadores.join()}, ${s.direccion})`,
           );
           if (!asiento) return;
-          await dosVeces(async () => anotar('revertir', await s.conta(`transaccion/${asiento.id}/revert`, { motivo })));
+          await dosVeces(async () =>
+            anotar('revertir', await s.contaConCaja(`transaccion/${asiento.id}/revert`, { motivo })),
+          );
         },
         async () => {
           const vistos = (await s.leer('por-revisar?limite=6')).documentos;
@@ -283,7 +287,7 @@ describe('Cajeros, contadores y dirección a la vez', () => {
             quedan.slice(i, i + 5).map(async (ruta) => {
               // Los castigos los propuso el primer contador: los deshace el otro.
               const quien = ruta.startsWith('transaccion/') ? s.contador2 : s.contador;
-              anotar(`deshacer ${ruta.split('/')[0]}`, await s.conta(ruta, { motivo }, quien));
+              anotar(`deshacer ${ruta.split('/')[0]}`, await s.contaConCaja(ruta, { motivo }, quien));
             }),
           );
         }
@@ -297,8 +301,7 @@ describe('Cajeros, contadores y dirección a la vez', () => {
         'cada QR': `SELECT p.* FROM contabilidad.pago_qr_parte p JOIN contabilidad.cobro_caja c ON c.numero = p.documento`,
         'cada paquete': `SELECT numero FROM contabilidad.paquete_alumno WHERE estado <> 'ANULADO'`,
         'cada producto': `SELECT id_bien FROM inventario.v_stock_bien WHERE id_bien IN (${bienes.join()}) AND cantidad_disponible <> 60`,
-        'cada caja': `SELECT cajero, SUM(efectivo) AS efectivo, SUM(qr) AS qr FROM contabilidad.v_movimiento_caja
-        WHERE cajero IN (${[s.cajero, s.cajero2].join()}) GROUP BY 1 HAVING (SUM(efectivo), SUM(qr)) <> (0, 0)`,
+        'entre todas las cajas': `SELECT SUM(efectivo) AS efectivo, SUM(qr) AS qr FROM contabilidad.v_movimiento_caja HAVING (SUM(efectivo), SUM(qr)) <> (0, 0)`,
         'ningún interbloqueo': `SELECT deadlocks FROM pg_stat_database WHERE datname = current_database() AND deadlocks > 0`,
       };
       for (const [que, consulta] of Object.entries(enCero)) expect([que, await s.e.sql(consulta)]).toEqual([que, []]);

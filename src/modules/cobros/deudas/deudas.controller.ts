@@ -1,13 +1,15 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
+import { fechaDeDocumento } from '../cobros.comun';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
+import { cajasAbiertas } from '../paquetes/salida-de-caja';
 import { RebajasLectura } from '../reportes/rebajas.lectura';
 import { ReportesCobrosService } from '../reportes/reportes.service';
 import { ReversionService } from '../reversion.service';
@@ -72,6 +74,14 @@ export class DeudasController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.devoluciones.devolver(String(solicitud.idUsuario), id, datos, solicitud);
+  }
+
+  /** De qué cajas puede salir hoy, o ese día, lo que se devuelve en efectivo. */
+  @Get('cajas-abiertas')
+  @RequirePermission('CONTABILIDAD.DECLARACION.READ')
+  async cajasAbiertas(@Req() { user }: Request, @Query('fecha') fecha?: string) {
+    const dia = await fechaDeDocumento(this.dataSource, fecha);
+    return { fecha: dia, cajas: await cajasAbiertas(this.dataSource, dia, String(user?.idPersona)) };
   }
 
   @Get('devoluciones/:id')

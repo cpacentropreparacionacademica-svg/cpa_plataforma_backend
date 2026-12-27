@@ -221,7 +221,8 @@ describe('Operaciones al azar', () => {
         const paquete = await alguna(
           `SELECT id_paquete_alumno AS id FROM contabilidad.paquete_alumno WHERE estado = 'VIGENTE'`,
         );
-        if (paquete) anotar('anular paquete', await s.conta(`paquetes/${paquete.id}/anular`, { motivo: 'Al azar' }));
+        if (paquete)
+          anotar('anular paquete', await s.contaConCaja(`paquetes/${paquete.id}/anular`, { motivo: 'Al azar' }));
       },
       ...[0, 1].map(() => async () => {
         const deuda = await alguna(
@@ -252,7 +253,10 @@ describe('Operaciones al azar', () => {
         );
         if (!conSaldo) return;
         const cuerpo = { importe: bs(entero(1, conSaldo.favor)), motivo: 'Al azar' };
-        const hecha = anotar('devolver saldo', await s.conta(`deudas/${conSaldo.id_estudiante}/devoluciones`, cuerpo));
+        const hecha = anotar(
+          'devolver saldo',
+          await s.contaConCaja(`deudas/${conSaldo.id_estudiante}/devoluciones`, cuerpo),
+        );
         if (hecha && entero(0, 2) === 0) {
           anotar('anular devolución', await s.conta(`devoluciones/${hecha.id}/anular`, { motivo: 'Al azar' }));
         }
@@ -289,7 +293,8 @@ describe('Operaciones al azar', () => {
         const asiento = await alguna(
           `SELECT id_transaccion AS id FROM contabilidad.transaccion WHERE fecha_transaccion >= '2027-01-01' AND id_transaccion_revertida IS NULL`,
         );
-        if (asiento) anotar('revertir', await s.conta(`transaccion/${asiento.id}/revert`, { motivo: 'Al azar' }));
+        if (asiento)
+          anotar('revertir', await s.contaConCaja(`transaccion/${asiento.id}/revert`, { motivo: 'Al azar' }));
       },
     ];
 

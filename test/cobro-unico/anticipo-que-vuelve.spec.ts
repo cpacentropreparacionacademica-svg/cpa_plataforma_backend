@@ -44,7 +44,8 @@ const cancelar = async (id: string, mas: Fila = {}) =>
   );
 const deshacer = ({ operacion }: Fila) =>
   s.e.ok('post', `agenda/operaciones/${operacion.id}/deshacer`, undefined, coordina());
-const devolver = (importe: string) => s.conta(`deudas/${s.a}/devoluciones`, { importe, motivo, es_otra: true });
+const devolver = (importe: string) =>
+  s.conta(`deudas/${s.a}/devoluciones`, { importe, motivo, es_otra: true, fuera_de_caja: 'Lo entregó dirección' });
 const clase = (id_cita: string, importe = '105.00') => ({ tipo: 'CLASE', id_cita, importe });
 const pagar = async (renglones: Fila[], check = true) => {
   const total = renglones.reduce((suma, { importe }) => suma + Number(importe), 0).toFixed(2);

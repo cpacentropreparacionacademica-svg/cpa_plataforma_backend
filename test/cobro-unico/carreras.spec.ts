@@ -95,7 +95,7 @@ describe('Carreras por lo mismo', () => {
     expect((await s.revisar(id)).status).toBe(200);
     const { id_asiento } = await s.leer(`cobros/${id}`);
     const codigos = await correr(
-      s.conta(`cobros/${id}/anular`, { motivo }),
+      s.conta(`cobros/${id}/anular`, { motivo, fuera_de_caja: motivo }),
       s.conta(`transaccion/${id_asiento}/revert`, { motivo }, s.contador2),
     );
     expect(ganaron(codigos)).toBe(1);
@@ -106,7 +106,12 @@ describe('Carreras por lo mismo', () => {
     // Sin nada de antes: solo hay estos Bs 105.
     const { disponible } = (await s.leer(`deudas/${s.a}`)).saldo_a_favor;
     if (Number(disponible)) {
-      await s.contaOk(`deudas/${s.a}/devoluciones`, { importe: disponible, motivo, es_otra: true });
+      await s.contaOk(`deudas/${s.a}/devoluciones`, {
+        importe: disponible,
+        motivo,
+        es_otra: true,
+        fuera_de_caja: 'Lo entregó dirección',
+      });
     }
     const { id } = await s.cobrarOk(anticipo('105.00'));
     expect((await s.revisar(id)).status).toBe(200);
@@ -115,8 +120,13 @@ describe('Carreras por lo mismo', () => {
     const codigos = await correr(
       con(una, s.cajero),
       con(otra, s.cajero2),
-      s.conta(`deudas/${s.a}/devoluciones`, { importe: '105.00', motivo, es_otra: true }),
-      s.conta(`cobros/${id}/anular`, { motivo }),
+      s.conta(`deudas/${s.a}/devoluciones`, {
+        importe: '105.00',
+        motivo,
+        es_otra: true,
+        fuera_de_caja: 'Lo entregó dirección',
+      }),
+      s.conta(`cobros/${id}/anular`, { motivo, fuera_de_caja: motivo }),
     );
     expect(ganaron(codigos)).toBe(1);
   });
@@ -129,7 +139,8 @@ describe('Carreras por lo mismo', () => {
     const opciones = { fecha: iso(Date.UTC(2027, 4, 3) + DIA * ronda), ...HORAS[0], tutor: 'beto' as const };
     await s.dictar([{ id: alumno, saldo_a_favor: '105.00' }], {
       ...opciones,
-      soloCerrar: async (cerrar) => (codigos = await correr(cerrar(), s.conta(`cobros/${id}/anular`, { motivo }))),
+      soloCerrar: async (cerrar) =>
+        (codigos = await correr(cerrar(), s.conta(`cobros/${id}/anular`, { motivo, fuera_de_caja: motivo }))),
     });
     expect([
       ['ok', 'SALDO_YA_DECLARADO'],
@@ -197,7 +208,7 @@ describe('Carreras por lo mismo', () => {
       const [confirmada] = await correr(
         s.confirmar(clase),
         ...cobros.map(({ id }) => s.revisar(id)),
-        ...cobros.map(({ id }) => s.conta(`cobros/${id}/anular`, { motivo }, s.contador2)),
+        ...cobros.map(({ id }) => s.conta(`cobros/${id}/anular`, { motivo, fuera_de_caja: motivo }, s.contador2)),
       );
       // Si llegó antes que el check de lo que ya pagó, espera a que lo tenga.
       expect(['ok', 'COBRO_POR_REVISAR']).toContain(confirmada);
@@ -221,7 +232,7 @@ describe('Carreras por lo mismo', () => {
       s.cobrar(pago('65.00')),
       s.cobrar(pago('65.00'), s.cajero2),
       s.revisar(cobro.id),
-      s.conta(`cobros/${cobro.id}/anular`, { motivo }, s.contador2),
+      s.conta(`cobros/${cobro.id}/anular`, { motivo, fuera_de_caja: motivo }, s.contador2),
       s.confirmar(clase),
     );
     const suyos = `SELECT c.id_cobro::text AS id FROM contabilidad.cobro_caja c JOIN contabilidad.cobro_caja_renglon r USING (id_cobro, version)
@@ -264,7 +275,7 @@ describe('Carreras por lo mismo', () => {
     const coordina = () => ({ usuario: s.coordinacion, clave: clave() });
     const cuerpo = { version: 1, motivo: 'AVISO_ALUMNO' };
     const { operacion } = await s.e.ok('post', `agenda/citas/${id_cita}/cancelar`, cuerpo, coordina());
-    const devolver = { importe: '60.00', motivo, es_otra: true };
+    const devolver = { importe: '60.00', motivo, es_otra: true, fuera_de_caja: 'Lo entregó dirección' };
     const [vuelve, ...gastan] = await correr(
       s.e.llamar('post', `agenda/operaciones/${operacion.id}/deshacer`, undefined, coordina()),
       s.conta(`deudas/${alumno}/devoluciones`, devolver),
@@ -274,7 +285,9 @@ describe('Carreras por lo mismo', () => {
     const { clases } = await s.verCaja(`cobrar/alumnos/${alumno}`);
     const suya = clases.find((clase: Fila) => clase.id_cita === id_cita);
     expect([ganaron(gastan) <= 1, suya.pagado]).toEqual([true, ganaron(gastan) ? '45.00' : '105.00']);
-    expect((await s.conta(`cobros/${id}/anular`, { motivo }, s.contador2)).status).toBe(ganaron(gastan) ? 409 : 200);
+    expect((await s.conta(`cobros/${id}/anular`, { motivo, fuera_de_caja: motivo }, s.contador2)).status).toBe(
+      ganaron(gastan) ? 409 : 200,
+    );
   });
 
   it.each([0, 1, 2])('cerrar el mes mientras se cobra y se revisa en él (%i)', async (i) => {
