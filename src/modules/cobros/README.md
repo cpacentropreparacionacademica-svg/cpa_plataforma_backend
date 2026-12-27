@@ -63,6 +63,7 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - Anular antes del check suelta todo. Después, revierte el asiento y con él la deuda, el saldo, el paquete, las existencias, el QR y la caja; hace falta `TRANSACCION.REVERT`. No se puede si el paquete ya se usó o el anticipo ya se gastó.
 - **Nadie quita el dinero que una clase ya declaró.** Anular o corregir un cobro, y anular un recibo o devolver una clase que dejó dinero a favor, también desde el libro, responde 409 `SALDO_YA_DECLARADO` con las clases si las deja sin respaldo (`deudas/saldo-respaldado.ts`). La salida: observarlas, que se corrijan a «debe» y entonces anular. Un asiento hecho a mano sí se revierte: el aviso llega al confirmar la clase. Lo que ya faltaba antes no impide nada. El anticipo de una clase nunca paga otra.
 - Con el check dado, no lo deshace quien cobró, pidió la rebaja o propuso el castigo: 409 `SEPARACION_DE_FUNCIONES`, también desde el libro.
+- Quien cobra no lee motivos de contabilidad: de un castigo solo ve su número, y de una reversión nunca su glosa (`CONCEPTO_EN_CAJA`).
 - Resolver la rebaja de un cobro sube su `version_fila`: el check anterior ya no vale, porque su asiento cambió.
 - Un producto guarda su `precio_lista` del momento: la revisión ve si se vendió a otro.
 

@@ -5,7 +5,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import type { BienVendible } from '../../contabilidad/venta-producto/venta-producto.types';
 import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import { conflicto, falta, regla } from '../cobros.comun';
-import { DOCUMENTO } from '../deudas/deudas.lectura';
+import { CONCEPTO_EN_CAJA, DOCUMENTO } from '../deudas/deudas.lectura';
 import { importeDe } from '../dominio/pago-de-cobro';
 import { ProductoPaquete, VentaPaquetesService } from '../paquetes/venta-paquetes.service';
 import type { RenglonDto, TipoRenglon } from './cobro.dto';
@@ -194,7 +194,7 @@ export class CobroRenglonesService {
     const [partida] = (await db.query(
       `SELECT p.fecha::text, (p.saldo - contabilidad.fn_apartado_partida(p.id_partida))::numeric(12,2)::text AS libre,
               contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
-              ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS glosa
+              ${DOCUMENTO('p.id_transaccion')} AS documento, ${CONCEPTO_EN_CAJA} AS glosa
          FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
         WHERE p.id_partida = $1 AND p.id_estudiante = $2 AND p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0`,
       [id_partida, alumno],

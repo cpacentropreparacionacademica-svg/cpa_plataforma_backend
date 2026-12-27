@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
-import { DOCUMENTO } from '../deudas/deudas.lectura';
+import { CONCEPTO_EN_CAJA, DOCUMENTO } from '../deudas/deudas.lectura';
 import type { SesionCobros } from '../caja/sesion-cobros';
 
 export interface RebajaFila {
@@ -37,7 +37,7 @@ export class RebajaLectura {
       `SELECT b.id_rebaja::text AS id, b.numero, b.fecha::text, ${instante('b.fecha_registro')} AS registrada_en,
               json_build_object('id', b.id_estudiante::text, 'nombre', ${nombreDe('a')}) AS alumno,
               json_build_object('id', b.id_usuario_creador::text, 'nombre', ${nombreDe('u')}) AS pedida_por,
-              b.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS concepto, b.importe::text, b.motivo, b.estado,
+              b.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, ${CONCEPTO_EN_CAJA} AS concepto, b.importe::text, b.motivo, b.estado,
               b.sobre_el_limite, CASE WHEN b.autorizada_por IS NOT NULL THEN ${nombreDe('z')} END AS autorizada_por, b.resuelta_motivo,
               CASE WHEN b.revisada_por IS NOT NULL THEN ${nombreDe('v')} END AS revisada_por, b.fecha_contable::text,
               b.id_transaccion::text AS id_asiento, n.numero AS numero_asiento,
