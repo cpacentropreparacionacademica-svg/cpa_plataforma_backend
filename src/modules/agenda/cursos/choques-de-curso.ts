@@ -19,6 +19,17 @@ const planDe = ({ fecha, desde, hasta, idTutor, idAula, modalidad }: SesionNueva
   ...{ idMateria: SIN_NADIE, alumnos: [] },
 });
 
+/** Dos clases del mismo curso a la vez, aunque no tengan tutor ni aula. */
+const entreSi = (sesiones: SesionNueva[], quietas: SesionNueva[]) =>
+  sesiones.flatMap((una, i) => {
+    const otra = [...quietas, ...sesiones.slice(0, i)].find(
+      ({ fecha, desde, hasta }) => fecha === una.fecha && desde < una.hasta && hasta > una.desde,
+    );
+    if (!otra) return [];
+    const mensaje = `Este curso ya tiene otra clase de ${otra.desde} a ${otra.hasta}`;
+    return [{ fecha: una.fecha, tipo: 'CURSO', mensaje }];
+  });
+
 /** Dónde quedan las clases de un curso: qué lo impide y qué conviene saber. */
 @Injectable()
 export class ChoquesDeCursoService {
@@ -27,7 +38,7 @@ export class ChoquesDeCursoService {
     private readonly avisos: AvisosService,
   ) {}
 
-  /** `dejan`: las clases del curso que se mueven o se cancelan, y por eso no estorban. */
+  /** `dejan`: las que se mueven o cancelan, y no estorban. `quietas`: las demás del curso. */
   async revisar(
     db: Db,
     sesion: SesionAgenda,
@@ -35,15 +46,20 @@ export class ChoquesDeCursoService {
     idCurso: string,
     sesiones: SesionNueva[],
     dejan: string[],
+    quietas: SesionNueva[],
   ): Promise<RevisionDeCurso> {
     if (!sesiones.length) return { choques: [], avisos: [] };
     const planes = sesiones.map(planDe);
-    const { choques } = await this.ocupacion.revisar(db, sesion, planes, {
+    const { choques: ocupados } = await this.ocupacion.revisar(db, sesion, planes, {
       ...{ ahora, permitePasado: false, ignorar: [], ignorarCursos: dejan, cierre: '23:59' },
     });
     const avisos = (await this.avisos.de(db, planes, ahora)).filter(
       ({ tipo }) => tipo === 'FERIADO' || tipo === 'FUERA_DE_DISPONIBILIDAD',
     );
+    const choques = [
+      ...ocupados,
+      ...entreSi(sesiones, quietas).filter(({ fecha }) => !ocupados.some((otro) => otro.fecha === fecha)),
+    ].sort((a, b) => a.fecha.localeCompare(b.fecha));
     return { choques, avisos: [...avisos, ...(await this.alumnosOcupados(db, idCurso, sesiones))] };
   }
 

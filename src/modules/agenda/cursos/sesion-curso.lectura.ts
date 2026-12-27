@@ -8,7 +8,8 @@ import { AHORA } from '../servicios/citas.lectura';
 import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
 import { leerCurso } from './curso-regla';
 import { deudaDelCurso } from './deuda-del-curso';
-import { SE_CAMBIA, VIVA } from './sesiones.repository';
+import { sinClases } from './reparto';
+import { leerSesiones, SE_CAMBIA, VIVA } from './sesiones.repository';
 
 export const NO_ESTA = 'Esa clase ya no está en tu calendario.';
 
@@ -31,6 +32,7 @@ interface SesionLeida {
   sin_marcar: number;
 }
 interface Permitido {
+  hoy: string;
   momento_asistencia: 'FUTURA' | 'ABIERTA' | 'PASADA';
   se_cambia: boolean;
 }
@@ -44,7 +46,7 @@ const LEER = (condicion: string) => `
          CASE WHEN NOT ${VIVA('cc')} THEN 'CANCELADA' WHEN h.ahora < cc.fecha + cc.hora_inicio_real THEN 'PROGRAMADA'
               WHEN h.ahora < cc.fecha + cc.hora_fin_real THEN 'EN_CURSO' ELSE 'TERMINADA' END AS momento,
          a.inscritos, a.vinieron, a.no_vinieron, a.sin_marcar,
-         ${MOMENTO_ASISTENCIA} AS momento_asistencia, ${SE_CAMBIA('cc')} AS se_cambia
+         ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia
     FROM servicios_educativos.clase_curso cc JOIN servicios_educativos.curso_version cv USING (id_curso_version)
    CROSS JOIN (SELECT ${AHORA} AS ahora) h
    CROSS JOIN LATERAL (
@@ -82,6 +84,7 @@ export class SesionCursoLectura {
                         WHERE cc.id_curso_version = $4 AND cc.estado_registro IS NOT FALSE AND ${VIVA('cc')}) x) n`,
       [id, id_tutor, id_aula, curso.id],
     )) as Array<{ tutor: object | null; aula: object | null; numero: number | null; total: number }>;
+    const vivas = (await leerSesiones(db, curso.id)).filter(({ viva }) => viva);
     const alumnos = await listaDeAsistencia(db, id);
     // Al tutor no se le dice quién debe.
     const deuda = sesion.soloLoMio ? null : await deudaDelCurso(db, curso.id);
@@ -96,7 +99,7 @@ export class SesionCursoLectura {
             dias: curso.turnos,
             cada_semanas: curso.cadaSemanas,
             termina: curso.tras ? { tras: curso.tras } : { fecha: curso.fin },
-            sin_clases: curso.sin,
+            sin_clases: sinClases(curso, vivas, fila.hoy).suyos,
             texto: describir(curso),
           }
         : null,
@@ -121,7 +124,10 @@ export class SesionCursoLectura {
 }
 
 /** Una ayuda para la pantalla: cada acción se vuelve a comprobar al hacerla. */
-function presentar(sesion: SesionAgenda, { momento_asistencia: cuando, se_cambia, ...fila }: SesionLeida & Permitido) {
+function presentar(
+  sesion: SesionAgenda,
+  { hoy: _hoy, momento_asistencia: cuando, se_cambia, ...fila }: SesionLeida & Permitido,
+) {
   const anota = sesion.soloLoMio
     ? cuando === 'ABIERTA' && sesion.puede('TUTORIA.ASISTENCIA.REGISTRAR')
     : cuando !== 'FUTURA' && sesion.puede('SERVICIOS_EDUCATIVOS.ASISTENCIA_CLASE_CURSO.UPDATE');

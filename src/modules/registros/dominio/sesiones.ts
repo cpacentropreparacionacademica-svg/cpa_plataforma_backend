@@ -23,7 +23,7 @@ export interface Regla {
   tras: number | null;
   /** Días que le tocarían y no tienen clase. */
   sin: string[];
-  /** Un día de una semana con clases. Sin él, la de la primera fecha. */
+  /** Desde cuándo rige: «cada 2 semanas» se cuenta desde esa semana. Sin él, desde la primera fecha. */
   base?: string | null;
 }
 
@@ -35,17 +35,27 @@ const fechaDe = (numero: number) => new Date((numero + 4) * UN_DIA).toISOString(
 const resto = (valor: number, entre: number) => ((valor % entre) + entre) % entre;
 const semanaDe = (numero: number) => Math.floor(numero / 7);
 
+/** El turno que le toca a un día, si es de la repetición. No mira cuándo termina ni los días sin clase. */
+export function turnoDe(
+  { turnos, cadaSemanas, base }: Pick<Regla, 'turnos' | 'cadaSemanas' | 'base'>,
+  fecha: string,
+): Turno | undefined {
+  const numero = numeroDe(fecha);
+  if (base && resto(semanaDe(numero) - semanaDe(numeroDe(base)), cadaSemanas)) return undefined;
+  return turnos.find(({ dia }) => dia === DIAS[resto(numero, 7)]);
+}
+
 /** Las clases de una regla desde un día. `omitir`: las que no cuentan, por ejemplo porque ya pasaron. */
 export function clasesDe(regla: Regla, desde: string, omitir: (sesion: Sesion) => boolean = () => false): Sesion[] {
   const libres = new Set(regla.sin);
-  const base = semanaDe(numeroDe(regla.base ?? desde));
+  const conBase = { ...regla, base: regla.base ?? desde };
   const sesiones: Sesion[] = [];
   const ultimo = numeroDe(regla.fin);
   for (let numero = numeroDe(desde); numero <= ultimo && sesiones.length !== regla.tras; numero += 1) {
-    if (resto(semanaDe(numero) - base, regla.cadaSemanas)) continue;
-    const turno = regla.turnos.find(({ dia }) => dia === DIAS[resto(numero, 7)]);
+    const fecha = fechaDe(numero);
+    const turno = turnoDe(conBase, fecha);
     if (!turno) continue;
-    const sesion = { fecha: fechaDe(numero), desde: turno.desde, hasta: turno.hasta };
+    const sesion = { fecha, desde: turno.desde, hasta: turno.hasta };
     if (!libres.has(sesion.fecha) && !omitir(sesion)) sesiones.push(sesion);
   }
   return sesiones;
@@ -57,6 +67,10 @@ export const sesionesDe = (turnos: Turno[], inicio: string, fin: string, sin: st
 
 /** Los días de la regla cuando todo el curso se corre. */
 export const correrDia = (dia: Dia, dias: number): Dia => DIAS[resto(DIAS.indexOf(dia) + dias, 7)];
+
+/** Al correrse, ¿todos los días siguen en la misma semana? Si no, «cada 2 semanas» ya no los describe. */
+export const siguenJuntos = (turnos: Turno[], dias: number): boolean =>
+  new Set(turnos.map(({ dia }) => semanaDe(DIAS.indexOf(dia) + dias))).size < 2;
 
 const enumerar = (partes: string[]) =>
   partes.length < 2 ? partes.join('') : `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}`;

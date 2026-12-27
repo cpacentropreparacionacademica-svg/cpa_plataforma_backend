@@ -89,6 +89,56 @@ it('cuenta quién vino, quién no y quién falta marcar; nadie queda presente so
   expect((await anotar(ajeno)).status).toBe(404);
 });
 
+it('una lista vieja no pisa lo que marcó otra persona', async () => {
+  await s.reloj('2027-03-02T09:00:00');
+  const estados = async () =>
+    Object.fromEntries((await s.ficha(sesion)).alumnos.map((a: Fila) => [a.id_estudiante, a.estado_asistencia]));
+  const poner = async (...valores: Array<string | null>) => {
+    await s.e.sql(`DELETE FROM servicios_educativos.asistencia_clase_curso WHERE id_clase_curso = $1`, [sesion]);
+    for (const [i, valor] of valores.entries()) {
+      if (valor) hecho(await anotar({ asistencias: [{ id_estudiante: s.alumnos[i], estado_asistencia: valor }] }));
+    }
+  };
+  const fila = (i: number, estado_asistencia: string, antes?: string | null) => ({
+    ...{ id_estudiante: s.alumnos[i], estado_asistencia, ...(antes !== undefined && { antes }) },
+  });
+  const comoTutor = (...asistencias: Fila[]) =>
+    s.e.llamar('put', `tutor/clases-curso/${sesion}/asistencia`, { asistencias }, { usuario: s.ana });
+  const comoCoordinacion = (...asistencias: Fila[]) => anotar({ asistencias });
+
+  for (const enviar of [comoTutor, comoCoordinacion]) {
+    await poner('Falta', null, null);
+    // «Los demás vinieron» con la lista de antes: no se guarda ninguna.
+    const vieja = await enviar(fila(1, 'Asistió', null), fila(0, 'Asistió', null));
+    expect(fallo(vieja)).toEqual([409, 'ASISTENCIA_CAMBIO', 'asistencias']);
+    expect(vieja.body.message).toBe('Otra persona marcó la asistencia. Revisa la lista.');
+    expect(vieja.body.error.alumnos).toHaveLength(3);
+    expect(vieja.body.error.alumnos).toContainEqual({
+      ...{ id_estudiante: s.alumnos[0], nombre: expect.any(String), estado_asistencia: 'Falta', observaciones: null },
+    });
+    expect(await estados()).toEqual({ [s.alumnos[0]]: 'Falta', [s.alumnos[1]]: null, [s.alumnos[2]]: null });
+    // Lo mismo que ya está guardado no es conflicto, y sabiendo lo que había se puede corregir.
+    hecho(await enviar(fila(0, 'Falta', null), fila(1, 'Asistió', null)));
+    hecho(await enviar(fila(0, 'Tardanza', 'Falta')));
+    // Sin `antes`, como la pantalla que ya está en uso.
+    hecho(await enviar(fila(0, 'Asistió')));
+    expect(await estados()).toEqual({ [s.alumnos[0]]: 'Asistió', [s.alumnos[1]]: 'Asistió', [s.alumnos[2]]: null });
+    expect((await enviar(fila(0, 'Asistió', 'Vino'))).status).toBe(400);
+  }
+
+  // A la vez: gana una entera y la otra se entera.
+  for (let vez = 0; vez < 8; vez += 1) {
+    await poner(null, null, null);
+    const dos = await Promise.all([
+      comoTutor(...[0, 1, 2].map((i) => fila(i, 'Asistió', null))),
+      comoCoordinacion(...[2, 1, 0].map((i) => fila(i, 'Falta', null))),
+    ]);
+    expect(dos.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(new Set(Object.values(await estados())).size).toBe(1);
+  }
+  await poner(null, null, null);
+});
+
 it('quién debe lo ve coordinación, no el tutor', async () => {
   const deudas = async () =>
     Object.fromEntries((await s.ficha(sesion)).alumnos.map(({ id_estudiante, debe }: Fila) => [id_estudiante, debe]));

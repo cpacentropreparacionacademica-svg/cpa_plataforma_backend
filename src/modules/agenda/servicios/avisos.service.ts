@@ -86,7 +86,7 @@ export class AvisosService {
   private async cursosPrevistos(db: Db, planes: Plan[]): Promise<Aviso[]> {
     const filas = (await db.query(
       `SELECT cv.nombre_version AS curso, cv.fecha_inicio::text AS desde, cv.fecha_fin::text AS hasta,
-              cv.cada_semanas AS cada, date_trunc('week', COALESCE(cv.semana_base, cv.fecha_inicio))::date::text AS semana,
+              cv.cada_semanas AS cada, date_trunc('week', COALESCE(cv.rige_desde, cv.fecha_inicio))::date::text AS semana,
               d.dia, d.inicio::text, d.fin::text, alumno.nombre AS alumno
          FROM servicios_educativos.curso_version cv
          JOIN servicios_educativos.horarios h ON h.id_horario = cv.id_horario AND h.estado_registro IS NOT FALSE

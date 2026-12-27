@@ -1,16 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
-import { correrDia } from '../../registros/dominio/sesiones';
+import { correrDia, siguenJuntos } from '../../registros/dominio/sesiones';
 import { falta, noEncontrado, regla, sinTransicion, versionVieja } from '../agenda.errores';
 import { aHora, aMinutos, diasEntre, sumarDias } from '../dominio/fechas';
 import { AHORA } from '../servicios/citas.lectura';
 import { MotorAgendaService, Turno } from '../servicios/motor-agenda.service';
 import { PedidoService } from '../servicios/pedido.service';
 import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
+import { MAXIMO_DIAS } from '../../registros/dominio/repeticion';
 import { ChoquesDeCursoService } from './choques-de-curso';
 import { CursoRegla, guardarRegla, leerCurso } from './curso-regla';
 import type { CambiarSesionDto, CambiosSesionDto, CancelarSesionDto } from './dto';
+import { repartir, sinClases, suDia, ultimaDe } from './reparto';
 import { NO_ESTA, SesionCursoLectura } from './sesion-curso.lectura';
 import {
   anotarMotivo,
@@ -54,7 +56,8 @@ export class CambiarSesionesService {
       ahora: string;
     }>;
     const { cambian, revision } = await this.preparar(db, sesion, ahora, id, cuerpo, false);
-    return { total: cambian.length, ...revision };
+    const fechas = { creadas: [], cambiadas: cambian.map(({ fecha }) => fecha), canceladas: [] };
+    return { total: cambian.length, fechas, ...revision };
   }
 
   cambiar(sesion: SesionAgenda, id: string, cuerpo: CambiarSesionDto, solicitud: SolicitudIdempotente) {
@@ -62,19 +65,11 @@ export class CambiarSesionesService {
     return this.motor.ejecutar(sesion, 'curso.cambiar', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, ahora } = turno;
       const alcance = cuerpo.alcance ?? 'ESTA';
-      const { tomada, corre, cambian, quedan, revision } = await this.preparar(
-        manager,
-        sesion,
-        ahora,
-        id,
-        cuerpo,
-        true,
-      );
+      const { tomada, corre, cambian, revision } = await this.preparar(manager, sesion, ahora, id, cuerpo, true);
       this.choques.exigir(revision);
       await guardarSesiones(manager, sesion.idPersona, cambian);
-      if (alcance !== 'ESTA' && cambian.length && (corre.dias || corre.inicio || corre.fin)) {
-        await guardarSesiones(manager, sesion.idPersona, quedan);
-        await this.correrRegla(turno, tomada, corre, cambian);
+      if (cambian.length && (corre.dias || corre.inicio || corre.fin)) {
+        await this.ajustarRegla(turno, tomada, alcance === 'ESTA' ? null : corre, cambian);
       }
       if (cuerpo.motivo) await anotarMotivo(manager, id, { motivo: cuerpo.motivo, alcance, clases: cambian.length });
       return { total: cambian.length, sesion: await this.lectura.una(manager, sesion, id) };
@@ -90,20 +85,18 @@ export class CambiarSesionesService {
       const { curso, tocada, alcanzadas, todas } = tomada;
       const ids = alcanzadas.map((una) => una.id);
       await cancelarSesiones(manager, sesion.idPersona, ids, cuerpo.motivo);
-      const quedan = todas.filter((una) => una.viva && !ids.includes(una.id));
-      await guardarRegla(
-        manager,
-        sesion.idPersona,
-        curso,
-        alcance === 'ESTA'
-          ? { ...curso, sin: [...curso.sin, tocada.fechaRegla ?? tocada.fecha] }
-          : // El curso termina en la última que queda; si no queda ninguna, ya no admite matrículas.
-            {
-              ...curso,
-              tras: curso.tras === null ? null : quedan.length || null,
-              fin: quedan.length ? quedan[quedan.length - 1].fecha : sumarDias(turno.hoy, -1),
-            },
-      );
+      const vivas = todas.filter(({ viva }) => viva);
+      const quedan = vivas.filter(({ id: suyo }) => !ids.includes(suyo));
+      const [antes, ultima] = [ultimaDe(vivas), ultimaDe(quedan)];
+      // Las que ya no se daban siguen sin darse, aunque el curso termine antes y se alargue después.
+      const { suyos, otros } = sinClases(curso, vivas, turno.hoy);
+      await guardarRegla(manager, sesion.idPersona, curso, {
+        ...curso,
+        sin: [...suyos, ...otros, ...(alcance === 'ESTA' ? [suDia(tocada)] : [])],
+        tras: curso.tras === null ? null : quedan.length || null,
+        // Termina en la última que queda; si no queda ninguna, ya no admite matrículas.
+        fin: alcance === 'ESTA' && ultima === antes ? curso.fin : (ultima ?? sumarDias(turno.hoy, -1)),
+      });
       return { canceladas: ids.length, sesion: await this.lectura.una(manager, sesion, id) };
     });
   }
@@ -131,11 +124,7 @@ export class CambiarSesionesService {
     const sola = (cuerpo.alcance ?? 'ESTA') === 'ESTA';
     const pares = alcanzadas.map((una) => ({ antes: una, despues: mover(una, corre, cambios, sola) }));
     const cambian = pares.filter(({ antes, despues }) => !saltar.has(despues.fecha) && distinta(antes, despues));
-    // Las que faltan y se quedan en su lugar recuerdan el día que les tocaría: son la excepción de la repetición nueva.
-    const mueven = new Set(cambian.map(({ antes }) => antes));
-    const quedan = tomada.todas
-      .filter((una) => seCambia(una) && !mueven.has(una))
-      .map((una) => ({ ...una, fechaRegla: sumarDias(una.fechaRegla ?? una.fecha, corre.dias) }));
+    this.exigirRepetible(tomada, corre, cambian, sola);
     const sinLugar = cambian.filter(({ antes, despues }) => ocupaDistinto(antes, despues));
     const revision = await this.choques.revisar(
       db,
@@ -144,8 +133,9 @@ export class CambiarSesionesService {
       tomada.curso.id,
       sinLugar.map(({ despues }) => despues),
       cambian.map(({ antes }) => antes.id),
+      tomada.todas.filter((una) => una.viva && !sinLugar.some(({ antes }) => antes === una)),
     );
-    return { tomada, corre, cambian: cambian.map(({ despues }) => despues), quedan, revision };
+    return { tomada, corre, cambian: cambian.map(({ despues }) => despues), revision };
   }
 
   private async tomar(
@@ -177,36 +167,72 @@ export class CambiarSesionesService {
     return this.pedidos.referencias(db, sesion, { tutores: tutor, aula });
   }
 
-  /** La repetición guardada sigue a sus clases: así alargar el curso después no las devuelve a su lugar. */
-  private async correrRegla(
+  /** Un curso dura un año como máximo, y sus días se corren juntos. */
+  private exigirRepetible(
+    { curso, todas }: Tomada,
+    { dias }: Corrimiento,
+    cambian: Array<{ antes: SesionFila; despues: SesionFila }>,
+    sola: boolean,
+  ) {
+    if (!dias) return;
+    if (!sola && curso.cadaSemanas > 1 && !siguenJuntos(curso.turnos, dias)) {
+      const mensaje = `Este curso va cada ${curso.cadaSemanas} semanas en varios días, y al correrlos quedarían en semanas distintas. Muévelo dentro de la misma semana, o cambia sus días en la repetición del curso.`;
+      throw regla('REGLA_NO_CUMPLIDA', 'fecha', mensaje);
+    }
+    const vivas = todas.filter(({ viva }) => viva);
+    const inicio = curso.inicio ?? vivas[0].fecha;
+    const tope = sumarDias(cambian.length === vivas.length ? sumarDias(inicio, dias) : inicio, MAXIMO_DIAS);
+    if (cambian.some(({ despues }) => despues.fecha > tope)) {
+      throw regla('REGLA_NO_CUMPLIDA', 'fecha', 'Un curso dura como máximo un año. Elige una fecha más cercana.');
+    }
+  }
+
+  /**
+   * La repetición guardada sigue a sus clases. Con `corre`, empieza una nueva desde la primera que se movió: las de
+   * antes, y las que se saltaron, quedan fuera de ella y nadie las toca al alargar el curso.
+   */
+  private async ajustarRegla(
     { manager, sesion, hoy }: Turno,
-    { curso, tocada, todas }: Tomada,
-    corre: Corrimiento,
+    { curso, todas }: Tomada,
+    corre: Corrimiento | null,
     cambian: SesionFila[],
   ) {
     const nuevas = new Map(cambian.map((una) => [una.id, una]));
     const vivas = todas.filter(({ viva }) => viva);
-    const fechas = vivas.map((una) => (nuevas.get(una.id) ?? una).fecha).sort();
-    const ultima = fechas[fechas.length - 1];
+    const quedan = vivas.map((una) => nuevas.get(una.id) ?? una);
+    const ultima = ultimaDe(quedan) as string;
+    const { suyos, otros } = sinClases(curso, vivas, hoy);
+    const sin = [...suyos, ...otros];
+    const movidas = corre && [...repartir(curso, vivas).duenas].filter(([, { id }]) => nuevas.has(id));
+    if (!corre || !movidas?.length) {
+      if (ultima === ultimaDe(vivas)) return;
+      await guardarRegla(manager, sesion.idPersona, curso, { ...curso, sin, fin: ultima });
+      return;
+    }
+    const primera = movidas.map(([dia]) => dia).sort()[0];
+    const enteras = cambian.length === vivas.length;
+    const inicio = curso.inicio && sumarDias(curso.inicio, enteras ? corre.dias : 0);
     const movido = curso.fin && sumarDias(curso.fin, corre.dias);
-    const enteras = vivas.every(({ id }) => nuevas.has(id));
+    const tope = inicio && sumarDias(inicio, MAXIMO_DIAS);
+    const fin = movido && tope && movido > tope ? tope : movido;
     await guardarRegla(manager, sesion.idPersona, curso, {
       ...curso,
-      turnos: curso.turnos.map((turno) => {
-        const [inicio, fin] = [aMinutos(turno.desde) + corre.inicio, aMinutos(turno.hasta) + corre.fin];
-        const cabe = inicio >= 0 && fin > inicio && fin < 24 * 60;
-        return {
-          dia: correrDia(turno.dia, corre.dias),
-          desde: cabe ? aHora(inicio) : turno.desde,
-          hasta: cabe ? aHora(fin) : turno.hasta,
-        };
-      }),
-      inicio: enteras && curso.inicio ? sumarDias(curso.inicio, corre.dias) : curso.inicio,
-      fin: curso.tras !== null || !movido || movido < ultima ? ultima : movido,
-      sin: curso.sin.map((fecha) => (fecha >= hoy ? sumarDias(fecha, corre.dias) : fecha)),
-      base: sumarDias(tocada.fechaRegla ?? tocada.fecha, corre.dias),
+      turnos: curso.turnos.map((turno) => ({
+        dia: correrDia(turno.dia, corre.dias),
+        ...correrHoras(turno, corre),
+      })),
+      inicio,
+      fin: curso.tras !== null || !fin || fin < ultima ? ultima : fin,
+      sin: [...sin, ...sin.filter((fecha) => fecha >= primera).map((fecha) => sumarDias(fecha, corre.dias))],
+      base: sumarDias(primera, corre.dias),
     });
   }
+}
+
+/** Un día con otras horas que no caben en la jornada se queda con las suyas. */
+function correrHoras({ desde, hasta }: { desde: string; hasta: string }, corre: Corrimiento) {
+  const [inicio, fin] = [aMinutos(desde) + corre.inicio, aMinutos(hasta) + corre.fin];
+  return inicio >= 0 && fin > inicio && fin < 24 * 60 ? { desde: aHora(inicio), hasta: aHora(fin) } : { desde, hasta };
 }
 
 function mover(una: SesionFila, corre: Corrimiento, cambios: CambiosSesionDto, sola: boolean): SesionFila {
@@ -218,7 +244,7 @@ function mover(una: SesionFila, corre: Corrimiento, cambios: CambiosSesionDto, s
   const modalidad = cambios.modalidad ?? una.modalidad;
   const idAula = cambios.id_aula === undefined ? una.idAula : cambios.id_aula;
   const seMueve = corre.dias !== 0 || corre.inicio !== 0 || corre.fin !== 0;
-  const suya = una.fechaRegla ?? una.fecha;
+  const suya = suDia(una);
   return {
     ...una,
     ...{ fecha: sumarDias(una.fecha, corre.dias), desde: aHora(inicio), hasta: aHora(fin), modalidad },

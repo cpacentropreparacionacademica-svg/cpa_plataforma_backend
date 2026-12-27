@@ -42,11 +42,14 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 
 ## Cursos que se repiten
 
-La regla (días, cada cuántas semanas, hasta cuándo, qué fechas se saltan) vive en `curso_version` y `horarios`; cada clase es una fila de `clase_curso`. `clase_curso.fecha_regla` guarda el día que le tocaba a una clase movida sola: por eso alargar el curso no la duplica ni la devuelve a su lugar.
+La regla (días, cada cuántas semanas, hasta cuándo, qué fechas se saltan) vive en `curso_version` y `horarios`; cada clase es una fila de `clase_curso`. `clase_curso.fecha_regla` guarda el día que le tocaba a una clase movida sola, y `curso_version.rige_desde` desde cuándo vale la repetición: cambiar «esta y las siguientes» empieza una nueva.
+
+Qué clase responde a cada día, y qué días quedaron sin clase, se deduce de las clases que hay (`reparto.ts`). Por eso vale igual lo que se cambia desde la pantalla «Clases», que no sabe de repeticiones. La regla que no se rompe: **reenviar la repetición que da la ficha no crea, cambia ni cancela nada** (`test/etapa8/repeticion-estable.spec.ts`).
 
 - Solo se cambian las clases por venir, programadas, sin asistencia ni pago (`SE_CAMBIA`). Las demás quedan como están, también con «todas».
 - El orden de los candados es: turno de la agenda, curso, clases. Un choque en una sola fecha no guarda ninguna.
 - `momento` se deduce de la hora. No depende de que alguien, o un proceso, inicie la clase.
+- La asistencia se compara con lo que la persona tenía a la vista (`antes`), y la de una clase pagada no cambia entre «con presentes» y «sin presentes» (`trg_exigir_mismos_presentes`).
 - `v_curso_por_terminar` da los cursos sin grupo siguiente, desde 7 días antes de su última clase hasta 14 después.
 
 ## Clases que nadie cerró

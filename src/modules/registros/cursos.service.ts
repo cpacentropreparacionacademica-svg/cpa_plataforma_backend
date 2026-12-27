@@ -56,18 +56,18 @@ export class CursosService {
       await this.registro.exigir(tarea, 'SERVICIOS_EDUCATIVOS.HORARIOS.CREATE', 'crear horarios');
       await this.registro.exigir(tarea, 'SERVICIOS_EDUCATIVOS.CLASE_CURSO.CREATE', 'programar clases de un curso');
       await this.registro.deAUno(tarea, 'programacion de cursos');
-      const anterior = await this.anterior(tarea, cuerpo);
       await exigirLibre(tarea, cuerpo, sesiones, { tutor, aula });
 
       const producto = await this.producto(tarea, cuerpo, precio);
+      const anterior = await this.anterior(tarea, cuerpo, producto.id);
       await exigirGrupoNuevo(tarea, cuerpo, { producto: producto.id, inicio, fin, turnos, tutor, cadaSemanas });
       const grupo = await elegirGrupo(tarea, cuerpo, producto, inicio);
       const horario = await guardarHorario(tarea.manager, tarea.actor ?? null, turnos, cadaSemanas);
       const [curso] = (await tarea.manager.query(
         `INSERT INTO servicios_educativos.curso_version
            (id_producto_educativo, nombre_version, fecha_inicio, fecha_fin, precio_version, id_horario, id_usuario,
-            cada_semanas, termina_tras, sin_clases, repite_a)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date[], $11) RETURNING id_curso_version`,
+            cada_semanas, termina_tras, sin_clases, repite_a, rige_desde)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date[], $11, $3) RETURNING id_curso_version`,
         [
           ...[producto.id, nombreCompleto(producto.nombre, grupo), inicio, fin, precio, horario, tarea.actor ?? null],
           ...[cadaSemanas, tras, regla.sin, anterior],
@@ -134,12 +134,12 @@ export class CursosService {
     return { id: String(fila.id_producto_educativo), nombre };
   }
 
-  /** El grupo que este continúa: existe y nadie abrió ya el siguiente. */
-  private async anterior({ manager }: Tarea, cuerpo: Cuerpo): Promise<string | null> {
+  /** El grupo que este continúa: existe, es del mismo curso y nadie abrió ya el siguiente. */
+  private async anterior({ manager }: Tarea, cuerpo: Cuerpo, producto: string): Promise<string | null> {
     const id = cuerpo.id('repite_a');
     if (!id) return null;
     const [grupo] = (await manager.query(
-      `SELECT (SELECT s.nombre_version FROM servicios_educativos.curso_version s
+      `SELECT cv.id_producto_educativo::text AS producto, (SELECT s.nombre_version FROM servicios_educativos.curso_version s
                 WHERE s.repite_a = cv.id_curso_version AND s.estado_registro IS NOT FALSE) AS siguiente
          FROM servicios_educativos.curso_version cv WHERE cv.id_curso_version = $1 AND cv.estado_registro IS NOT FALSE`,
       [id],
@@ -147,6 +147,10 @@ export class CursosService {
     if (!grupo) {
       const mensaje = 'El grupo anterior ya no está disponible.';
       throw cuerpo.error('repite_a', mensaje, 'REFERENCIA_INEXISTENTE', UNPROCESSABLE_ENTITY);
+    }
+    if (grupo.producto !== producto) {
+      const mensaje = 'El grupo siguiente es del mismo curso que el anterior.';
+      throw cuerpo.error('repite_a', mensaje, 'REGLA_NO_CUMPLIDA', UNPROCESSABLE_ENTITY);
     }
     if (grupo.siguiente) {
       throw cuerpo.error('repite_a', `El grupo siguiente ya se abrió: ${grupo.siguiente}.`, 'YA_EXISTE', CONFLICT);

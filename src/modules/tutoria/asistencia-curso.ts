@@ -39,9 +39,26 @@ export function listaDeAsistencia(db: Db, idClaseCurso: string): Promise<AlumnoD
   );
 }
 
+/** Si otra persona marcó algo después de que se abrió la lista, no se guarda nada y vuelve la lista de ahora. */
+function exigirLaQueVeia(lista: AlumnoDeClase[], marcas: MarcaAsistenciaDto[]) {
+  const actual = new Map(lista.map((fila) => [Number(fila.id_estudiante), fila.estado_asistencia]));
+  const cambio = marcas.some(({ id_estudiante, estado_asistencia, antes }) => {
+    const ahora = actual.get(id_estudiante) ?? null;
+    return antes !== undefined && ahora !== antes && ahora !== estado_asistencia;
+  });
+  if (!cambio) return;
+  const alumnos = lista.map(({ id_estudiante, nombre, estado_asistencia, observaciones }) => ({
+    ...{ id_estudiante: String(id_estudiante), nombre, estado_asistencia, observaciones },
+  }));
+  throw new ErrorNegocio(HttpStatus.CONFLICT, 'Otra persona marcó la asistencia. Revisa la lista.', {
+    ...{ code: 'ASISTENCIA_CAMBIO', field: 'asistencias', datos: { alumnos } },
+  });
+}
+
 /** Guarda solo lo que alguien marcó. Quien llama ya bloqueó la clase y comprobó que se puede anotar. */
 export async function guardarAsistencia(db: Db, idClaseCurso: string, marcas: MarcaAsistenciaDto[], idPersona: string) {
-  const inscritos = new Set((await listaDeAsistencia(db, idClaseCurso)).map((fila) => Number(fila.id_estudiante)));
+  const lista = await listaDeAsistencia(db, idClaseCurso);
+  const inscritos = new Set(lista.map((fila) => Number(fila.id_estudiante)));
   marcas.forEach((marca, index) => {
     if (inscritos.has(marca.id_estudiante)) return;
     throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'El estudiante no está inscrito en este curso.', {
@@ -50,7 +67,13 @@ export async function guardarAsistencia(db: Db, idClaseCurso: string, marcas: Ma
       index,
     });
   });
+  exigirLaQueVeia(lista, marcas);
+  const guardado = new Map(lista.map((fila) => [Number(fila.id_estudiante), fila.estado_asistencia]));
   for (const marca of marcas) {
+    const { id_estudiante, estado_asistencia, antes } = marca;
+    // Otra persona ya marcó lo mismo: su nota y su hora se quedan.
+    if (antes !== undefined && antes !== estado_asistencia && guardado.get(id_estudiante) === estado_asistencia)
+      continue;
     await db.query(
       `INSERT INTO servicios_educativos.asistencia_clase_curso
          (id_clase_curso, id_estudiante, estado_asistencia, hora_marcacion, observaciones, estado_registro, id_usuario)

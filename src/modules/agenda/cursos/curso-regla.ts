@@ -1,8 +1,9 @@
 import { DIAS, Regla, Turno } from '../../registros/dominio/sesiones';
 import { guardarHorario } from '../../registros/dominio/repeticion';
+import { VIVA } from './sesiones.repository';
 import type { Db } from '../servicios/sesion-agenda.service';
 
-/** Un curso con su repetición, tal como está guardada. */
+/** Un curso con su repetición. `tras` son las clases que tiene de verdad: cancelar una lo baja. */
 export interface CursoRegla extends Omit<Regla, 'fin' | 'base'> {
   id: string;
   version: number;
@@ -22,8 +23,12 @@ export async function leerCurso(db: Db, id: string, bloquear = false): Promise<C
   const [curso] = (await db.query(
     `SELECT cv.id_curso_version::text AS id, COALESCE(cv.version_registro, 1) AS version, pe.nombre, cv.nombre_version AS "nombreVersion",
             cv.id_horario::text AS "idHorario", cv.fecha_inicio::text AS inicio, cv.fecha_fin::text AS fin,
-            cv.cada_semanas AS "cadaSemanas", cv.termina_tras AS tras, cv.sin_clases::text[] AS sin,
-            COALESCE(cv.semana_base, cv.fecha_inicio)::text AS base,
+            cv.cada_semanas AS "cadaSemanas", 
+            CASE WHEN cv.termina_tras IS NOT NULL THEN (
+              SELECT NULLIF(COUNT(*), 0)::int FROM servicios_educativos.clase_curso k
+               WHERE k.id_curso_version = cv.id_curso_version AND k.estado_registro IS NOT FALSE AND ${VIVA('k')}) END AS tras,
+            cv.sin_clases::text[] AS sin,
+            COALESCE(cv.rige_desde, cv.fecha_inicio)::text AS base,
             COALESCE((SELECT json_agg(json_build_object('dia', d.dia, 'desde', to_char(d.desde, 'HH24:MI'), 'hasta', to_char(d.hasta, 'HH24:MI')) ORDER BY d.orden)
                         FROM servicios_educativos.horarios h
                        CROSS JOIN LATERAL (VALUES ${DIAS.map((dia, i) => `(${i}, '${dia}', h.hora_inicio_${dia}, h.hora_fin_${dia})`).join(', ')})
@@ -49,7 +54,7 @@ export async function guardarRegla(db: Db, actor: string, antes: CursoRegla, reg
   await db.query(
     `UPDATE servicios_educativos.curso_version
         SET id_horario = $2, fecha_inicio = $3, fecha_fin = $4, cada_semanas = $5, termina_tras = $6, sin_clases = $7::date[],
-            semana_base = $8, id_usuario_modificacion = $9
+            rige_desde = $8, id_usuario_modificacion = $9
       WHERE id_curso_version = $1`,
     [
       ...[antes.id, idHorario, regla.inicio, regla.fin, regla.cadaSemanas, regla.tras],
