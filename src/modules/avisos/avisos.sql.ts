@@ -8,7 +8,7 @@ const ACTIVO = (alias: string) => `LOWER(COALESCE(${alias}.estado_registro, 'act
 const COORDINA = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
 
 /** Igual que `leerCuentaDeAcceso`, para todas las cuentas a la vez. */
-const PERSONAS = `
+export const PERSONAS = `
   SELECT u.id_persona, t.id_tutor, c.coordina, COALESCE(f.clase_pronto, true) AS clase_pronto,
          COALESCE(f.minutos_antes, 15) AS minutos_antes, COALESCE(f.clase_empieza, true) AS clase_empieza,
          COALESCE(f.pendientes, true) AS pendientes, COALESCE(f.curso_termina, true) AS curso_termina
