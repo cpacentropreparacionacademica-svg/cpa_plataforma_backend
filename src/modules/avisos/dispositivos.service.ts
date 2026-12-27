@@ -20,39 +20,48 @@ export class DispositivosService {
   /** El equipo queda para quien lo registra ahora, aunque antes fuera de otra persona. */
   async registrar({ idPersona, id_sesion }: AuthUser, datos: DispositivoDto) {
     const { direccion, p256dh, auth } = this.leer(datos);
-    const guardados = (await this.dataSource.query(
+    const id = await this.dataSource.transaction(async (manager) => {
       // La sesión se bloquea: si se cierra en este instante, o no se registra o se borra al cerrarla.
-      `WITH sesion AS MATERIALIZED (
-         SELECT id_sesion, id_persona, metadata->>'deviceTokenHash' AS huella FROM seguridad.sesion
-          WHERE id_sesion = $1 AND id_persona = $2 AND esta_activa FOR SHARE),
-       guardado AS (
-         INSERT INTO servicios_educativos.aviso_dispositivo AS d (id_persona, canal, direccion, p256dh, auth, nombre, id_sesion, huella_equipo)
-         SELECT id_persona, $3, $4, $5, $6, $7, id_sesion, huella FROM sesion
+      const sesiones = (await manager.query(
+        `SELECT metadata->>'deviceTokenHash' AS huella FROM seguridad.sesion
+          WHERE id_sesion = $1 AND id_persona = $2 AND esta_activa FOR SHARE`,
+        [id_sesion ?? null, idPersona],
+      )) as Array<{ huella: string | null }>;
+      // Solo la sesión decide el 401: la pantalla sale al recibirlo.
+      if (!sesiones.length) {
+        throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'Tu sesión se cerró. Vuelve a ingresar.', {
+          code: 'SESION_CERRADA',
+        });
+      }
+      const nombre = datos.nombre?.trim() || null;
+      const [guardado] = (await manager.query(
+        `INSERT INTO servicios_educativos.aviso_dispositivo AS d (id_persona, canal, direccion, p256dh, auth, nombre, id_sesion, huella_equipo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (direccion) DO UPDATE
            SET id_persona = EXCLUDED.id_persona, canal = EXCLUDED.canal, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
                nombre = EXCLUDED.nombre, id_sesion = EXCLUDED.id_sesion, huella_equipo = EXCLUDED.huella_equipo, registrado = now()
            -- La aplicación lo registra cada vez que se abre: sin cambios no se escribe ni se audita.
            WHERE (d.id_persona, d.canal, d.p256dh, d.auth, d.nombre, d.id_sesion, d.huella_equipo) IS DISTINCT FROM
                  (EXCLUDED.id_persona, EXCLUDED.canal, EXCLUDED.p256dh, EXCLUDED.auth, EXCLUDED.nombre, EXCLUDED.id_sesion, EXCLUDED.huella_equipo)
-         RETURNING d.id_dispositivo)
-       SELECT id_dispositivo::text AS id FROM guardado
-       UNION ALL
-       SELECT d.id_dispositivo::text FROM servicios_educativos.aviso_dispositivo d JOIN sesion USING (id_sesion)
-        WHERE d.direccion = $4 AND NOT EXISTS (SELECT 1 FROM guardado)`,
-      [id_sesion ?? null, idPersona, datos.canal, direccion, p256dh, auth, datos.nombre?.trim() || null],
-    )) as Array<{ id: string }>;
-    if (!guardados.length) {
-      throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'Tu sesión se cerró. Vuelve a ingresar.', {
-        code: 'SESION_CERRADA',
-      });
-    }
+         RETURNING d.id_dispositivo::text AS id`,
+        [idPersona, datos.canal, direccion, p256dh, auth, nombre, id_sesion, sesiones[0].huella],
+      )) as Array<{ id: string }>;
+      if (guardado) return guardado.id;
+      // Ya estaba igual, quizá por otro registro simultáneo. Quedó bloqueado, así que sigue ahí;
+      // va en otra consulta porque la anterior no ve lo que se guardó mientras esperaba.
+      const [igual] = (await manager.query(
+        `SELECT id_dispositivo::text AS id FROM servicios_educativos.aviso_dispositivo WHERE direccion = $1`,
+        [direccion],
+      )) as Array<{ id: string }>;
+      return igual.id;
+    });
     await this.dataSource.query(
       `DELETE FROM servicios_educativos.aviso_dispositivo WHERE id_dispositivo IN (
          SELECT id_dispositivo FROM servicios_educativos.aviso_dispositivo WHERE id_persona = $1
           ORDER BY registrado DESC, id_dispositivo DESC OFFSET ${MAXIMO})`,
       [idPersona],
     );
-    return { id: guardados[0].id };
+    return { id };
   }
 
   /** Responde igual exista o no: no dice si ese equipo es de otra persona. */

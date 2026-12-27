@@ -58,6 +58,9 @@ const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-D
 const enLugar = (persona: string, motivo: string) =>
   `CASE WHEN ${motivo} IS NOT NULL THEN json_build_object('nombre', ${nombre(persona)}, 'motivo', ${motivo}) END`;
 
+/** El tutor de la clase abrió su cierre: estuvo ahí. El que abre coordinación, por mirar, no dice nada. */
+export const CIERRE_DEL_TUTOR = (c: string) => `EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
+  JOIN persona.persona_tutor tc ON tc.id_persona = ce.id_usuario WHERE ce.id_cita = ${c}.id_cita AND tc.id_tutor = ${c}.id_tutor)`;
 export const AHORA = 'servicios_educativos.fn_agenda_ahora()';
 export const AHORA_INSTANTE = instante(`(${AHORA} AT TIME ZONE 'America/La_Paz')`);
 
@@ -134,7 +137,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        c.estado = 'PROGRAMADA' AND c.fin <= ahora.t AS sin_registrar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
          WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado,
-       EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce WHERE ce.id_cita = c.id_cita) AS cierre_empezado
+       ${CIERRE_DEL_TUTOR('c')} AS cierre_empezado
   FROM elegidas c CROSS JOIN ahora
   JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona
@@ -179,6 +182,7 @@ export function accionesDe(
   const programada = estado === 'PROGRAMADA' && deSuDia;
   const empezoSola = estado === 'EN_CURSO' && cita.iniciada_sola && deSuDia;
   // Que la iniciara el reloj no dice que se esté dando: coordinación todavía puede cambiarla.
+  // EDITAR sigue después de su fin, pero solo para pasarla a más tarde (`exigirPorDelante`).
   const cambiable = programada || (empezoSola && !sesion.soloLoMio && !cita.cierre_empezado);
   return (
     [
