@@ -60,7 +60,7 @@ export class CobroCajaService {
       await manager.query('SET TRANSACTION READ ONLY');
       const alumno = cuerpo.id_estudiante ?? null;
       if (alumno) await this.exigirAlumno(manager, sesion, alumno, cuerpo);
-      const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+      const fecha = await this.fecha(manager, sesion, cuerpo);
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha, soloLeer: true });
       const { recibidos, porAutorizar } = this.repartir(renglones);
       const asiento =
@@ -108,7 +108,7 @@ export class CobroCajaService {
     const hecho = this.idempotencia.ejecutar(REGISTRAR, solicitud, cuerpo, async (manager) => {
       const alumno = cuerpo.id_estudiante ?? null;
       await this.tomarTurno(manager, cuerpo);
-      const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+      const fecha = await this.fecha(manager, sesion, cuerpo);
       if (alumno) {
         await this.exigirAlumno(manager, sesion, alumno, cuerpo);
         await bloquearAlumnos(manager, [alumno]);
@@ -221,6 +221,13 @@ export class CobroCajaService {
     );
     paquetes.forEach((paquete, i) => (paquete.debe = partes[i]));
     return { renglones, pago, total };
+  }
+
+  /** El efectivo entra a la caja del día en que se recibe: anotarlo en otro día le toca a contabilidad. */
+  private async fecha(manager: EntityManager, { revisa }: SesionCobros, cuerpo: CobroCajaDto): Promise<string> {
+    const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+    if (revisa || fecha === (await hoyDe(manager))) return fecha;
+    throw regla('FECHA_INVALIDA', 'fecha', 'En caja se cobra con la fecha de hoy. Con otra, lo registra contabilidad.');
   }
 
   /** Lo que pasa del límite no baja la deuda todavía. */

@@ -7,6 +7,7 @@ import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
 import { APLICADO, DE_APLICADO, CONCEPTO_EN_CAJA, DOCUMENTO, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
+import { COBRADO_POR_REVISAR } from '../deudas/saldo-a-favor';
 import { coberturaDeClases } from '../paquetes/cobertura';
 import { COMPRADO } from '../paquetes/reservas.service';
 import { LimiteDeRebaja } from './limite-de-rebaja';
@@ -27,17 +28,6 @@ export const EN_CAJA = (alumno: string) => `(${alumno}.estado_registro IS NOT FA
   OR EXISTS (SELECT 1 FROM contabilidad.castigo_deuda x WHERE x.id_estudiante = ${alumno}.id_persona AND x.estado = 'APROBADO')
   OR EXISTS (SELECT 1 FROM contabilidad.cobro_caja x WHERE x.id_estudiante = ${alumno}.id_persona AND x.estado IN ('POR_REVISAR', 'OBSERVADO'))
   OR EXISTS (${DEBE_SIN_CONFIRMAR(`${alumno}.id_persona`)}))`;
-
-/**
- * Lo que ya entregó por adelantado, espera el check y no se ve en ninguna de sus clases: un anticipo suelto, o
- * el de una clase que se canceló o de la que salió. Sin esto se le cobraría dos veces.
- */
-const COBRADO_POR_REVISAR = `
-  SELECT c.id_cobro::text AS id, c.numero, c.fecha::text, x.importe::numeric(12,2)::text AS importe FROM contabilidad.cobro_caja c
-    CROSS JOIN LATERAL (SELECT c.queda_a_favor + COALESCE(SUM(r.importe), 0) AS importe FROM contabilidad.cobro_caja_renglon r
-       WHERE r.id_cobro = c.id_cobro AND r.version = c.version AND r.tipo IN ('CLASE', 'ANTICIPO')
-         AND NOT EXISTS (SELECT 1 FROM contabilidad.v_anticipo_de_clase v WHERE v.id_renglon = r.id_renglon)) x
-   WHERE c.id_estudiante = $1 AND c.estado IN ('POR_REVISAR', 'OBSERVADO') AND x.importe > 0 ORDER BY c.fecha, c.id_cobro`;
 
 export interface AlumnoEnCaja {
   id: string;
@@ -82,7 +72,9 @@ export class ParaCobrarLectura {
          FROM (SELECT e.id_persona AS id, ${nombreDe('a')} AS nombre, e.codigo_estudiante AS codigo, e.estado_registro IS NOT FALSE AS activo
                  FROM persona.persona_estudiante e JOIN persona.persona a USING (id_persona)
                 WHERE ${EN_CAJA('e')}
-                  AND (strpos(${sinTildes(nombreDe('a'))}, ${sinTildes('$1')}) > 0 OR strpos(${sinTildes("COALESCE(e.codigo_estudiante, '')")}, ${sinTildes('$1')}) > 0)
+                  -- En el orden en que se diga: «pérez juan» también es Juan Pérez.
+                  AND NOT EXISTS (SELECT 1 FROM regexp_split_to_table(${sinTildes('$1')}, '[[:space:],]+') palabra
+                                   WHERE strpos(${sinTildes(`CONCAT_WS(' ', ${nombreDe('a')}, e.codigo_estudiante)`)}, palabra) = 0)
                 ORDER BY strpos(${sinTildes(nombreDe('a'))}, ${sinTildes('$1')}) = 1 DESC, 2, 1 LIMIT 20) x
         ORDER BY strpos(${sinTildes('x.nombre')}, ${sinTildes('$1')}) = 1 DESC, x.nombre, x.id`,
       [buscado],
@@ -121,11 +113,11 @@ export class ParaCobrarLectura {
         [id],
       ) as Promise<unknown[]>,
       this.db.query(
-        `SELECT x.id_cita, x.fecha, x.hora, x.minutos, x.materia, x.tutor, x.precio_lista, x.precio, x.pagado FROM (
+        `SELECT x.id_cita, x.fecha, x.hora, x.minutos, x.materia, x.tutor, x.precio_lista, x.precio, x.rebaja_por_autorizar, x.pagado FROM (
          SELECT c.inicio, c.id_cita::text, c.inicio::date::text AS fecha, (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos, a.precio::text AS precio_lista,
                 -- Treinta por venir y las treinta últimas que nadie cerró.
                 ROW_NUMBER() OVER (PARTITION BY c.inicio < ${HOY} ORDER BY abs(EXTRACT(EPOCH FROM c.inicio - ${HOY})), c.id_cita) AS turno, to_char(c.inicio, 'HH24:MI') AS hora, m.nombre AS materia, ${nombreDe('pt')} AS tutor,
-                (a.precio - COALESCE(a.descuento_monto, 0) + a.descuento_por_autorizar)::numeric(12,2)::text AS precio,
+                (a.precio - COALESCE(a.descuento_monto, 0))::numeric(12,2)::text AS precio, a.descuento_por_autorizar::text AS rebaja_por_autorizar,
                 COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_cita = c.id_cita AND v.id_estudiante = $1), 0)::numeric(12,2)::text AS pagado
            FROM servicios_educativos.cita_estudiante a JOIN servicios_educativos.cita c USING (id_cita)
            LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree

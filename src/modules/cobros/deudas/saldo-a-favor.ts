@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm';
-import { regla } from '../../agenda/agenda.errores';
+import { conflicto, regla } from '../../agenda/agenda.errores';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AlumnoDeCita, llaveDeSaldo } from '../../agenda/union-cobro';
 import type { Db } from '../cobros.comun';
@@ -31,6 +31,17 @@ export async function anticiposDeClase(db: Db, alumnos: AlumnoDeCita[]): Promise
   return new Map(filas.map(({ cita, alumno, importe }) => [llaveDeSaldo(cita, alumno), importe]));
 }
 
+/**
+ * Lo que ya entregó por adelantado, espera el check y no se ve en ninguna de sus clases: un anticipo suelto, o
+ * el de una clase que se canceló o de la que salió. Sin esto se le cobraría dos veces.
+ */
+export const COBRADO_POR_REVISAR = `
+  SELECT c.id_cobro::text AS id, c.numero, c.fecha::text, x.importe::numeric(12,2)::text AS importe FROM contabilidad.cobro_caja c
+    CROSS JOIN LATERAL (SELECT c.queda_a_favor + COALESCE(SUM(r.importe), 0) AS importe FROM contabilidad.cobro_caja_renglon r
+       WHERE r.id_cobro = c.id_cobro AND r.version = c.version AND r.tipo IN ('CLASE', 'ANTICIPO')
+         AND NOT EXISTS (SELECT 1 FROM contabilidad.v_anticipo_de_clase v WHERE v.id_renglon = r.id_renglon)) x
+   WHERE c.id_estudiante = $1 AND c.estado IN ('POR_REVISAR', 'OBSERVADO') AND x.importe > 0 ORDER BY c.fecha, c.id_cobro`;
+
 /** Lo que apartó esa clase o esa declaración no cuenta: es la que se está corrigiendo. */
 interface SaldoPedido {
   idEstudiante: string;
@@ -53,7 +64,37 @@ export async function exigirSaldoAFavor(
       : `SELECT contabilidad.fn_saldo_a_favor($1::bigint, $2::date, $3::bigint)::text AS saldo`,
     [idEstudiante, fecha, idDeclaracion ?? idCita],
   )) as Array<{ saldo: string }>;
-  if (centavos > aCentavos(saldo)) throw insuficiente(aCentavos(saldo), centavos, index);
+  if (centavos <= aCentavos(saldo)) return;
+  throw insuficiente(aCentavos(saldo), centavos, index, await sinCheck(db, idEstudiante));
+}
+
+/** Lo que dejó en caja a su favor y todavía espera el check. Lo que pagó para una clase es de esa clase. */
+async function sinCheck(db: Db, idEstudiante: string): Promise<number> {
+  const [{ importe }] = (await db.query(
+    `SELECT COALESCE(SUM(x.importe::numeric), 0)::numeric(12,2)::text AS importe FROM (${COBRADO_POR_REVISAR}) x
+      WHERE x.numero <> contabilidad.fn_documento_en_curso()`,
+    [idEstudiante],
+  )) as Array<{ importe: string }>;
+  return aCentavos(importe);
+}
+
+/** Quien tiene dinero a su favor todavía puede pagar: primero se usa ese dinero, y se castiga lo que falte. */
+export async function exigirSinSaldoLibre(db: Db, idEstudiante: string, hoy: string): Promise<void> {
+  const [{ saldo }] = (await db.query(`SELECT contabilidad.fn_saldo_a_favor($1::bigint, $2::date)::text AS saldo`, [
+    idEstudiante,
+    hoy,
+  ])) as Array<{ saldo: string }>;
+  const espera = await sinCheck(db, idEstudiante);
+  if (!aCentavos(saldo) && !espera) return;
+  const partes = [
+    aCentavos(saldo) ? `tiene Bs ${saldo} a favor` : '',
+    espera ? `dejó Bs ${aImporte(espera)} que esperan el check` : '',
+  ].filter(Boolean);
+  throw conflicto(
+    'TIENE_SALDO_A_FAVOR',
+    `El alumno ${partes.join(' y ')}. Úsalos primero para pagar y castiga solo lo que falte.`,
+    { a_favor: aImporte(aCentavos(saldo)), por_revisar: aImporte(espera) },
+  );
 }
 
 export interface SaldoElegido {
@@ -115,10 +156,11 @@ export async function conPartidas<T>(
   return hecho;
 }
 
-const insuficiente = (hay: number, pedido: number, index?: number) =>
+const insuficiente = (hay: number, pedido: number, index?: number, espera = 0) =>
   regla(
     'SALDO_A_FAVOR_INSUFICIENTE',
     'saldo_a_favor',
-    `Al alumno le quedan Bs ${aImporte(hay)} a favor para esta fecha y pusiste Bs ${aImporte(pedido)}.`,
+    `Al alumno le quedan Bs ${aImporte(hay)} a favor para esta fecha y pusiste Bs ${aImporte(pedido)}.${espera ? ` Otros Bs ${aImporte(espera)} esperan el check de contabilidad y todavía no se pueden usar.` : ''}`,
     index,
+    { a_favor: aImporte(hay), por_revisar: aImporte(espera) },
   );

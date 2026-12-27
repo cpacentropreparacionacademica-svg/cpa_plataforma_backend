@@ -168,6 +168,10 @@ export class CobroRenglonesService {
   ): Promise<Renglon> {
     const bien = bienes.get(Number(id_bien)) as BienVendible;
     const precioLista = Math.round(bien.precioReferencia * 100);
+    if (escrito && !aCentavos(escrito)) {
+      const mensaje = `${bien.nombre} no se puede cobrar a Bs 0.00: escribe su precio o deja el del catálogo.`;
+      throw regla('REGLA_NO_CUMPLIDA', 'precio', mensaje, index);
+    }
     const precio = aCentavos(escrito) || precioLista;
     if (!precio) throw falta('precio', `${bien.nombre} no tiene precio en el catálogo: escríbelo.`, index);
     const importe = importeDe(cantidad, precio);
