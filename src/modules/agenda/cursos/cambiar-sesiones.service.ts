@@ -272,7 +272,10 @@ function mover(una: SesionFila, corre: Corrimiento, cambios: CambiosSesionDto, s
   };
 }
 
-const ladoDe = ({ id, idTutor, fecha, desde }: SesionFila) => ({ id, tutor: idTutor, inicio: `${fecha}T${desde}` });
+const ladoDe = ({ id, idTutor, fecha, desde, hasta }: SesionFila) => ({
+  ...{ id, tutor: idTutor },
+  ...{ inicio: `${fecha}T${desde}`, fin: `${fecha}T${hasta}` },
+});
 const ocupaDistinto = (a: SesionFila, b: SesionFila) =>
   a.fecha !== b.fecha || a.desde !== b.desde || a.hasta !== b.hasta || a.idTutor !== b.idTutor || a.idAula !== b.idAula;
 const distinta = (a: SesionFila, b: SesionFila) => ocupaDistinto(a, b) || a.modalidad !== b.modalidad;

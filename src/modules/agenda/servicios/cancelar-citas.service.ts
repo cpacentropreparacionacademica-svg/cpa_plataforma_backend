@@ -151,7 +151,8 @@ export class CancelarCitasService {
           alumnos,
         },
       ]);
-      const recibe = { id: nueva, tutor: plan.idTutor, inicio: columnasDe(plan).inicio };
+      const { inicio, fin } = columnasDe(plan);
+      const recibe = { id: nueva, tutor: plan.idTutor, inicio, fin };
       await this.avisos.avisar(turno, 'CITA', [{ antes: ladoDe(antes), despues: recibe }]);
       const operacion = await this.operaciones.anotar(turno, 'REPROGRAMAR', [
         { id, antes },

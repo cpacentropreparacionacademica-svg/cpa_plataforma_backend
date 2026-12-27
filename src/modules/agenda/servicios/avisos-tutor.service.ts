@@ -6,11 +6,12 @@ import type { SesionAgenda } from './sesion-agenda.service';
 /** Lo que hace falta de quien cambia la clase. */
 type Quien = Pick<Turno, 'manager' | 'ahora'> & { sesion: Pick<SesionAgenda, 'idPersona'> };
 
-/** Una clase con un tutor, antes o después del cambio. `inicio`: `YYYY-MM-DDTHH:mm…`. */
+/** Una clase con un tutor, antes o después del cambio. `inicio` y `fin`: `YYYY-MM-DDTHH:mm…`. */
 export interface Lado {
   id: string;
   tutor: string | null;
   inicio: string;
+  fin: string;
 }
 export interface Traspaso {
   antes: Lado;
@@ -33,28 +34,29 @@ const recortar = (texto: string, largo: number) => (texto.length > largo ? `${te
 const dia = (inicio: string) => `${inicio.slice(8, 10)}/${inicio.slice(5, 7)}`;
 
 /** Lo que lee el tutor. Sin alumnos ni importes: puede verse en una pantalla bloqueada. */
-export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null, inicios: string[]) {
+export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null, inicios: string[], empezo = false) {
   const [primera] = inicios;
   const ultima = inicios[inicios.length - 1];
   const recibe = tipo === 'CLASE_ASIGNADA';
   const cual = recortar(nombre, 80);
+  const ya = recibe && empezo ? ' Ya empezó.' : '';
   if (inicios.length === 1) {
     const lugar = recibe && aula ? ` en ${recortar(aula, 60)}` : '';
     return {
       titulo: recibe ? 'Tienes una clase nueva' : 'Una clase ya no es tuya',
-      texto: `${cual}${lugar}, el ${dia(primera)} a las ${primera.slice(11, 16)}.${recibe ? '' : ' La dará otro tutor.'}`,
+      texto: `${cual}${lugar}, el ${dia(primera)} a las ${primera.slice(11, 16)}.${recibe ? ya : ' La dará otro tutor.'}`,
     };
   }
   return {
     titulo: recibe ? `Tienes ${inicios.length} clases nuevas` : `${inicios.length} clases ya no son tuyas`,
-    texto: `${cual}, del ${dia(primera)} al ${dia(ultima)}.${recibe ? ` La primera, a las ${primera.slice(11, 16)}.` : ' Las dará otro tutor.'}`,
+    texto: `${cual}, del ${dia(primera)} al ${dia(ultima)}.${recibe ? ` La primera, a las ${primera.slice(11, 16)}.${ya}` : ' Las dará otro tutor.'}`,
   };
 }
 
 /**
  * Le avisa al tutor que recibe una clase y al que la deja, en la misma transacción del cambio: si el
  * cambio no se guarda, el aviso tampoco. El reloj lo envía al teléfono en su siguiente vuelta. Quien hizo
- * el cambio no recibe el suyo, ni se avisa de una hora que ya pasó.
+ * el cambio no recibe el suyo, ni se avisa de una clase que ya terminó.
  */
 @Injectable()
 export class AvisosTutorService {
@@ -70,7 +72,7 @@ export class AvisosTutorService {
       lados.flatMap(([, suyos]) => suyos.flatMap(({ tutor }) => tutor ?? [])),
     );
     for (const [tipo, todos] of lados) {
-      const porVenir = todos.filter(({ inicio }) => inicio > turno.ahora);
+      const porVenir = todos.filter(({ fin }) => fin > turno.ahora);
       for (const [tutor, persona] of personas) {
         const suyos = porVenir.filter((lado) => lado.tutor === tutor);
         if (suyos.length) await this.guardar(turno, origen, tipo, persona, suyos);
@@ -90,7 +92,13 @@ export class AvisosTutorService {
     return new Map(filas.map(({ tutor, persona }) => [tutor, persona]));
   }
 
-  private async guardar({ manager }: Quien, origen: Origen, tipo: Tipo, persona: string, lados: Lado[]): Promise<void> {
+  private async guardar(
+    { manager, ahora }: Quien,
+    origen: Origen,
+    tipo: Tipo,
+    persona: string,
+    lados: Lado[],
+  ): Promise<void> {
     const ordenados = [...lados].sort((a, b) => a.inicio.localeCompare(b.inicio));
     const [{ id, inicio }] = ordenados;
     const [{ nombre, aula }] = (await manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string; aula: string }>;
@@ -99,9 +107,12 @@ export class AvisosTutorService {
       nombre,
       aula,
       ordenados.map((lado) => lado.inicio),
+      inicio <= ahora,
     );
     const suya = origen === 'CITA' ? `/calendario?cita=${id}` : `/tutor/cursos/${id}`;
-    const enlace = tipo === 'CLASE_ASIGNADA' && lados.length === 1 ? suya : `/calendario?fecha=${inicio.slice(0, 10)}`;
+    // Con una ya empezada, a esa: es la que urge. `POR_AVISAR` la reconoce por aquí para no repetir que empieza.
+    const alaClase = tipo === 'CLASE_ASIGNADA' && (lados.length === 1 || inicio <= ahora);
+    const enlace = alaClase ? suya : `/calendario?fecha=${inicio.slice(0, 10)}`;
     await manager.query(
       `WITH nuevo AS (
          INSERT INTO servicios_educativos.aviso (id_persona, tipo, titulo, texto, enlace, creado, vence)

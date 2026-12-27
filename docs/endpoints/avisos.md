@@ -32,6 +32,8 @@ Coordinación es quien puede iniciar o cerrar en lugar del tutor (`SERVICIOS_EDU
 
 Los pendientes se avisan hasta un día después; al tutor, solo mientras puede resolverlos. `CLASE_NO_INICIO` dice por qué: el tutor tiene otra clase abierta, el mes está cerrado o pasó su hora.
 
+Los de cambio de tutor salen igual si el cambio se hace en el calendario o en la pantalla «Clases», y no llegan a quien lo hace.
+
 Si la clase se mueve, se cancela o el pendiente se resuelve, el aviso deja de verse y no se envía; si resumía varias, se reescribe con las que quedan sin volver a sonar. Si vuelve a ser cierto, se avisa otra vez.
 
 ## Enlaces

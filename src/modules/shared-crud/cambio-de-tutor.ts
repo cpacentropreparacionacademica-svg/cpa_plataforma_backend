@@ -50,6 +50,7 @@ export class CambioDeTutor {
     return manager.query(
       `SELECT id_clase_curso::text AS id, id_curso_version::text AS curso, id_tutor::text AS tutor,
               to_char(fecha + hora_inicio_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
+              to_char(fecha + hora_fin_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS fin,
               estado_registro IS NOT FALSE AND estado NOT IN ('Cancelada', 'Reprogramada', 'Dictada') AS viva
          FROM servicios_educativos.clase_curso WHERE id_clase_curso = ANY ($1::bigint[]) ORDER BY id_clase_curso`,
       [ids],

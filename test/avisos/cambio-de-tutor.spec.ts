@@ -165,6 +165,17 @@ describe('clase particular que se repite', () => {
     expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([[], []]);
   });
 
+  it('ya empezada, se avisa a los dos y no se repite que empieza', async () => {
+    await s.reloj('2027-03-01T15:00:30');
+    expect((await pasar(citas[0])).status).toBe(200);
+    await s.a('2027-03-01T15:01:00');
+    expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+    expect((await avisos(s.beto))[0]).toMatchObject({
+      ...{ enlace: `/calendario?cita=${citas[0].id_cita}` },
+      texto: expect.stringMatching(/ a las 15:00\. Ya empezó\.$/),
+    });
+  });
+
   it('a quien hace el cambio no se le avisa', async () => {
     const ambos = await crearUsuario(s.e, ['TUTOR_DOCENTE', 'COORDINADOR_ACADEMICO']);
     const ficha = String(await crearFichaTutor(s.e, ambos));
@@ -262,6 +273,52 @@ describe('curso', () => {
       expect((await editar('patch', id, { id_tutor: s.tutorBeto })).status).toBe(409);
       expect((await editar('patch', otra, { id_tutor: s.tutorBeto, estado: 'Cancelada' })).status).toBe(200);
       expect(await dos()).toEqual([[], []]);
+    });
+  });
+
+  describe('cuando la clase ya empezó', () => {
+    const editar = (id: string, cuerpo: Fila = { id_tutor: s.tutorBeto }) =>
+      s.e.llamar('patch', `servicios_educativos/clase-curso/${id}`, cuerpo, { usuario: s.administracion });
+
+    it('se avisa a los dos, y al que entra no se le repite que empieza', async () => {
+      const [, { id }] = await clases();
+      await s.reloj('2027-03-09T08:00:30');
+      expect((await editar(id)).status).toBe(200);
+      await s.a('2027-03-09T08:01:00');
+      await s.a('2027-03-09T08:02:00');
+      expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+      expect((await avisos(s.beto))[0]).toMatchObject({
+        ...{ enlace: `/tutor/cursos/${id}` },
+        texto: expect.stringMatching(/, el 09\/03 a las 08:00\. Ya empezó\.$/),
+      });
+      // A quien coordina sí: para esa persona no hubo otro aviso.
+      expect(await s.tipos(s.coordinacion)).toEqual(['CLASE_EMPIEZA']);
+    });
+
+    it('si después se corre a más tarde, sí se le dice cuando empieza', async () => {
+      const [, { id }] = await clases();
+      await s.reloj('2027-03-09T08:00:30');
+      await editar(id);
+      const mover = { hora_inicio_real: '09:00', hora_fin_real: '11:00', estado: 'Programada' };
+      expect((await editar(id, mover)).status).toBe(200);
+      await s.a('2027-03-09T09:00:00');
+      expect(await s.tipos(s.beto)).toContain('CLASE_EMPIEZA');
+    });
+
+    it('recibir otra clase no calla el comienzo de la propia', async () => {
+      await s.crear({ fecha: '2027-03-09', hora_inicio: '08:00', hora_fin: '09:00', id_tutor: s.tutorBeto });
+      const [, , { id }] = await clases();
+      await s.reloj('2027-03-09T08:00:10');
+      expect((await editar(id)).status).toBe(200);
+      await s.a('2027-03-09T08:01:00');
+      expect((await s.tipos(s.beto)).sort()).toEqual(['CLASE_ASIGNADA', 'CLASE_EMPIEZA']);
+    });
+
+    it('terminada, ya no se avisa', async () => {
+      const [, { id }] = await clases();
+      await s.reloj('2027-03-09T10:00:00');
+      await editar(id);
+      expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([[], []]);
     });
   });
 });

@@ -20,7 +20,12 @@ export const planDe = (cita: CitaFila): Plan => ({
 });
 
 /** Para avisar a quien la tenía y a quien la recibe. */
-export const ladoDe = ({ id_cita, id_tutor, inicio }: CitaFila) => ({ id: id_cita, tutor: id_tutor, inicio });
+export const ladoDe = ({ id_cita, id_tutor, inicio, fin }: CitaFila) => ({
+  id: id_cita,
+  tutor: id_tutor,
+  inicio,
+  fin,
+});
 
 export type Rebaja = Pick<AlumnoFila, Extract<keyof AlumnoFila, `descuento_${string}`>>;
 export const SIN_REBAJA: Rebaja = {
