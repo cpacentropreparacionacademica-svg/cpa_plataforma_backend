@@ -35,6 +35,17 @@ export class Calendario {
   habiles = (a: string, b: string): number => Math.abs(this.leer(a).habil - this.leer(b).habil);
   numero = (fecha: string): number => this.leer(fecha).dia;
 
+  /**
+   * Hasta qué día puede asentar el banco un pago de esa fecha: la ventana de la cuenta y, si termina en fin
+   * de semana o feriado sin haber pasado un día hábil, el primero que venga.
+   */
+  ultimoDia(fecha: string, ventana: number): string {
+    const enTexto = (dia: number) => new Date(dia * DIA).toISOString().slice(0, 10);
+    let dia = this.numero(fecha) + ventana;
+    while (this.habiles(fecha, enTexto(dia)) < 1) dia += 1;
+    return enTexto(dia);
+  }
+
   /** «El mismo día», «un día hábil después»: del libro al banco. */
   enPalabras(libro: string, banco: string): string {
     const dias = this.leer(banco).dia - this.leer(libro).dia;

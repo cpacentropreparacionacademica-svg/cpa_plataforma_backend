@@ -10,6 +10,7 @@ Compara el extracto del banco con las cuentas de banco y QR del libro. El efecti
 - `motor/devueltos.ts`: un cobro y su devolución con otro asiento, para proponerlos juntos.
 - `extracto/referencia.ts`: qué columna identifica el pago y cuál solo numera las filas.
 - `aparte.ts`: los Excel y los cálculos grandes corren en otro hilo, con tope de memoria y tiempo, para no detener la API.
+- `espera-del-banco.ts`: si el extracto ya cubre todos los días en que pudo llegar un pago por QR. Lo usa `cobros/por-revisar/en-banco.ts`.
 - `fuentes.ts`: de dónde salen las personas y referencias de cada asiento. Las consultas de cobros con QR, paquetes y feriados se usan solas cuando existen sus tablas.
 - `aprendizaje.ts`, `reglas.service.ts`: quién paga por quién y qué detalles son comisión, ITF o traspaso.
 - `propuestas`, `emparejamientos`, `asientos-del-banco`, `cierre-bancario`, `cuentas-bancarias`: las rutas.

@@ -83,7 +83,7 @@ const RESPALDOS: Pista[] = [
   },
 ];
 
-const FERIADOS: Pista = {
+export const FERIADOS: Pista = {
   requiere: 'servicios_educativos.feriado',
   sql: `SELECT f.fecha::text AS fecha FROM servicios_educativos.feriado f WHERE ${ACTIVO('f')}`,
 };
