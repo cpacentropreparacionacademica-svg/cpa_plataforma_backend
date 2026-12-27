@@ -16,6 +16,7 @@ import {
   versionDeFila,
 } from '../cobros.comun';
 import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
+import { conRespaldo } from '../deudas/saldo-respaldado';
 import { cuadrarPago, Pago, repartirDebe } from '../dominio/pago-de-cobro';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarCobroEnCaja, deshacerEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
@@ -24,6 +25,7 @@ import { CobroAsientoService, deudasDe } from './cobro-asiento.service';
 import type { CobroCajaDto, CorregirCobroDto } from './cobro.dto';
 import { CobroEscritura } from './cobro.escritura';
 import { CobroFila, CobroLectura } from './cobro.lectura';
+import { conCobroDeEsaClave, REGISTRAR } from './cobro-de-la-clave';
 import { CobroRenglonesService, PaqueteDelCobro, Renglon } from './cobro-renglones.service';
 import { conDocumento } from './documento-en-curso';
 import type { SesionCobros } from './sesion-cobros';
@@ -102,7 +104,7 @@ export class CobroCajaService {
   registrar(sesion: SesionCobros, cuerpo: CobroCajaDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
     const { idPersona } = sesion;
-    return this.idempotencia.ejecutar('cobro.registrar', solicitud, cuerpo, async (manager) => {
+    const hecho = this.idempotencia.ejecutar(REGISTRAR, solicitud, cuerpo, async (manager) => {
       const alumno = cuerpo.id_estudiante ?? null;
       await this.tomarTurno(manager, cuerpo);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
@@ -133,6 +135,9 @@ export class CobroCajaService {
       await cobrarCobroEnCaja(manager, id, fecha, idPersona);
       return this.lectura.recibo(manager, sesion, id);
     });
+    return hecho.catch(async (error: unknown) => {
+      throw await conCobroDeEsaClave(this.dataSource, error, solicitud);
+    });
   }
 
   /** Otra versión del mismo cobro. El alumno, la tienda y la fecha no cambian: eso es otro cobro. */
@@ -151,32 +156,37 @@ export class CobroCajaService {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${antes.numero} ya no se puede corregir.`);
       }
       this.exigirLoMismo(antes, cuerpo);
-      const [alumno, fecha, hoy] = [antes.alumno?.id ?? null, antes.fecha, await hoyDe(manager)];
+      const alumno = antes.alumno?.id ?? null;
       if (alumno) exigirNoSerAlumno(idPersona, [alumno]);
-      const vendidos = await this.escritura.paquetes(manager, id);
-      const { renglones, pago, total } = await conDocumento(manager, antes.numero, async () => {
-        const nuevo = await this.resolver(manager, cuerpo, { alumno, fecha, idCobro: id, vendidos });
-        await this.escritura.corregirPaquetes(manager, vendidos, nuevo.renglones, { hoy, idPersona });
-        await this.escritura.soltarRebajas(manager, antes.rebajas, nuevo.renglones, idPersona);
-        return nuevo;
-      });
-      const version = antes.version + 1;
-      await this.escritura.actualizar(manager, id, {
-        ...{ version, total, pago, idPersona, motivo: cuerpo.motivo?.trim() || null },
-        observacion: cuerpo.observacion?.trim() || null,
-      });
-      await this.escritura.renglones(manager, { id, version, alumno, fecha, idPersona }, renglones);
-      await this.escritura.rebajas(manager, { id, alumno, fecha, idPersona }, renglones);
-      await asignarQr(manager, antes.numero, idPersona, [
-        { referencia: pago.referencia ?? '', importe: pago.qr, total: cuerpo.qr_total },
-      ]);
-      // La caja del día en que se cobró puede estar cerrada: el cambio entra hoy.
-      if (pago.efectivo !== aCentavos(antes.efectivo) || pago.qr !== aCentavos(antes.qr)) {
-        await deshacerEnCaja(manager, id, hoy, idPersona, 'id_cobro');
-        await cobrarCobroEnCaja(manager, id, hoy, idPersona);
-      }
+      await conRespaldo(manager, alumno, () => this.otraVersion(manager, cuerpo, antes, idPersona));
       return this.lectura.recibo(manager, sesion, id);
     });
+  }
+
+  private async otraVersion(manager: EntityManager, cuerpo: CorregirCobroDto, antes: CobroFila, idPersona: string) {
+    const [{ id, fecha }, alumno, hoy] = [antes, antes.alumno?.id ?? null, await hoyDe(manager)];
+    const vendidos = await this.escritura.paquetes(manager, id);
+    const { renglones, pago, total } = await conDocumento(manager, antes.numero, async () => {
+      const nuevo = await this.resolver(manager, cuerpo, { alumno, fecha, idCobro: id, vendidos });
+      await this.escritura.corregirPaquetes(manager, vendidos, nuevo.renglones, { hoy, idPersona });
+      await this.escritura.soltarRebajas(manager, antes.rebajas, nuevo.renglones, idPersona);
+      return nuevo;
+    });
+    const version = antes.version + 1;
+    await this.escritura.actualizar(manager, id, {
+      ...{ version, total, pago, idPersona, motivo: cuerpo.motivo?.trim() || null },
+      observacion: cuerpo.observacion?.trim() || null,
+    });
+    await this.escritura.renglones(manager, { id, version, alumno, fecha, idPersona }, renglones);
+    await this.escritura.rebajas(manager, { id, alumno, fecha, idPersona }, renglones);
+    await asignarQr(manager, antes.numero, idPersona, [
+      { referencia: pago.referencia ?? '', importe: pago.qr, total: cuerpo.qr_total },
+    ]);
+    // La caja del día en que se cobró puede estar cerrada: el cambio entra hoy.
+    if (pago.efectivo !== aCentavos(antes.efectivo) || pago.qr !== aCentavos(antes.qr)) {
+      await deshacerEnCaja(manager, id, hoy, idPersona, 'id_cobro');
+      await cobrarCobroEnCaja(manager, id, hoy, idPersona);
+    }
   }
 
   private async resolver(

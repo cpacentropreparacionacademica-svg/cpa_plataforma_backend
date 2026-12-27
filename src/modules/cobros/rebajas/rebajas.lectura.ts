@@ -84,10 +84,7 @@ export function accionesDeRebaja(
           ((estado === 'POR_AUTORIZAR' && sesion.autorizaRebajas) ||
             (estado === 'POR_REVISAR' && suelta && sesion.revisa)),
       ],
-      [
-        'ANULAR',
-        ajena && suelta && ((estado === 'REVISADA' && sesion.revisa && sesion.revierte) || (abierta && sesion.revisa)),
-      ],
+      ['ANULAR', suelta && sesion.revisa && ((estado === 'REVISADA' && otra && sesion.revierte) || (abierta && ajena))],
     ] as Array<[string, boolean]>
   )
     .filter(([, si]) => si)

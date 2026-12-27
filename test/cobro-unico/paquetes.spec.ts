@@ -42,7 +42,7 @@ it('de punta a punta: parte en efectivo y parte por QR, sus horas pagan las clas
   expect((await s.leer(`paquetes/${mios[0].id}`)).cobro).toEqual({ id: cobro.id, numero: cobro.numero });
   const horas = { minutos_totales: 120, minutos_usados: 0, minutos_reservados: 0, minutos_libres: 120 };
   expect((await vista()).paquetes_vigentes).toEqual([
-    { nombre: 'Diez horas', ...horas, vence: '2027-05-30', por_revisar: true },
+    { nombre: 'Diez horas', ...horas, vence: '2027-05-30', estado: 'POR_CONFIRMAR', por_revisar: true },
   ]);
 
   expect((await s.revisar(cobro.id)).status).toBe(200);
@@ -56,7 +56,7 @@ it('de punta a punta: parte en efectivo y parte por QR, sus horas pagan las clas
   expect(aFavor).toEqual([]);
   expect(await vista()).toMatchObject({
     saldo_a_favor: { total: '0.00', reservado: '0.00', disponible: '0.00' },
-    paquetes_vigentes: [{ por_revisar: false }],
+    paquetes_vigentes: [{ estado: 'VIGENTE', por_revisar: false }],
   });
   const comoDinero = await cobrar([{ tipo: 'PRODUCTO', id_bien: await s.producto(), cantidad: '1' }], '0.00', {
     saldo_a_favor: '12.00',

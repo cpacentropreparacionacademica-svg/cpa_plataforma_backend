@@ -1,7 +1,7 @@
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import type { Db } from '../cobros.comun';
 import { valorDeMinutos } from '../dominio/cuadre';
-import { EN_USO, PRIMERO_EL_QUE_VENCE, repartirMinutos, VALE } from './reservas.service';
+import { COMPRADO, PRIMERO_EL_QUE_VENCE, repartirMinutos, VALE } from './reservas.service';
 
 /** De una clase por venir, lo que ya cubren las horas compradas y lo que falta pagar en dinero. */
 export interface Cobertura {
@@ -30,7 +30,7 @@ interface Paquete {
   vence: string | null;
 }
 
-interface ClasePorVenir {
+export interface ClasePorVenir {
   id_cita: string;
   fecha: string;
   minutos: number;
@@ -58,7 +58,7 @@ export async function coberturaDeClases(
                             'libres', p.minutos - p.reservados - p.usados - p.vencidos) ORDER BY ${PRIMERO_EL_QUE_VENCE}), '[]')
                     FROM contabilidad.paquete_alumno p
                    WHERE p.id_estudiante = $1 AND ${VALE('p', 'x.fecha::date')} AND p.minutos > p.reservados + p.usados + p.vencidos
-                     AND CASE WHEN p.id_cobro = $2::bigint THEN p.id_paquete_alumno = ANY ($3::bigint[]) ELSE ${EN_USO('p')} END) AS paquetes
+                     AND CASE WHEN p.id_cobro = $2::bigint THEN p.id_paquete_alumno = ANY ($3::bigint[]) ELSE ${COMPRADO('p')} END) AS paquetes
        FROM (SELECT c.id_cita::text, c.inicio, COALESCE(k.hora_llegada, c.inicio)::date::text AS fecha,
                     (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos, a.precio::text,
                     (a.precio - COALESCE(a.descuento_monto, 0) + a.descuento_por_autorizar)::numeric(12,2)::text AS corresponde,
@@ -75,7 +75,7 @@ export async function coberturaDeClases(
   return new Map(clases.map((clase) => [clase.id_cita, cubrir(clase, nuevas, tomados)]));
 }
 
-function cubrir(clase: ClasePorVenir, nuevas: HorasNuevas[], tomados: Map<string, number>): Cobertura {
+export function cubrir(clase: ClasePorVenir, nuevas: HorasNuevas[], tomados: Map<string, number>): Cobertura {
   const { fecha, minutos } = clase;
   const [precio, corresponde] = [aCentavos(clase.precio), aCentavos(clase.corresponde)];
   const falta = Math.max(corresponde - aCentavos(clase.pagado), 0);

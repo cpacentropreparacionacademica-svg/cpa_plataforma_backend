@@ -280,9 +280,11 @@ describe('Cajeros, contadores y dirección a la vez', () => {
         if (!quedan.length) break;
         for (let i = 0; i < quedan.length; i += 5) {
           await Promise.all(
-            quedan
-              .slice(i, i + 5)
-              .map(async (ruta) => anotar(`deshacer ${ruta.split('/')[0]}`, await s.conta(ruta, { motivo }))),
+            quedan.slice(i, i + 5).map(async (ruta) => {
+              // Los castigos los propuso el primer contador: los deshace el otro.
+              const quien = ruta.startsWith('transaccion/') ? s.contador2 : s.contador;
+              anotar(`deshacer ${ruta.split('/')[0]}`, await s.conta(ruta, { motivo }, quien));
+            }),
           );
         }
       }

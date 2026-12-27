@@ -49,20 +49,26 @@ export async function exigirPorPagar(
   const cobertura = await coberturaDeClases(db, alumno, { idCobro: idCobro ?? null, conservados, nuevas });
   // Al corregir, lo que este cobro ya había pagado de una clase se puede dejar igual.
   const antes = nuevas.length || !idCobro ? new Map<string, number>() : await yaPagado(db, idCobro);
-  for (const [index, { tipo, id_cita, importe }] of renglones.entries()) {
+  for (const [index, { tipo, id_cita, importe, concepto }] of renglones.entries()) {
     if (tipo !== 'CLASE' || !id_cita) continue;
     const { por_pagar = '0.00', cubierta = 'NO' } = cobertura.get(id_cita) ?? {};
     const tope = Math.max(aCentavos(por_pagar), antes.get(id_cita) ?? 0);
     if (importe <= tope) continue;
+    const clase = concepto.replace(/^Anticipo de /, '');
     if (cubierta === 'TODA') {
       const mensaje = 'Las horas de su paquete ya cubren esa clase: no se cobra otra vez.';
-      throw new ErrorNegocio(HttpStatus.CONFLICT, mensaje, { code: 'CUBIERTA_POR_PAQUETE', field: 'id_cita', index });
+      throw new ErrorNegocio(HttpStatus.CONFLICT, mensaje, {
+        ...{ code: 'CUBIERTA_POR_PAQUETE', field: 'id_cita', index },
+        datos: { id_cita, clase, cubierta, por_pagar: '0.00' },
+      });
     }
     const conHoras = cubierta === 'PARTE' ? 'Su paquete cubre una parte: para' : 'Para';
     const mensaje = tope
-      ? `${conHoras} esa clase faltan Bs ${aImporte(tope)}. Lo demás ponlo como anticipo.`
+      ? `${conHoras} ${clase} faltan Bs ${aImporte(tope)}. Lo demás ponlo como anticipo.`
       : 'Esa clase ya está pagada por adelantado.';
-    throw regla('PAGO_MAYOR_A_LA_CLASE', 'importe', mensaje, index, { faltan: aImporte(tope) });
+    throw regla('PAGO_MAYOR_A_LA_CLASE', 'importe', mensaje, index, {
+      ...{ faltan: aImporte(tope), id_cita, clase, cubierta, por_pagar: aImporte(tope) },
+    });
   }
 }
 

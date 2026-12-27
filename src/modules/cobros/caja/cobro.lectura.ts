@@ -33,6 +33,8 @@ export interface RenglonFila {
   id_bien: string | null;
   cantidad: string | null;
   precio: string | null;
+  /** De un producto, el del catálogo cuando se cobró. Nulo si no tenía. */
+  precio_lista: string | null;
   id_castigo: string | null;
 }
 
@@ -86,7 +88,7 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   c.fecha_contable::text, c.id_transaccion::text AS id_asiento, n.numero AS numero_asiento,
   (SELECT json_agg(json_build_object('tipo', r.tipo, 'concepto', r.concepto, 'importe', r.importe::text, 'id_partida', r.id_partida::text,
             'id_cita', r.id_cita::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', q.debe::text,
-            'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'id_castigo', r.id_castigo::text)
+            'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'precio_lista', r.precio_lista::text, 'id_castigo', r.id_castigo::text)
             ORDER BY r.orden)
      FROM contabilidad.cobro_caja_renglon r LEFT JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)
     WHERE r.id_cobro = c.id_cobro AND r.version = c.version) AS renglones,
@@ -215,8 +217,9 @@ export function accionesDeCobro(
   const abierto = estado === 'POR_REVISAR' || estado === 'OBSERVADO';
   const ajeno = alumno?.id !== sesion.idPersona;
   const suyo = sesion.cobra && cobrado_por.id === sesion.idPersona;
-  const revisa = sesion.revisa && ajeno && !cobradores.includes(sesion.idPersona) && estado === 'POR_REVISAR';
-  const anula = abierto ? suyo || sesion.revisa : estado === 'REVISADO' && sesion.revisa && sesion.revierte;
+  const otro = !cobradores.includes(sesion.idPersona);
+  const revisa = sesion.revisa && ajeno && otro && estado === 'POR_REVISAR';
+  const anula = abierto ? suyo || sesion.revisa : estado === 'REVISADO' && otro && sesion.revisa && sesion.revierte;
   return (
     [
       ['REVISAR', revisa],

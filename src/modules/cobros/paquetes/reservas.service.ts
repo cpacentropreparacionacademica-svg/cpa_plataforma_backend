@@ -25,6 +25,8 @@ export interface ConsumoDePaquete {
  * mientras se confirma su dinero. Observado no: nadie sabe todavía si se cobró.
  */
 export const EN_USO = (paquete: string) => `${paquete}.estado IN ('VIGENTE', 'POR_CONFIRMAR')`;
+/** Las que alguien ya compró, aunque se haya observado su cobro: no se piden otra vez en dinero mientras se corrige. */
+export const COMPRADO = (paquete: string) => `${paquete}.estado IN ('VIGENTE', 'POR_CONFIRMAR', 'OBSERVADO')`;
 export const VALE = (paquete: string, fecha: string) =>
   `${paquete}.fecha_venta <= ${fecha} AND COALESCE(${paquete}.vence, ${fecha}) >= ${fecha}`;
 const SIRVE = (paquete: string, fecha: string) => `${EN_USO(paquete)} AND ${VALE(paquete, fecha)}`;

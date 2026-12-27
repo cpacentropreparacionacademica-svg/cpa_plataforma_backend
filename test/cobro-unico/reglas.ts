@@ -28,4 +28,23 @@ export const REGLAS: Record<string, string> = {
     SELECT g.numero FROM contabilidad.castigo_deuda g JOIN contabilidad.cobro_caja_renglon r USING (id_castigo)
       JOIN contabilidad.cobro_caja c ON c.id_cobro = r.id_cobro AND c.version = r.version
      WHERE c.estado <> 'ANULADO' GROUP BY g.id_castigo HAVING SUM(r.importe) > g.importe`,
+  'el saldo que usan las clases declaradas y los cobros existe o está por entrar': `
+    SELECT * FROM (SELECT e.id_persona,
+        (SELECT COALESCE(SUM(disponible), 0) FROM contabilidad.fn_partidas_a_favor(e.id_persona)) AS hay,
+        (SELECT COALESCE(SUM(v.importe), 0) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = e.id_persona AND NOT v.revisado) AS entra,
+        (SELECT COALESCE(SUM(a.saldo_a_favor), 0) FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+          WHERE a.id_estudiante = e.id_persona AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')) AS declarado,
+        (SELECT COALESCE(SUM(c.saldo_a_favor), 0) FROM contabilidad.cobro_caja c WHERE c.id_estudiante = e.id_persona AND c.${ABIERTO}) AS cobrado
+      FROM persona.persona_estudiante e) x WHERE declarado + cobrado > hay + entra`,
+  'lo pagado por adelantado para una clase sigue estando': `
+    SELECT * FROM (SELECT v.id_estudiante, SUM(v.importe) AS clases,
+        (SELECT COALESCE(SUM(disponible), 0) FROM contabilidad.fn_partidas_a_favor(v.id_estudiante)) AS hay
+      FROM contabilidad.v_anticipo_de_clase v WHERE v.revisado GROUP BY 1) x WHERE clases > hay`,
+  'de un paquete no se toman más horas de las que trae': `
+    SELECT numero FROM contabilidad.paquete_alumno WHERE reservados + usados + vencidos > minutos`,
+  'un QR no se reparte por más de lo que fue': `
+    SELECT q.referencia, q.monto, SUM(p.importe) FROM contabilidad.pago_qr q JOIN contabilidad.pago_qr_parte p USING (referencia)
+     GROUP BY 1, 2 HAVING SUM(p.importe) > q.monto`,
+  'ninguna rebaja sobre el límite baja una deuda sin quien la autorice': `
+    SELECT numero FROM contabilidad.rebaja_deuda WHERE sobre_el_limite AND estado IN ('POR_REVISAR', 'REVISADA') AND autorizada_por IS NULL`,
 };

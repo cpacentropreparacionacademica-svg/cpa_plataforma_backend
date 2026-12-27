@@ -7,6 +7,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AnulacionService, Anulado } from '../../contabilidad/asiento/anulacion.service';
 import {
   conflicto,
+  esSuyo,
   exigirClave,
   exigirNoSerAlumno,
   falta,
@@ -18,6 +19,7 @@ import {
   versionDeFila,
 } from '../cobros.comun';
 import type { MotivoDto } from '../declaraciones/bandeja.dto';
+import { conRespaldo } from '../deudas/saldo-respaldado';
 import { deshacerEnCaja } from '../paquetes/caja-paquetes';
 import { soltarQr } from '../pagos-qr/reparto-qr';
 import { CobroAsientoService } from './cobro-asiento.service';
@@ -140,7 +142,10 @@ export class RevisionCobrosService {
       const como = fila.estado === 'REVISADO' ? 'ya tiene el check de contabilidad' : 'ya está anulado';
       throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${fila.numero} ${como}.`);
     }
-    await this.deshacer(manager, fila, { idReversion: null, fecha: await hoyDe(manager), motivo, idPersona });
+    const fecha = await hoyDe(manager);
+    await conRespaldo(manager, fila.alumno?.id ?? null, () =>
+      this.deshacer(manager, fila, { idReversion: null, fecha, motivo, idPersona }),
+    );
   }
 
   // ── Lo que pide el proceso contable al revertir el asiento ──────────────────────────────
@@ -149,6 +154,7 @@ export class RevisionCobrosService {
   async antesDeRevertir(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
     const fila = await this.escritura.bloquear(manager, id);
     if (fila.alumno) exigirNoSerAlumno(idPersona, [fila.alumno.id]);
+    if (idPersona && fila.cobradores.includes(idPersona)) throw esSuyo(`Tú cobraste ${fila.numero}`);
     const usado = (await this.escritura.paquetes(manager, id)).find(({ tomados }) => tomados > 0);
     if (!usado) return;
     throw conflicto(

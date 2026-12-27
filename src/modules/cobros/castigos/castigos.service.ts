@@ -9,6 +9,7 @@ import type { SesionCobros } from '../caja/sesion-cobros';
 import {
   bloquearAlumnos,
   conflicto,
+  esSuyo,
   exigirClave,
   exigirNoSerAlumno,
   hoyDe,
@@ -152,6 +153,7 @@ export class CastigosService {
   async antesDeRevertir(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
     const fila = await this.bloquear(manager, id);
     exigirNoSerAlumno(idPersona, [fila.alumno.id]);
+    if (fila.propuesto_por.id === idPersona) throw esSuyo(`Tú propusiste el castigo ${fila.numero}`);
     if (!aCentavos(fila.recuperado)) return;
     throw conflicto(
       'CASTIGO_CON_COBROS',

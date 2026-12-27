@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS contabilidad.cobro_caja_renglon (
   id_bien           bigint REFERENCES inventario.bien (id_bien),
   cantidad          numeric(18,6) CHECK (cantidad > 0),
   precio_unitario   numeric(12,2) CHECK (precio_unitario > 0),
+  -- El del catálogo al cobrar: si se vendió a otro, la revisión lo ve aunque el catálogo cambie después.
+  precio_lista      numeric(12,2) CHECK (precio_lista IS NULL OR (precio_lista > 0 AND tipo = 'PRODUCTO')),
   id_castigo        bigint REFERENCES contabilidad.castigo_deuda (id_castigo),
   UNIQUE (id_cobro, version, orden),
   CONSTRAINT ck_cobro_renglon_tipo CHECK (num_nonnulls(id_partida, id_cita, id_paquete_alumno, id_bien, id_castigo) = (tipo <> 'ANTICIPO')::int
@@ -318,7 +320,7 @@ BEGIN
       MESSAGE = 'Un cobro no se edita: se corrige con otra versión o se anula.';
   END IF;
   IF (OLD.estado, NEW.estado) NOT IN (('POR_REVISAR', 'POR_REVISAR'), ('POR_REVISAR', 'OBSERVADO'), ('POR_REVISAR', 'REVISADO'),
-       ('POR_REVISAR', 'ANULADO'), ('OBSERVADO', 'POR_REVISAR'), ('OBSERVADO', 'ANULADO'), ('REVISADO', 'ANULADO'))
+       ('POR_REVISAR', 'ANULADO'), ('OBSERVADO', 'OBSERVADO'), ('OBSERVADO', 'POR_REVISAR'), ('OBSERVADO', 'ANULADO'), ('REVISADO', 'ANULADO'))
      OR (OLD.estado = 'OBSERVADO' AND NEW.estado = 'POR_REVISAR' AND NEW.version = OLD.version) THEN
     RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cobro_transicion',
       MESSAGE = format('El cobro %s está %s y no puede pasar a %s.', OLD.numero, lower(replace(OLD.estado, '_', ' ')), lower(replace(NEW.estado, '_', ' ')));

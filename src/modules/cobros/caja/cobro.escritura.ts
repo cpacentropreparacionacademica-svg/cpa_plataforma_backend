@@ -95,11 +95,12 @@ export class CobroEscritura {
           : (renglon.id_paquete_alumno ?? null);
       await manager.query(
         `INSERT INTO contabilidad.cobro_caja_renglon (id_cobro, version, orden, tipo, concepto, importe, id_partida, id_cita, id_paquete_alumno,
-           id_bien, cantidad, precio_unitario, id_castigo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+           id_bien, cantidad, precio_unitario, id_castigo, precio_lista) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           ...[cobro.id, cobro.version, orden, renglon.tipo, renglon.concepto, aImporte(renglon.importe)],
           ...[renglon.id_partida ?? null, renglon.id_cita ?? null, idPaquete, renglon.bien?.idBien ?? null],
           ...[renglon.cantidad ?? null, renglon.precio ? aImporte(renglon.precio) : null, renglon.id_castigo ?? null],
+          renglon.precioLista ? aImporte(renglon.precioLista) : null,
         ],
       );
     }

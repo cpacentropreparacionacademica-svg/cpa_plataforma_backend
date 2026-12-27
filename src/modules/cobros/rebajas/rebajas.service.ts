@@ -12,6 +12,7 @@ import type { SesionCobros } from '../caja/sesion-cobros';
 import {
   bloquearAlumnos,
   conflicto,
+  esSuyo,
   exigirClave,
   exigirId,
   exigirNoSerAlumno,
@@ -94,12 +95,13 @@ export class RebajasService {
   /** Desde aquí baja la deuda y espera el check, si la deuda todavía alcanza. */
   aprobar(sesion: SesionCobros, id: string, cuerpo: ResolverRebajaDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('aprobar', solicitud, { id, ...cuerpo }, async (manager) => {
-      await this.tomar(manager, sesion, id, 'POR_AUTORIZAR', cuerpo.version_fila);
+      const fila = await this.tomar(manager, sesion, id, 'POR_AUTORIZAR', cuerpo.version_fila);
       await manager.query(
         `UPDATE contabilidad.rebaja_deuda SET estado = 'POR_REVISAR', autorizada_por = $2, autorizada_en = now(), id_usuario_modificacion = $2
           WHERE id_rebaja = $1`,
         [id, sesion.idPersona],
       );
+      await this.tocarCobro(manager, fila, sesion.idPersona);
       return this.lectura.vista(manager, sesion, id);
     });
   }
@@ -122,6 +124,7 @@ export class RebajasService {
         `UPDATE contabilidad.rebaja_deuda SET estado = 'RECHAZADA', resuelta_motivo = $2, id_usuario_modificacion = $3 WHERE id_rebaja = $1`,
         [id, cuerpo.motivo, sesion.idPersona],
       );
+      await this.tocarCobro(manager, fila, sesion.idPersona);
       return this.lectura.vista(manager, sesion, id);
     });
   }
@@ -198,9 +201,27 @@ export class RebajasService {
 
   // ── Lo que pide el proceso contable ─────────────────────────────────────────────────────
 
-  async bloquear(manager: EntityManager, id: string): Promise<RebajaFila> {
+  /** El cobro en que se pidió va antes que el alumno, como en todas partes. */
+  private async bloquear(manager: EntityManager, id: string): Promise<RebajaFila> {
+    const { cobro } = await this.lectura.fila(manager, id);
+    if (cobro) await manager.query(`SELECT 1 FROM contabilidad.cobro_caja WHERE id_cobro = $1 FOR UPDATE`, [cobro.id]);
     await bloquearAlumnos(manager, [(await this.lectura.fila(manager, id)).alumno.id]);
     return this.lectura.fila(manager, id);
+  }
+
+  async antesDeRevertir(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
+    const { alumno, pedida_por, numero } = await this.bloquear(manager, id);
+    exigirNoSerAlumno(idPersona, [alumno.id]);
+    if (pedida_por.id === idPersona) throw esSuyo(`Tú pediste la rebaja ${numero}`);
+  }
+
+  /** El asiento de su cobro ya no es el que se veía: sube su versión y el check anterior no vale. */
+  private async tocarCobro(manager: EntityManager, { cobro }: RebajaFila, idPersona: string): Promise<void> {
+    if (!cobro || !vaConSuCobro(cobro)) return;
+    await manager.query(`UPDATE contabilidad.cobro_caja SET id_usuario_modificacion = $2 WHERE id_cobro = $1`, [
+      cobro.id,
+      idPersona,
+    ]);
   }
 
   async marcarAnulada(manager: EntityManager, id: string, motivo: string, idPersona: string): Promise<void> {
