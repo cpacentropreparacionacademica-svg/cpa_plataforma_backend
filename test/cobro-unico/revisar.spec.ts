@@ -19,7 +19,8 @@ afterEach(async () => {
 /** Un cobro de todo a la vez. */
 async function deTodo() {
   const deuda = await s.deber(s.a, HORAS[0]);
-  const cita = await s.crear({ fecha: '2027-03-09' });
+  // Después de que vence el paquete: sus horas no la cubren.
+  const cita = await s.crear({ fecha: '2027-06-08' });
   const [paquete, bien] = [await s.paquete(), await s.producto()];
   const cuerpo: Fila = {
     id_estudiante: s.a,

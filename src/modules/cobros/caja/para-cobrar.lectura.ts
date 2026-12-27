@@ -7,6 +7,7 @@ import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
 import { DOCUMENTO } from '../deudas/deudas.lectura';
+import { coberturaDeClases } from '../paquetes/cobertura';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 
 const HOY = `${AHORA}::date`;
@@ -60,7 +61,7 @@ export class ParaCobrarLectura {
       [exigirId(id, que)],
     )) as Array<{ id: string; nombre: string; codigo: string | null }>;
     if (!alumno) throw noEncontrado(que);
-    const [filas, castigadas, [aFavor], clases, paquetes] = await Promise.all([
+    const [filas, castigadas, [aFavor], clases, paquetes, cobertura] = await Promise.all([
       this.db.query(
         `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
                 p.importe::numeric(12,2)::text AS total, ${LIBRE}::numeric(12,2)::text AS saldo,
@@ -90,13 +91,16 @@ export class ParaCobrarLectura {
           WHERE a.id_estudiante = $1 AND a.estado <> 'RETIRADO' AND c.estado IN ('PROGRAMADA', 'EN_CURSO') AND c.estado_registro = 'Activo'
             AND c.inicio >= ${HOY} - 1 AND a.precio > 0 ORDER BY c.inicio, c.id_cita LIMIT 30`,
         [id],
-      ) as Promise<unknown[]>,
+      ) as Promise<Array<{ id_cita: string }>>,
       this.db.query(
-        `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.vence::text FROM contabilidad.paquete_alumno q
+        `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.minutos AS minutos_totales, q.usados AS minutos_usados,
+                q.reservados AS minutos_reservados, q.estado = 'POR_CONFIRMAR' AS por_revisar, q.vence::text FROM contabilidad.paquete_alumno q
           WHERE q.id_estudiante = $1 AND q.estado IN ('VIGENTE', 'POR_CONFIRMAR') AND COALESCE(q.vence, 'infinity') >= ${HOY}
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,
         [id],
       ) as Promise<unknown[]>,
+      // Mira todas sus clases pendientes, no solo las que se muestran.
+      coberturaDeClases(this.db, id),
     ]);
     const hoy = await hoyDe(this.db);
     const pendientes = [];
@@ -110,7 +114,7 @@ export class ParaCobrarLectura {
       pendientes,
       castigadas,
       saldo_a_favor: aFavor,
-      clases,
+      clases: clases.map((clase) => ({ ...clase, ...cobertura.get(clase.id_cita) })),
       paquetes_vigentes: paquetes,
     };
   }

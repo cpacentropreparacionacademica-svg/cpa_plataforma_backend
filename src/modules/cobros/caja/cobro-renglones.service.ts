@@ -10,6 +10,7 @@ import { importeDe } from '../dominio/pago-de-cobro';
 import { ProductoPaquete, VentaPaquetesService } from '../paquetes/venta-paquetes.service';
 import type { RenglonDto, TipoRenglon } from './cobro.dto';
 import { LimiteDeRebaja } from './limite-de-rebaja';
+import { exigirPorPagar, renglonDeClase } from './renglon-clase';
 
 /** Un renglón ya comprobado contra la base. Importes en centavos. */
 export interface Renglon {
@@ -30,7 +31,7 @@ export interface Renglon {
   id_castigo?: string;
 }
 
-interface Contexto {
+export interface Contexto {
   alumno: string | null;
   fecha: string;
   /** El cobro que se corrige: sus rebajas de antes no cuentan y sus paquetes se conservan. */
@@ -106,6 +107,7 @@ export class CobroRenglonesService {
     for (const [index, pedido] of pedidos.entries()) {
       renglones.push(await this.uno(db, pedido, { ...contexto, vendidos }, { index, bienes, llevados }));
     }
+    await exigirPorPagar(db, renglones, contexto);
     return renglones;
   }
 
@@ -134,7 +136,7 @@ export class CobroRenglonesService {
     if (!importe) throw falta('importe', 'Escribe cuánto paga.', index);
     if (pedido.tipo === 'ANTICIPO') return { tipo: 'ANTICIPO', concepto: 'Anticipo a cuenta', importe };
     if (pedido.tipo === 'DEUDA') return this.deuda(db, pedido, importe, contexto, index);
-    if (pedido.tipo === 'CLASE') return this.clase(db, pedido, importe, contexto, index);
+    if (pedido.tipo === 'CLASE') return renglonDeClase(db, pedido, importe, contexto.alumno, index);
     return this.castigada(db, pedido, importe, contexto, index);
   }
 
@@ -220,41 +222,6 @@ export class CobroRenglonesService {
       ? partida.glosa
       : [partida.documento, partida.glosa].filter(Boolean).join(' · ');
     return { tipo: 'DEUDA', concepto: concepto.slice(0, 300), importe, id_partida, rebaja };
-  }
-
-  private async clase(
-    db: EntityManager,
-    { id_cita }: RenglonDto,
-    importe: number,
-    { alumno }: Contexto,
-    index: number,
-  ): Promise<Renglon> {
-    if (!id_cita) throw falta('id_cita', 'Elige la clase.', index);
-    const [clase] = (await db.query(
-      `SELECT c.estado, to_char(c.inicio, 'DD/MM/YYYY HH24:MI') AS cuando, COALESCE(m.nombre, 'Clase') AS materia,
-              (a.precio - COALESCE(a.descuento_monto, 0) + a.descuento_por_autorizar)::numeric(12,2)::text AS precio,
-              COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_cita = c.id_cita AND v.id_estudiante = a.id_estudiante
-                           AND v.numero <> contabilidad.fn_documento_en_curso()), 0)::numeric(12,2)::text AS pagado
-         FROM servicios_educativos.cita c JOIN servicios_educativos.cita_estudiante a USING (id_cita)
-         LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
-        WHERE c.id_cita = $1 AND a.id_estudiante = $2 AND a.estado <> 'RETIRADO' AND c.estado_registro = 'Activo'`,
-      [id_cita, alumno],
-    )) as Array<{ estado: string; cuando: string; materia: string; precio: string; pagado: string }>;
-    if (!clase) throw regla('REFERENCIA_INEXISTENTE', 'id_cita', 'Esa clase no es de este alumno.', index);
-    if (clase.estado !== 'PROGRAMADA' && clase.estado !== 'EN_CURSO') {
-      const mensaje = 'Esa clase ya se cerró o se canceló: si debe algo, está en sus deudas.';
-      throw regla('REGLA_NO_CUMPLIDA', 'id_cita', mensaje, index);
-    }
-    const falta_ = aCentavos(clase.precio) - aCentavos(clase.pagado);
-    if (importe > falta_) {
-      const mensaje =
-        falta_ > 0
-          ? `Para esa clase faltan Bs ${aImporte(falta_)}. Lo demás ponlo como anticipo.`
-          : 'Esa clase ya está pagada por adelantado.';
-      throw regla('PAGO_MAYOR_A_LA_CLASE', 'importe', mensaje, index, { faltan: aImporte(Math.max(falta_, 0)) });
-    }
-    const concepto = `Anticipo de ${clase.materia} · ${clase.cuando}`;
-    return { tipo: 'CLASE', concepto: concepto.slice(0, 300), importe, id_cita };
   }
 
   private async castigada(

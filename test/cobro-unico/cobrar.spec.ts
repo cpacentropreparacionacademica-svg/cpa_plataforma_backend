@@ -19,7 +19,8 @@ const texto = (n: unknown) => Number(n).toFixed(2);
 describe('Un solo cobro para todo', () => {
   it('deuda, clase, anticipo, paquete y productos con efectivo, QR y vuelto: un solo asiento al darle el check', async () => {
     const deuda = await s.deber(s.a, HORAS[0]);
-    const cita = await s.crear({ fecha: '2027-03-02' });
+    // Después de que vence el paquete: sus horas no la cubren.
+    const cita = await s.crear({ fecha: '2027-06-08' });
     const [paquete, bien] = [await s.paquete(), await s.producto()];
     const cuerpo = {
       id_estudiante: s.a,

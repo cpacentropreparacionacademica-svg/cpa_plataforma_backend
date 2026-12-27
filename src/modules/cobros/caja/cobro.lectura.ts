@@ -26,6 +26,9 @@ export interface RenglonFila {
   id_cita: string | null;
   id_paquete: string | null;
   id_paquete_alumno: string | null;
+  /** De un paquete: las horas que compró y hasta cuándo sirven. */
+  minutos: number | null;
+  vence: string | null;
   debe: string | null;
   id_bien: string | null;
   cantidad: string | null;
@@ -79,7 +82,7 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   c.fecha_contable::text, c.id_transaccion::text AS id_asiento, n.numero AS numero_asiento,
   (SELECT json_agg(json_build_object('tipo', r.tipo, 'concepto', r.concepto, 'importe', r.importe::text, 'id_partida', r.id_partida::text,
             'id_cita', r.id_cita::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', q.debe::text,
-            'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'id_castigo', r.id_castigo::text)
+            'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'id_castigo', r.id_castigo::text)
             ORDER BY r.orden)
      FROM contabilidad.cobro_caja_renglon r LEFT JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)
     WHERE r.id_cobro = c.id_cobro AND r.version = c.version) AS renglones,
