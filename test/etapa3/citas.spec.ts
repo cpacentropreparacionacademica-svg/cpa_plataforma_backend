@@ -55,9 +55,11 @@ describe('Agendar, cambiar, cancelar y deshacer', () => {
     );
     const igual = await agenda('patch', `citas/${cita.id_cita}`, { version: 1, cambios: { motivo: 'EXAMEN' } });
     expect(igual.body.data.citas[0]).toMatchObject({ precio_alumno: '105.00', motivo: 'EXAMEN', version: 2 });
-    // Pasada al martes, cuesta lo que cuesta el martes.
+    // Pasada al martes conserva lo acordado; si además se alarga, vale lo del martes.
     const movida = await agenda('patch', `citas/${cita.id_cita}`, { version: 2, cambios: { fecha: '2027-03-02' } });
-    expect(movida.body.data.citas[0].precio_alumno).toBe('150.00');
+    expect(movida.body.data.citas[0].precio_alumno).toBe('105.00');
+    const larga = await agenda('patch', `citas/${cita.id_cita}`, { version: 3, cambios: { hora_fin: '17:00' } });
+    expect(larga.body.data.citas[0].precio_alumno).toBe('200.00');
     await s.e.sql(`UPDATE servicios_educativos.tarifa_clase SET estado_registro = 'Inactivo' WHERE precio_hora = 100`);
   });
 

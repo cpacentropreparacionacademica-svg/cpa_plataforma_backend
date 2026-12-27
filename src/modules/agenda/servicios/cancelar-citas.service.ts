@@ -9,7 +9,17 @@ import type { CancelarCitaDto, ReprogramarCitaAgendaDto } from '../dto/citas.dto
 import { UnionCobro } from '../union-cobro';
 import { AvisosTutorService } from './avisos-tutor.service';
 import { CambiarCitasService } from './cambiar-citas.service';
-import { alumnoNuevo, cambiaPago, columnasDe, ladoDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
+import {
+  alumnoNuevo,
+  cambiaPago,
+  cambiaPrecio,
+  columnasDe,
+  ladoDe,
+  planDe,
+  presentes,
+  rebajaDe,
+  SIN_NOVEDAD,
+} from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -121,9 +131,11 @@ export class CancelarCitasService {
         ignorar: [id],
         cierre: suyas.hora_cierre,
       });
+      const recalcula = cambiaPrecio({ previo: planDe(antes), plan }, (a, b) => a === b);
       const precio = await this.precios.calcular(manager, [plan], reglas);
       const alumnos = presentes(antes).map((idAlumno) => {
         const actual = antes.alumnos.find(({ id_estudiante }) => id_estudiante === idAlumno);
+        if (actual && !recalcula) return { ...actual, estado: 'PROGRAMADO' as const };
         const nuevo = alumnoNuevo(idAlumno, this.precios.exigir(precio(plan, idAlumno), plan));
         if (aCentavos(actual?.descuento_monto) > aCentavos(nuevo.precio)) {
           throw regla(

@@ -149,9 +149,8 @@ const cambiaRecurso = ({ previo, plan }: Movimiento) =>
 /** ¿Son la misma materia, aunque sea otro tema? */
 export type MismaMateria = (a: string, b: string) => boolean;
 
-/** Precio nuevo si cambia fecha, duración, materia o tutor. Si no, cada quien conserva el suyo. */
+/** Precio nuevo si cambia la duración, la materia o el tutor. Solo de día u hora, cada quien conserva lo acordado. */
 export const cambiaPrecio = ({ previo, plan }: Movimiento, misma: MismaMateria) =>
-  previo.fecha !== plan.fecha ||
   previo.fin - previo.inicio !== plan.fin - plan.inicio ||
   !misma(previo.idMateria, plan.idMateria) ||
   previo.idTutor !== plan.idTutor;
