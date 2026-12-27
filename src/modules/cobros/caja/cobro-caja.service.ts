@@ -28,6 +28,7 @@ import { CobroFila, CobroLectura } from './cobro.lectura';
 import { conCobroDeEsaClave, REGISTRAR } from './cobro-de-la-clave';
 import { CobroRenglonesService, PaqueteDelCobro, Renglon } from './cobro-renglones.service';
 import { conDocumento } from './documento-en-curso';
+import { EN_CAJA } from './para-cobrar.lectura';
 import type { SesionCobros } from './sesion-cobros';
 
 interface Resuelto {
@@ -58,7 +59,7 @@ export class CobroCajaService {
     return this.dataSource.transaction('REPEATABLE READ', async (manager) => {
       await manager.query('SET TRANSACTION READ ONLY');
       const alumno = cuerpo.id_estudiante ?? null;
-      if (alumno) await this.exigirAlumno(manager, sesion, alumno);
+      if (alumno) await this.exigirAlumno(manager, sesion, alumno, cuerpo);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha, soloLeer: true });
       const { recibidos, porAutorizar } = this.repartir(renglones);
@@ -109,7 +110,7 @@ export class CobroCajaService {
       await this.tomarTurno(manager, cuerpo);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
       if (alumno) {
-        await this.exigirAlumno(manager, sesion, alumno);
+        await this.exigirAlumno(manager, sesion, alumno, cuerpo);
         await bloquearAlumnos(manager, [alumno]);
       }
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha });
@@ -253,12 +254,18 @@ export class CobroCajaService {
     }
   }
 
-  private async exigirAlumno(manager: EntityManager, { idPersona }: SesionCobros, alumno: string): Promise<void> {
-    exigirNoSerAlumno(idPersona, [alumno]);
-    const filas = (await manager.query(
-      `SELECT 1 FROM persona.persona_estudiante WHERE id_persona = $1 AND estado_registro IS NOT FALSE`,
-      [alumno],
-    )) as unknown[];
-    if (!filas.length) throw noEncontrado('No se encontró al alumno.');
+  /** A quien se dio de baja se le cobra lo que debe; no se le vende ni se le recibe nada más. */
+  private async exigirAlumno(manager: EntityManager, { idPersona }: SesionCobros, id: string, cuerpo: CobroCajaDto) {
+    exigirNoSerAlumno(idPersona, [id]);
+    const [alumno] = (await manager.query(
+      `SELECT e.estado_registro IS NOT FALSE AS activo FROM persona.persona_estudiante e WHERE e.id_persona = $1 AND ${EN_CAJA('e')}`,
+      [id],
+    )) as Array<{ activo: boolean }>;
+    if (!alumno) throw noEncontrado('No se encontró al alumno.');
+    if (alumno.activo) return;
+    const mensaje = 'Este alumno está dado de baja: solo se le cobra lo que debe. Para venderle algo más, reactívalo.';
+    const nuevo = cuerpo.renglones.findIndex(({ tipo }) => tipo === 'ANTICIPO' || tipo === 'PAQUETE');
+    if (nuevo >= 0) throw regla('ALUMNO_DE_BAJA', 'tipo', mensaje, nuevo);
+    if (aCentavos(cuerpo.queda_a_favor)) throw regla('ALUMNO_DE_BAJA', 'queda_a_favor', mensaje);
   }
 }
