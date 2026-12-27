@@ -104,12 +104,13 @@ describe('Migraciones 110 a 113', () => {
     const filas = await e.sql(ARBOL);
     const segunda = migrar();
     expect([segunda.status, /^RUN/m.test(segunda.stdout)]).toEqual([0, false]);
-    // Con las que vinieron después: algunas vuelven a escribir la misma restricción.
-    const quitadas = await e.sql(
-      `WITH q AS (DELETE FROM infraestructura.schema_migrations WHERE filename >= '110_' RETURNING 1) SELECT count(*)::int AS n FROM q`,
-    );
+    // Con las que vinieron después: la 115 amplía la lista de avisos de la 113.
+    const DESDE_110 = `FROM infraestructura.schema_migrations WHERE filename >= '110'`;
+    const [{ cuantas }] = await e.sql(`SELECT COUNT(*)::int AS cuantas ${DESDE_110}`);
+    expect(cuantas).toBeGreaterThanOrEqual(4);
+    await e.sql(`DELETE ${DESDE_110}`);
     const otra = migrar();
-    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, quitadas[0].n]);
+    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, cuantas]);
     expect(await e.sql(FORMA)).toEqual(forma);
     expect(await e.sql(ARBOL)).toEqual(filas);
   });

@@ -21,6 +21,7 @@ import { cuadrarPago, Pago, repartirDebe } from '../dominio/pago-de-cobro';
 import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarCobroEnCaja, deshacerEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
 import { exigirSinRepetir } from '../posible-repetido';
+import { exigirPoderCargar } from './cargo';
 import { CobroAsientoService, deudasDe } from './cobro-asiento.service';
 import type { CobroCajaDto, CorregirCobroDto } from './cobro.dto';
 import { CobroEscritura } from './cobro.escritura';
@@ -57,6 +58,7 @@ export class CobroCajaService {
   previa(sesion: SesionCobros, cuerpo: CobroCajaDto) {
     return this.dataSource.transaction('REPEATABLE READ', async (manager) => {
       await manager.query('SET TRANSACTION READ ONLY');
+      exigirPoderCargar(sesion, cuerpo.renglones);
       const alumno = cuerpo.id_estudiante ?? null;
       if (alumno) await this.exigirAlumno(manager, sesion, alumno);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
@@ -84,6 +86,7 @@ export class CobroCajaService {
         faltan: aImporte(pago.faltan),
         renglones: renglones.map((renglon) => ({
           tipo: renglon.tipo,
+          ...(renglon.clase && { clase: renglon.clase, fecha_origen: renglon.fecha_origen ?? null }),
           concepto: renglon.concepto,
           importe: aImporte(renglon.importe),
           ...(renglon.rebaja && {
@@ -103,6 +106,7 @@ export class CobroCajaService {
 
   registrar(sesion: SesionCobros, cuerpo: CobroCajaDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
+    exigirPoderCargar(sesion, cuerpo.renglones);
     const { idPersona } = sesion;
     const hecho = this.idempotencia.ejecutar(REGISTRAR, solicitud, cuerpo, async (manager) => {
       const alumno = cuerpo.id_estudiante ?? null;
@@ -143,6 +147,7 @@ export class CobroCajaService {
   /** Otra versión del mismo cobro. El alumno, la tienda y la fecha no cambian: eso es otro cobro. */
   corregir(sesion: SesionCobros, id: string, cuerpo: CorregirCobroDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
+    exigirPoderCargar(sesion, cuerpo.renglones);
     const { idPersona } = sesion;
     return this.idempotencia.ejecutar('cobro.corregir', solicitud, { id, ...cuerpo }, async (manager) => {
       const previa = await this.lectura.fila(manager, id);
@@ -158,7 +163,7 @@ export class CobroCajaService {
       this.exigirLoMismo(antes, cuerpo);
       const alumno = antes.alumno?.id ?? null;
       if (alumno) exigirNoSerAlumno(idPersona, [alumno]);
-      await conRespaldo(manager, alumno, () => this.otraVersion(manager, cuerpo, antes, idPersona));
+      await conRespaldo(manager, alumno, sesion.revisa, () => this.otraVersion(manager, cuerpo, antes, idPersona));
       return this.lectura.recibo(manager, sesion, id);
     });
   }
@@ -210,15 +215,12 @@ export class CobroCajaService {
       const mensaje = `El total cambió: ahora son Bs ${aImporte(total)}. Revísalo con el alumno antes de cobrar.`;
       throw conflicto('TOTAL_CAMBIO', mensaje, { total: aImporte(total) });
     }
-    const porPagar = { total, paquetes: suma('PAQUETE'), anticipos: suma('ANTICIPO'), tieneAlumno: alumno !== null };
+    const fiable = suma('PAQUETE', 'PRODUCTO', 'CARGO');
+    const porPagar = { total, fiable, anticipos: suma('ANTICIPO'), tieneAlumno: alumno !== null };
     const pago = cuadrarPago(cuerpo, porPagar, soloLeer);
     if (alumno) await exigirSaldoAFavor(manager, { idEstudiante: alumno, fecha }, pago.aFavor);
-    const paquetes = renglones.filter(({ tipo }) => tipo === 'PAQUETE');
-    const partes = repartirDebe(
-      paquetes.map(({ importe }) => importe),
-      pago.debe,
-    );
-    paquetes.forEach((paquete, i) => (paquete.debe = partes[i]));
+    const partes = repartirDebe(renglones, pago.debe);
+    renglones.forEach((renglon, i) => (renglon.debe = partes[i]));
     return { renglones, pago, total };
   }
 

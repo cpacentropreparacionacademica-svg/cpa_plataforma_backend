@@ -175,4 +175,4 @@ VALUES ('SUSPENSION', 'Paro, feriado o suspensión', false, 5) ON CONFLICT (codi
 ALTER TABLE servicios_educativos.aviso DROP CONSTRAINT IF EXISTS aviso_tipo_check;
 ALTER TABLE servicios_educativos.aviso ADD CONSTRAINT aviso_tipo_check CHECK (tipo = ANY (ARRAY['CLASE_PRONTO',
   'CLASE_EMPIEZA', 'CLASE_NO_INICIO', 'FALTA_ASISTENCIA', 'FALTA_CERRAR', 'CURSO_TERMINA', 'CLASE_ASIGNADA',
-  'CLASE_QUITADA', 'BAJA_CON_CLASES', 'PRUEBA']::text[]));
+  'CLASE_QUITADA', 'BAJA_CON_CLASES', 'PROMESA_VENCE', 'PRUEBA']::text[]));

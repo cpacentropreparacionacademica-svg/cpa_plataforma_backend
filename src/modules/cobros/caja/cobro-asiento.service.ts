@@ -85,6 +85,7 @@ export class CobroAsientoService {
       ...(await this.cuentas.movimientos(manager, lineasDeCobro({ ...cobro, enDeuda: saldo.enDeuda }))),
       ...(await this.productos.deProductos(manager, valuadas)),
     ];
+    const soloDeuda = !(cobro.efectivo + cobro.qr + cobro.aFavor);
     const partidas = juntarSaldos([saldo, { cobradas: cobro.deudas, aFavor: {}, enDeuda: 0 }]);
     await manager.query(`SELECT set_config('cpa.paquete_motor', 'si', true)`);
     const { transaccion } = await conPartidas(manager, partidas, () =>
@@ -94,7 +95,7 @@ export class CobroAsientoService {
           tipo_transaccion: 'GENERAL',
           sub_tipo_transaccion: 'COBRO_CAJA',
           fecha_transaccion: fecha,
-          glosa: `${numero} · Cobro en caja`,
+          glosa: `${numero} · ${soloDeuda ? 'Queda debiendo' : 'Cobro en caja'}`,
           id_cliente: cobro.alumno,
         },
         movimientos,

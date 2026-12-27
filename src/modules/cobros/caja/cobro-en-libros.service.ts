@@ -49,8 +49,8 @@ export class CobroEnLibrosService {
   ): Promise<{ cobro: CobroCompleto; rebajas: RebajaDelCobro[] }> {
     const rebajas = fila.rebajas.filter(({ estado }) => estado === 'POR_REVISAR');
     const sumar = (filas: RebajaDelCobro[]) => filas.reduce((suma, { importe }) => suma + aCentavos(importe), 0);
-    const renglones = fila.renglones.map(({ tipo, importe, debe, id_partida }) => ({
-      ...{ tipo, id_partida, importe: aCentavos(importe), debe: aCentavos(debe) },
+    const renglones = fila.renglones.map(({ tipo, clase, importe, debe, id_partida }) => ({
+      ...{ tipo, clase, id_partida, importe: aCentavos(importe), debe: aCentavos(debe) },
       rebajado: id_partida ? sumar(rebajas.filter((rebaja) => rebaja.id_partida === id_partida)) : 0,
     }));
     return {
