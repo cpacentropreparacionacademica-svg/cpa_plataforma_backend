@@ -269,39 +269,3 @@ it('mes cerrado: la deja como está y avisa a coordinación una vez', async () =
   expect(await s.estado(cita)).toMatchObject({ estado: 'PROGRAMADA', version: 1 });
   expect((await s.tipos(s.coordinacion)).filter((tipo) => tipo === 'CLASE_NO_INICIO')).toHaveLength(1);
 });
-
-describe('Arranque y parada', () => {
-  it('en pruebas no arranca solo; al cerrar espera la vuelta en marcha y no empieza otra', async () => {
-    const reloj = otroReloj(s) as unknown as {
-      intervalo?: NodeJS.Timeout;
-      enMarcha?: Promise<unknown>;
-      onModuleDestroy(): Promise<void>;
-      tic(): void;
-      vuelta(): Promise<boolean>;
-    };
-    expect((s.e.app.get(RelojService) as unknown as { intervalo?: unknown }).intervalo).toBeUndefined();
-    let soltar: (valor: boolean) => void = () => undefined;
-    const vuelta = jest.spyOn(reloj, 'vuelta').mockImplementation(() => new Promise((r) => (soltar = r)));
-    reloj.tic();
-    reloj.tic();
-    expect(vuelta).toHaveBeenCalledTimes(1);
-    let parado = false;
-    const parada = reloj.onModuleDestroy().then(() => (parado = true));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(parado).toBe(false);
-    soltar(true);
-    await parada;
-    expect(parado).toBe(true);
-  });
-
-  it('detenido, no inicia nada más', async () => {
-    dia = '2027-07-01';
-    await s.reloj(`${dia}T08:00:00`);
-    const cita = await crear();
-    await s.reloj(`${dia}T15:00:00`);
-    const reloj = otroReloj(s);
-    await reloj.onModuleDestroy();
-    await reloj.vuelta();
-    expect((await s.estado(cita)).estado).toBe('PROGRAMADA');
-  });
-});

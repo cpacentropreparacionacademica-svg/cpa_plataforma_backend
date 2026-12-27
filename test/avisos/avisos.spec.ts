@@ -1,7 +1,8 @@
+import { RelojService } from '../../src/modules/avisos/reloj.service';
 import type { Fila } from '../etapa1/entorno';
 import { crearFichaTutor, crearUsuario } from '../etapa2/personas';
 import { clave } from '../etapa3/agenda';
-import { Avisos, crearAvisos } from './escenario';
+import { Avisos, crearAvisos, otroReloj } from './escenario';
 
 jest.setTimeout(300000);
 
@@ -229,5 +230,39 @@ describe('La bandeja es de cada quien', () => {
     expect([await s.tipos(s.ana), await s.tipos(s.coordinacion)]).toEqual([['CLASE_PRONTO'], []]);
     await s.a(`${dia}T15:00:00`);
     expect(await s.tipos(s.ana)).toEqual(['CLASE_PRONTO']);
+  });
+});
+
+describe('Arranque y parada', () => {
+  it('en pruebas no arranca solo; al cerrar espera la vuelta en marcha y no empieza otra', async () => {
+    const reloj = otroReloj(s) as unknown as {
+      intervalo?: NodeJS.Timeout;
+      enMarcha?: Promise<unknown>;
+      onModuleDestroy(): Promise<void>;
+      tic(): void;
+      vuelta(): Promise<boolean>;
+    };
+    expect((s.e.app.get(RelojService) as unknown as { intervalo?: unknown }).intervalo).toBeUndefined();
+    let soltar: (valor: boolean) => void = () => undefined;
+    const vuelta = jest.spyOn(reloj, 'vuelta').mockImplementation(() => new Promise((r) => (soltar = r)));
+    reloj.tic();
+    reloj.tic();
+    expect(vuelta).toHaveBeenCalledTimes(1);
+    let parado = false;
+    const parada = reloj.onModuleDestroy().then(() => (parado = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(parado).toBe(false);
+    soltar(true);
+    await parada;
+    expect(parado).toBe(true);
+  });
+
+  it('detenido, no inicia nada más', async () => {
+    const cita = await crear();
+    await s.reloj(`${dia}T15:00:00`);
+    const reloj = otroReloj(s);
+    await reloj.onModuleDestroy();
+    await reloj.vuelta();
+    expect((await s.estado(cita)).estado).toBe('PROGRAMADA');
   });
 });
