@@ -161,6 +161,12 @@ export class PorRevisarController {
     return this.castigos.listar(await sesionDeCobros(this.dataSource, user), query);
   }
 
+  @Get('castigos/:id')
+  @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
+  async castigo(@Req() { user }: Request, @Param('id') id: string) {
+    return this.castigos.uno(await sesionDeCobros(this.dataSource, user), id);
+  }
+
   @Post('castigos')
   @RequirePermission('CONTABILIDAD.CASTIGO.PROPONER')
   async proponerCastigo(

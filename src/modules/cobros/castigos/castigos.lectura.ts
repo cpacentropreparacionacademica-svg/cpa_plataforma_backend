@@ -96,6 +96,10 @@ export class CastigosLectura {
     };
   }
 
+  uno(sesion: SesionCobros, id: string) {
+    return this.vista(this.dataSource, sesion, id);
+  }
+
   async vista(db: Db, sesion: SesionCobros, id: string) {
     const fila = await this.fila(db, id);
     return { ...fila, acciones: accionesDeCastigo(sesion, fila) };
