@@ -7,6 +7,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import {
   bloquearAlumnos,
   Db,
+  exigirClave,
   exigirId,
   exigirNoSerAlumno,
   falta,
@@ -48,6 +49,7 @@ export class GestionesService {
   }
 
   registrar(idPersona: string, idEstudiante: string, cuerpo: GestionDto, solicitud: SolicitudIdempotente) {
+    exigirClave(solicitud);
     const contenido = { id: idEstudiante, ...cuerpo };
     return this.idempotencia.ejecutar('cobranza.gestion', solicitud, contenido, async (manager) => {
       await this.alumno(manager, idEstudiante);

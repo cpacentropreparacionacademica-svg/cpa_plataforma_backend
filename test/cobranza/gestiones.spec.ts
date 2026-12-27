@@ -61,6 +61,8 @@ it('la promesa se cumple solo con pagos de su deuda posteriores, con check o sin
   await a('2027-03-02');
   expect(await estado()).toEqual(['VIGENTE', '60.00', false]);
   await a('2027-03-03');
+  expect(await estado()).toEqual(['VIGENTE', '60.00', false]);
+  await s.reloj('2027-03-03T16:00:00');
   expect(await estado()).toEqual(['VIGENTE', '60.00', true]);
   await a('2027-03-04');
   expect(await estado()).toEqual(['VENCIDA', '60.00', true]);
@@ -152,6 +154,10 @@ it('el mismo envío se guarda una vez, no se cambia después y no mueve dinero',
     s.e.llamar('post', `contabilidad/deudas/${s.a}/gestiones`, PROMESA, { usuario: s.contador, clave: llave });
   const [uno, dos] = await Promise.all([envio(), envio()]);
   expect([uno.status, dos.status, dos.body.data.id]).toEqual([201, 201, uno.body.data.id]);
+  expect((await s.leer(`deudas/${s.a}/gestiones`)).gestiones).toHaveLength(1);
+  // Sin la clave no se sabe si es otra gestión o la misma: no se guarda.
+  const sinClave = await s.e.llamar('post', `contabilidad/deudas/${s.a}/gestiones`, PROMESA, { usuario: s.contador });
+  expect([sinClave.status, sinClave.body.error.field]).toEqual([400, 'Idempotency-Key']);
   expect((await s.leer(`deudas/${s.a}/gestiones`)).gestiones).toHaveLength(1);
   for (const cambio of [
     `UPDATE contabilidad.gestion_cobranza SET nota = 'x'`,

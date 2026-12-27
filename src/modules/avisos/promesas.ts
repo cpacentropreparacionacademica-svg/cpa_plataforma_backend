@@ -1,21 +1,19 @@
 import type { DataSource } from 'typeorm';
 import { AHORA } from '../agenda/servicios/citas.lectura';
+import { PROMESA_POR_ATENDER, ULTIMA_GESTION } from '../cobros/cobranza/gestiones.sql';
 import { INSTANTE, TIENE } from './avisos.sql';
-
-/** El mismo día en que vence, con tiempo para que pague y para llamarlo antes de cerrar. */
-const DESDE_LAS = '16:00';
 
 /** Solo la última promesa de cada alumno, mientras no la cumpla y siga debiendo. */
 const EN_PIE = `SELECT v.id_gestion, v.id_estudiante, v.fecha FROM contabilidad.v_promesa_de_pago v WHERE NOT v.cumplida AND v.debe > 0`;
 
 /**
- * A quién falta avisarle. Los dos permisos: sin ver las deudas no podría abrirlo. Si el servidor
+ * A quién falta avisarle, desde las 16:00 del día en que vence. Los dos permisos: sin ver las deudas no podría abrirlo. Si el servidor
  * estuvo apagado se avisa hasta el día siguiente; después ya se ve en «para llamar hoy».
  */
 const POR_AVISAR = `SELECT u.id_persona::text, x.id_gestion::text, x.id_estudiante::text, to_char(x.fecha, 'DD/MM') AS dia, x.fecha = ${AHORA}::date AS hoy
-  FROM (${EN_PIE}) x CROSS JOIN persona.persona_usuario u
+  FROM (SELECT v.id_gestion, v.id_estudiante, v.fecha FROM contabilidad.v_promesa_de_pago v ${ULTIMA_GESTION('v.id_estudiante')} WHERE ${PROMESA_POR_ATENDER}) x CROSS JOIN persona.persona_usuario u
   LEFT JOIN servicios_educativos.aviso_preferencia f ON f.id_persona = u.id_persona
- WHERE ${AHORA} BETWEEN x.fecha + time '${DESDE_LAS}' AND x.fecha + 1 + time '20:00' AND ${AHORA}::time BETWEEN '08:00' AND '20:00'
+ WHERE ${AHORA} <= x.fecha + 1 + time '20:00' AND ${AHORA}::time BETWEEN '08:00' AND '20:00'
    AND LOWER(COALESCE(u.estado_registro, 'activo')) = 'activo' AND COALESCE(f.pendientes, true) AND u.id_persona <> x.id_estudiante
    AND ${TIENE('CONTABILIDAD.COBRANZA.GESTIONAR')} AND ${TIENE('CONTABILIDAD.DEUDA_ALUMNO.READ')}
    AND NOT EXISTS (SELECT 1 FROM servicios_educativos.aviso_promesa a WHERE a.id_persona = u.id_persona AND a.id_gestion = x.id_gestion)
@@ -54,8 +52,9 @@ export async function guardarPromesa(db: DataSource, promesa: PromesaPorAvisar):
   const { id_persona, id_gestion, id_estudiante, dia, hoy } = promesa;
   await db.query(GUARDAR, [
     id_persona,
-    'Promesa de pago sin cumplir',
-    `${hoy ? 'Hoy vence' : `El ${dia} venció`} una promesa de pago y todavía no está cobrada. Ábrela para ver a quién llamar.`,
+    hoy ? 'Vence una promesa de pago' : 'Promesa de pago sin cumplir',
+    // Con la fecha: el aviso se puede leer al día siguiente.
+    `${hoy ? `Vence hoy, ${dia},` : `Venció el ${dia}`} y todavía no está cobrada. Ábrela para ver a quién llamar.`,
     `/contabilidad/deudas/${id_estudiante}`,
     id_gestion,
   ]);

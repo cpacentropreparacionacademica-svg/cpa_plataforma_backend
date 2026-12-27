@@ -163,7 +163,7 @@ export class CobroCajaService {
       this.exigirLoMismo(antes, cuerpo);
       const alumno = antes.alumno?.id ?? null;
       if (alumno) exigirNoSerAlumno(idPersona, [alumno]);
-      await conRespaldo(manager, alumno, () => this.otraVersion(manager, cuerpo, antes, idPersona));
+      await conRespaldo(manager, alumno, sesion.revisa, () => this.otraVersion(manager, cuerpo, antes, idPersona));
       return this.lectura.recibo(manager, sesion, id);
     });
   }

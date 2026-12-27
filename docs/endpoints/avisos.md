@@ -37,7 +37,7 @@ Los de cambio de tutor salen igual si el cambio se hace en el calendario o en la
 
 Si la clase se mueve, se cancela o el pendiente se resuelve, el aviso deja de verse y no se envía; si resumía varias, se reescribe con las que quedan sin volver a sonar. Si vuelve a ser cierto, se avisa otra vez.
 
-`PROMESA_VENCE` va a quien tiene `CONTABILIDAD.COBRANZA.GESTIONAR` y `CONTABILIDAD.DEUDA_ALUMNO.READ`, con la preferencia `pendientes`. Uno por promesa y persona. Si el servidor estuvo apagado, sale hasta las 20:00 del día siguiente. Si paga o promete otro día, deja de verse.
+`PROMESA_VENCE` va a quien tiene `CONTABILIDAD.COBRANZA.GESTIONAR` y `CONTABILIDAD.DEUDA_ALUMNO.READ`, con la preferencia `pendientes`. Uno por promesa y persona. Si el servidor estuvo apagado, sale hasta las 20:00 del día siguiente. Si paga o promete otro día, deja de verse. Sale con la misma condición que «para llamar hoy»: si ya se habló con el alumno después de las 16:00, no se avisa ese día. El día mismo dice que vence hoy; después, que venció.
 
 ## Enlaces
 

@@ -42,6 +42,11 @@ it('el día que vence, una vez a cada quien, aunque dos servidores lo escriban a
   for (const quien of [s.contador, s.contador2, direccion]) expect(await promesas(quien)).toHaveLength(1);
   for (const quien of [s.coordinacion, s.ana]) expect(await promesas(quien)).toEqual([]);
   const [aviso] = await promesas(s.contador);
+  // Todavía tiene el día para pagar: vence hoy, no la incumplió.
+  expect([aviso.titulo, aviso.texto]).toEqual([
+    'Vence una promesa de pago',
+    'Vence hoy, 03/03, y todavía no está cobrada. Ábrela para ver a quién llamar.',
+  ]);
   expect(aviso.enlace).toBe(`/contabilidad/deudas/${a}`);
   const [{ nombres, apellidos }] = await s.e.sql(
     `SELECT nombres, apellidos FROM persona.persona WHERE id_persona = $1`,
@@ -82,8 +87,73 @@ it('si el servidor estuvo apagado avisa al día siguiente en horas de trabajo, y
   await s.a('2027-03-04T07:59:00');
   expect(await promesas(s.contador)).toEqual([]);
   await s.a('2027-03-04T08:00:00');
-  expect((await promesas(s.contador))[0].texto).toContain('El 03/03 venció');
+  expect((await promesas(s.contador))[0].titulo).toBe('Promesa de pago sin cumplir');
+  expect((await promesas(s.contador))[0].texto).toContain('Venció el 03/03');
   await s.e.sql('DELETE FROM servicios_educativos.aviso');
   await s.a('2027-03-05T09:00:00');
   expect(await promesas(s.contador)).toEqual([]);
+});
+
+describe('El aviso y «para llamar hoy» dicen lo mismo', () => {
+  const otra = (cuerpo: Fila) =>
+    s.contaOk(`deudas/${a}/gestiones`, { medio: 'LLAMADA', resultado: 'NO_CONTESTA', ...cuerpo });
+  /** Si ya salió el aviso y si el alumno está en la lista. */
+  const aLas = async (momento: string) => {
+    await s.a(momento);
+    const { alumnos } = await s.leer('deudas?llamar=hoy');
+    return [(await promesas(s.contador)).length, alumnos.filter(({ id }: Fila) => id === a).length];
+  };
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['prometió', async () => deuda().then(() => prometer('2027-03-03'))],
+    [
+      'se le llamó ese mismo día, antes de la hora',
+      async () => {
+        await deuda();
+        await prometer('2027-03-03');
+        await s.reloj('2027-03-03T10:00:00');
+        await otra({});
+      },
+    ],
+    [
+      'prometió ese mismo día',
+      async () => {
+        await deuda();
+        await s.reloj('2027-03-03T10:00:00');
+        await prometer('2027-03-03');
+      },
+    ],
+    [
+      'después se quedó en llamarlo otro día',
+      async () => deuda().then(() => prometer('2027-03-03').then(() => otra({ volver_el: '2027-03-09' }))),
+    ],
+    [
+      'lo que debe todavía espera el check',
+      async () => {
+        const renglones = [{ tipo: 'CARGO', clase: 'OTRO', concepto: 'Fotocopias', importe: '300.00' }];
+        const cuerpo = { id_estudiante: a, renglones, debe: '300.00' };
+        await s.e.ok('post', 'caja/cobros', cuerpo, { usuario: s.contador2, clave: clave() });
+        await prometer('2027-03-03');
+      },
+    ],
+  ])('%s', async (_caso, preparar) => {
+    await preparar();
+    expect(await aLas('2027-03-03T15:59:00')).toEqual([0, 0]);
+    expect(await aLas('2027-03-03T16:00:00')).toEqual([1, 1]);
+    expect(await aLas('2027-03-04T09:00:00')).toEqual([1, 1]);
+  });
+
+  it('si ya se habló con él después de esa hora, ni se avisa ni sale en la lista hasta el día siguiente', async () => {
+    await deuda();
+    await prometer('2027-03-03');
+    await s.reloj('2027-03-03T17:00:00');
+    await otra({});
+    // La gestión se guarda con la hora del equipo: aquí se pone la del reloj de la prueba.
+    await s.e.sql(`DO $do$ BEGIN
+      SET LOCAL session_replication_role = replica;
+      UPDATE contabilidad.gestion_cobranza SET fecha_registro = '2027-03-03T17:00:00-04:00' WHERE resultado = 'NO_CONTESTA';
+    END $do$`);
+    expect(await aLas('2027-03-03T17:01:00')).toEqual([0, 0]);
+    expect(await aLas('2027-03-04T08:00:00')).toEqual([1, 1]);
+  });
 });
