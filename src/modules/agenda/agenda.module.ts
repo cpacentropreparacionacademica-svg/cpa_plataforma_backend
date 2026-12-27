@@ -25,6 +25,7 @@ import { CancelarCitasService } from './servicios/cancelar-citas.service';
 import { CierreService } from './servicios/cierre.service';
 import { CitasLectura } from './servicios/citas.lectura';
 import { CitasRepository } from './servicios/citas.repository';
+import { ClasesEnRangoService } from './servicios/clases-en-rango.service';
 import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
@@ -40,6 +41,7 @@ import { RebajasService } from './servicios/rebajas.service';
 import { ReglasService } from './servicios/reglas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
+import { SuspensionesService } from './servicios/suspensiones.service';
 import { UnionCobro } from './union-cobro';
 
 @Module({
@@ -65,6 +67,7 @@ import { UnionCobro } from './union-cobro';
     ChoquesDeCursoService,
     CierreService,
     CitasLectura,
+    ClasesEnRangoService,
     CitasRepository,
     CrearCitasService,
     DictadoService,
@@ -84,6 +87,7 @@ import { UnionCobro } from './union-cobro';
     RevisarCitaService,
     SesionAgendaService,
     SesionCursoLectura,
+    SuspensionesService,
     TutorEstuvoService,
   ],
   exports: [DictadoService],

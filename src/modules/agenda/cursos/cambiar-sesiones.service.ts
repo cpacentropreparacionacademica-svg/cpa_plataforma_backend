@@ -14,10 +14,10 @@ import { ChoquesDeCursoService } from './choques-de-curso';
 import { CursoRegla, guardarRegla, leerCurso } from './curso-regla';
 import type { CambiarSesionDto, CambiosSesionDto, CancelarSesionDto } from './dto';
 import { repartir, sinClases, suDia, ultimaDe } from './reparto';
+import { quitarSesiones } from './quitar-sesiones';
 import { NO_ESTA, SesionCursoLectura } from './sesion-curso.lectura';
 import {
   anotarMotivo,
-  cancelarSesiones,
   cursoDeSesion,
   guardarSesiones,
   leerSesiones,
@@ -99,22 +99,9 @@ export class CambiarSesionesService {
         true,
         alcance === 'ESTA' ? seCancela : seCambia,
       );
-      const { curso, tocada, alcanzadas, todas } = tomada;
-      const ids = alcanzadas.map((una) => una.id);
-      await cancelarSesiones(manager, sesion.idPersona, ids, cuerpo.motivo);
-      const vivas = todas.filter(({ viva }) => viva);
-      const quedan = vivas.filter(({ id: suyo }) => !ids.includes(suyo));
-      const [antes, ultima] = [ultimaDe(vivas), ultimaDe(quedan)];
-      // Las que ya no se daban siguen sin darse, aunque el curso termine antes y se alargue después.
-      const { suyos, otros } = sinClases(curso, vivas, turno.hoy);
-      await guardarRegla(manager, sesion.idPersona, curso, {
-        ...curso,
-        sin: [...suyos, ...otros, ...(alcance === 'ESTA' ? [suDia(tocada)] : [])],
-        tras: curso.tras === null ? null : quedan.length || null,
-        // Termina en la última que queda; si no queda ninguna, ya no admite matrículas.
-        fin: alcance === 'ESTA' && ultima === antes ? curso.fin : (ultima ?? sumarDias(turno.hoy, -1)),
-      });
-      return { canceladas: ids.length, sesion: await this.lectura.una(manager, sesion, id) };
+      const { curso, alcanzadas, todas } = tomada;
+      await quitarSesiones(turno, curso, todas, alcanzadas, cuerpo.motivo, alcance === 'ESTA');
+      return { canceladas: alcanzadas.length, sesion: await this.lectura.una(manager, sesion, id) };
     });
   }
 

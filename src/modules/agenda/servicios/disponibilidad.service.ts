@@ -10,8 +10,9 @@ import type {
 } from '../dto/disponibilidad.dto';
 import { DataSource } from 'typeorm';
 import { esFechaValida } from '../../../common/utils/fecha-negocio.util';
-import { diasEntre } from '../dominio/fechas';
+import { diasEntre, sumarDias } from '../dominio/fechas';
 import { MINUTO } from './agenda-consulta.service';
+import { ClasesEnRangoService } from './clases-en-rango.service';
 import { MotorAgendaService } from './motor-agenda.service';
 import { PedidoService } from './pedido.service';
 import type { Db, SesionAgenda } from './sesion-agenda.service';
@@ -25,6 +26,7 @@ export class DisponibilidadService {
     private readonly dataSource: DataSource,
     private readonly motor: MotorAgendaService,
     private readonly pedidos: PedidoService,
+    private readonly clases: ClasesEnRangoService,
   ) {}
 
   async ver(sesion: SesionAgenda, idTutor: string | undefined, db: Db = this.dataSource) {
@@ -105,7 +107,8 @@ export class DisponibilidadService {
                                                 WHERE c.id_cita = o.id_origen AND c.estado = 'PROGRAMADA'))`,
         [tipo, id_recurso, desde, hasta],
       )) as Array<{ clases_afectadas: number }>;
-      return { bloqueo, clases_afectadas };
+      const clases = await this.clases.leer(manager, { desde, hasta, recurso: { tipo, id: id_recurso } });
+      return { bloqueo, clases_afectadas, clases };
     });
   }
 
@@ -140,7 +143,9 @@ export class DisponibilidadService {
          RETURNING id_feriado::text AS id, fecha::text, nombre`,
         [fecha, nombre, sesion.idPersona],
       )) as Array<Record<string, unknown>>;
-      return feriado;
+      // No las cancela: dice cuáles caen ese día. Se cancelan juntas en «suspensiones».
+      const clases = await this.clases.leer(manager, { desde: fecha, hasta: sumarDias(fecha, 1) });
+      return { ...feriado, clases };
     });
   }
 

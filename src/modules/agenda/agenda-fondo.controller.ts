@@ -5,10 +5,17 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { Idempotente } from '../../common/idempotencia/idempotencia.decorator';
 import type { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { cuerpo } from './dto/cuerpo.pipe';
-import { BloqueoAgendaDto, DisponibilidadAgendaDto, FeriadoDto } from './dto/disponibilidad.dto';
+import {
+  BloqueoAgendaDto,
+  DisponibilidadAgendaDto,
+  FeriadoDto,
+  RangoDto,
+  SuspenderDto,
+} from './dto/disponibilidad.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
+import { SuspensionesService } from './servicios/suspensiones.service';
 
 type Consulta = Record<string, unknown>;
 
@@ -21,6 +28,7 @@ export class AgendaFondoController {
     private readonly sesiones: SesionAgendaService,
     private readonly consulta: AgendaConsultaService,
     private readonly disponibilidad: DisponibilidadService,
+    private readonly suspensiones: SuspensionesService,
   ) {}
 
   @Get('disponibilidad')
@@ -103,5 +111,24 @@ export class AgendaFondoController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.disponibilidad.quitarFeriado(await this.sesiones.deAgenda(user), id, solicitud);
+  }
+
+  /** Paro o feriado: qué clases y sesiones de curso se cancelarían. */
+  @Post('suspensiones/revisar')
+  @HttpCode(200)
+  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.CANCEL')
+  revisarSuspension(@Body(cuerpo(RangoDto)) datos: Readonly<RangoDto>) {
+    return this.suspensiones.revisar(datos);
+  }
+
+  @Post('suspensiones')
+  @HttpCode(200)
+  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.CANCEL')
+  async suspender(
+    @Req() { user }: Request,
+    @Body(cuerpo(SuspenderDto)) datos: Readonly<SuspenderDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.suspensiones.suspender(await this.sesiones.deAgenda(user), datos, solicitud);
   }
 }

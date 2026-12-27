@@ -1,6 +1,18 @@
 import { OmitType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, Matches, Max, Min, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { EsFecha, EsHora, EsId, EsMomento, EsMotivo } from './cuerpo.pipe';
 
 export class TramoDto {
@@ -65,4 +77,33 @@ export class FeriadoDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @Matches(/^[\s\S]{3,120}$/, { message: 'Escribe el nombre del feriado (de 3 a 120 letras).' })
   nombre!: string;
+}
+
+export class RangoDto {
+  @EsFecha('Indica el primer día.')
+  desde!: string;
+
+  @EsFecha('Indica el último día.')
+  hasta!: string;
+}
+export class SuspenderDto extends RangoDto {
+  @EsMotivo('Escribe por qué se suspenden las clases (de 3 a 200 letras).')
+  detalle!: string;
+
+  /** La de la lista que se mostró: si las clases cambiaron, hay que verla otra vez. */
+  @IsString({ message: 'Revisa primero qué clases se cancelarían.' })
+  @Length(1, 64, { message: 'Revisa primero qué clases se cancelarían.' })
+  revision!: string;
+
+  @IsOptional()
+  @IsArray({ message: 'Las clases que se saltan deben ser una lista.' })
+  @ArrayMaxSize(2000, { message: 'Hay demasiadas clases para saltar.' })
+  @EsId('Una de las clases que se saltan no es válida.', { each: true })
+  saltar_citas?: string[] | null;
+
+  @IsOptional()
+  @IsArray({ message: 'Las clases que se saltan deben ser una lista.' })
+  @ArrayMaxSize(2000, { message: 'Hay demasiadas clases para saltar.' })
+  @EsId('Una de las clases que se saltan no es válida.', { each: true })
+  saltar_sesiones?: string[] | null;
 }
