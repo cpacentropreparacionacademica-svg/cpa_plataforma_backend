@@ -55,6 +55,7 @@ export function validateEnvironment(input: Environment): Environment {
     LOGIN_RATE_LIMIT_WINDOW_MS: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_WINDOW_MS', 900000),
     LOGIN_RATE_LIMIT_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_MAX', 10),
     LOGIN_RATE_LIMIT_IP_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_IP_MAX', 30),
+    RELOJ_ACTIVO: readEnum(input, 'RELOJ_ACTIVO', 'si', new Set(['si', 'no'])),
     ENABLE_TOKEN_PASSWORD_RESET: readBoolean(input, 'ENABLE_TOKEN_PASSWORD_RESET', false),
   };
 

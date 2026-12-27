@@ -79,6 +79,17 @@ services:
       - LOGIN_RATE_LIMIT_MAX=${LOGIN_RATE_LIMIT_MAX:-10}
       - LOGIN_RATE_LIMIT_IP_MAX=${LOGIN_RATE_LIMIT_IP_MAX:-30}
 
+      # Reloj de la agenda y avisos. Sin llaves, los avisos quedan en la bandeja de CPA.
+      - RELOJ_ACTIVO=${RELOJ_ACTIVO:-si}
+      - AVISOS_WEB_PUBLICA=${AVISOS_WEB_PUBLICA:-}
+      - AVISOS_WEB_PRIVADA=${AVISOS_WEB_PRIVADA:-}
+      - AVISOS_WEB_CONTACTO=${AVISOS_WEB_CONTACTO:-}
+      - APNS_LLAVE=${APNS_LLAVE:-}
+      - APNS_ID_LLAVE=${APNS_ID_LLAVE:-}
+      - APNS_ID_EQUIPO=${APNS_ID_EQUIPO:-}
+      - APNS_APP=${APNS_APP:-}
+      - APNS_ENTORNO=${APNS_ENTORNO:-produccion}
+
       # `redis` es el nombre del servicio y sólo resuelve dentro de esta red.
       - REDIS_URL=redis://redis:6379
       - REDIS_KEY_PREFIX=${REDIS_KEY_PREFIX:-cpa:backend}
