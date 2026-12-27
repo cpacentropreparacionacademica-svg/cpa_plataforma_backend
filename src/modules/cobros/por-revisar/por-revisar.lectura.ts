@@ -162,7 +162,11 @@ export class PorRevisarLectura {
         en_banco: banco[i],
         /** Qué hay que resolver antes: una rebaja por autorizar o un paquete por confirmar. */
         espera,
-        acciones: accionesDe(sesion, { ...fila, espera, excluidos, en_banco: banco[i] }),
+        // De lo ya revisado, aquí solo se anula un cobro.
+        acciones:
+          cuando === 'revisado' && fila.tipo !== 'COBRO'
+            ? []
+            : accionesDe(sesion, { ...fila, espera, excluidos, en_banco: banco[i] }),
       })),
     };
   }
@@ -171,13 +175,12 @@ export class PorRevisarLectura {
 /** Los servicios lo vuelven a exigir. */
 export function accionesDe(
   sesion: SesionCobros,
-  documento: Pick<Documento, 'tipo' | 'estado' | 'espera' | 'excluidos' | 'revisado'> & { en_banco: boolean | null },
+  documento: Pick<Documento, 'tipo' | 'estado' | 'espera' | 'excluidos'> & { en_banco: boolean | null },
 ): string[] {
-  const { tipo, estado, espera, excluidos, revisado, en_banco } = documento;
+  const { tipo, estado, espera, excluidos, en_banco } = documento;
   const suyo = excluidos.includes(sesion.idPersona);
   if (estado === 'REVISADO' && tipo === 'COBRO') return sesion.revisa && sesion.revierte && !suyo ? ['ANULAR'] : [];
-  // Un cierre con movimientos nuevos conserva quién lo revisó la primera vez y se vuelve a revisar.
-  if (suyo || (revisado && tipo !== 'CIERRE_CAJA')) return [];
+  if (suyo) return [];
   if (tipo === 'CIERRE_CAJA') return sesion.revisaCajas ? ['REVISAR'] : [];
   if (tipo === 'CASTIGO') return sesion.apruebaCastigos ? ['REVISAR', 'RECHAZAR'] : [];
   if (tipo === 'REBAJA') {
