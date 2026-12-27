@@ -9,6 +9,7 @@ import type { Db } from '../cobros.comun';
 import { DE_COBRO, DESDE, DOCUMENTO, REBAJA_POR_REVISAR } from './deudas.lectura';
 import { enLibros } from './en-libros';
 import { QuienDebeLectura, TRAMOS } from './quien-debe.lectura';
+import type { Responsable } from './responsable';
 
 const HOY = `${AHORA}::date`;
 const MAXIMO = 5000;
@@ -41,7 +42,7 @@ interface Alumno {
   id: string;
   nombre: string;
   telefono: string | null;
-  responsable: { nombre: string; telefono: string | null } | null;
+  responsable: Responsable;
   ultimo_pago: { fecha: string; importe: string } | null;
   ultima_gestion: { fecha: string; resultado: string } | null;
   promesa: { fecha: string; importe: string; estado: string } | null;

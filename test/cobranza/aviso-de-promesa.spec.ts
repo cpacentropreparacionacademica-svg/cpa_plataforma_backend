@@ -40,7 +40,6 @@ it('el día que vence, una vez a cada quien, aunque dos servidores lo escriban a
   await Promise.all([s.vuelta(), otroReloj(s).vuelta()]);
   for (const hora of ['16:01:00', '19:00:00']) await s.a(`2027-03-03T${hora}`);
   for (const quien of [s.contador, s.contador2, direccion]) expect(await promesas(quien)).toHaveLength(1);
-  // Coordinación anota, pero no ve las deudas: no podría abrirlo.
   for (const quien of [s.coordinacion, s.ana]) expect(await promesas(quien)).toEqual([]);
   const [aviso] = await promesas(s.contador);
   expect(aviso.enlace).toBe(`/contabilidad/deudas/${a}`);

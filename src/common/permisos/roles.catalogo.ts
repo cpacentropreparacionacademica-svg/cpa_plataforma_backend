@@ -177,10 +177,12 @@ export const ROLES: readonly RolCatalogo[] = [
     'Personas, accesos, horarios, inventario y tienda. Ve la contabilidad sin modificarla.',
     ADMINISTRACION,
   ),
-  operativo('COORDINADOR_ACADEMICO', 'Coordinación', 'Estudiantes, cursos, clases y horarios de todos los tutores.', [
-    ...COORDINACION,
-    'CONTABILIDAD.COBRANZA.GESTIONAR',
-  ]),
+  operativo(
+    'COORDINADOR_ACADEMICO',
+    'Coordinación',
+    'Estudiantes, cursos, clases y horarios de todos los tutores.',
+    COORDINACION,
+  ),
   operativo('TUTOR_DOCENTE', 'Tutor', 'Solo sus clases, horarios, estudiantes y pagos.', TUTOR),
   operativo(
     'CONTADOR',

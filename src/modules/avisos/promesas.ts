@@ -9,7 +9,7 @@ const DESDE_LAS = '16:00';
 const EN_PIE = `SELECT v.id_gestion, v.id_estudiante, v.fecha FROM contabilidad.v_promesa_de_pago v WHERE NOT v.cumplida AND v.debe > 0`;
 
 /**
- * A quién falta avisarle. Quien anota el seguimiento pero no ve las deudas no podría abrirlo. Si el servidor
+ * A quién falta avisarle. Los dos permisos: sin ver las deudas no podría abrirlo. Si el servidor
  * estuvo apagado se avisa hasta el día siguiente; después ya se ve en «para llamar hoy».
  */
 const POR_AVISAR = `SELECT u.id_persona::text, x.id_gestion::text, x.id_estudiante::text, to_char(x.fecha, 'DD/MM') AS dia, x.fecha = ${AHORA}::date AS hoy

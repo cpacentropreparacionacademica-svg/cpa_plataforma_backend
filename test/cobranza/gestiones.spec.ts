@@ -162,18 +162,17 @@ it('el mismo envío se guarda una vez, no se cambia después y no mueve dinero',
   expect(await s.e.sql(`SELECT COUNT(*)::int AS asientos FROM contabilidad.transaccion`)).toEqual([{ asientos }]);
 });
 
-it('la anota quien cobra o coordina; el cajero no, y nadie sobre sí mismo', async () => {
+it('la anota quien cobra deudas; el cajero y coordinación no, y nadie sobre sí mismo', async () => {
   await deudaAnterior(s, s.a, '300.00', '2026-12-01');
   const administracion = await crearUsuario(s.e, ['ADMINISTRACION']);
-  for (const quien of [s.contador, s.contador2, administracion, s.coordinacion, s.direccion]) {
+  for (const quien of [s.contador, s.contador2, administracion, s.direccion]) {
     expect((await anotar(LLAMADA, quien)).status).toBe(201);
   }
-  // Coordinación ve el historial, no la lista de deudas ni el estado de cuenta.
-  expect((await s.leer(`deudas/${s.a}/gestiones`, s.coordinacion)).gestiones).toHaveLength(5);
+  expect((await s.leer(`deudas/${s.a}/gestiones`)).gestiones).toHaveLength(4);
   const leer = (ruta: string, usuario: number) => s.e.llamar('get', `contabilidad/${ruta}`, undefined, { usuario });
   expect((await leer('deudas', s.coordinacion)).status).toBe(403);
   expect((await leer(`deudas/${s.a}/estado-de-cuenta`, s.coordinacion)).status).toBe(403);
-  for (const quien of [s.cajero, s.ana]) {
+  for (const quien of [s.cajero, s.coordinacion, s.ana]) {
     expect((await anotar(LLAMADA, quien)).status).toBe(403);
     expect((await leer(`deudas/${s.a}/gestiones`, quien)).status).toBe(403);
   }

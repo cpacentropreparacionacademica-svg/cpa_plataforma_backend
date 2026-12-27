@@ -6,7 +6,6 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { soloFiltros } from '../caja/cobro.lectura';
 import { hoyDe, instante } from '../cobros.comun';
 import { DeudasLectura } from '../deudas/deudas.lectura';
-import { responsableDe } from '../deudas/responsable';
 
 const suma = (filas: Array<Record<'cargo' | 'abono', string>>, campo: 'cargo' | 'abono') =>
   aImporte(filas.reduce((total, fila) => total + aCentavos(fila[campo]), 0));
@@ -35,7 +34,8 @@ export class EstadoDeCuentaService {
       const movimientos = cuenta.movimientos.filter(({ fecha }) => (!desde || fecha >= desde) && fecha <= hasta);
       const saldo_anterior = antes.at(-1)?.saldo ?? '0.00';
       return {
-        ...{ alumno: cuenta.alumno, responsable: await responsableDe(manager, id), emitido_en, hoy, desde, hasta },
+        ...{ alumno: cuenta.alumno, telefono: cuenta.telefono, responsable: cuenta.responsable },
+        ...{ emitido_en, hoy, desde, hasta },
         ...{ saldo_anterior, movimientos, cargos: suma(movimientos, 'cargo'), abonos: suma(movimientos, 'abono') },
         saldo_final: movimientos.at(-1)?.saldo ?? saldo_anterior,
         /** Lo que debe hoy, sin importar las fechas elegidas. Lo que espera el check va aparte. */

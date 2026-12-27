@@ -2,7 +2,7 @@
 -- Propósito:
 --   Permisos para crear un cargo (114) y para anotar el seguimiento de cobranza (115), y su reparto por rol,
 --   copiados de `src/common/permisos/`. El cajero deja debiendo lo que vende, pero no crea cargos.
---   Coordinación anota lo que habló con un alumno; no por eso ve la lista de deudas.
+--   Coordinación no lo tiene: no ve deudas.
 --
 -- Solo agrega: a nadie se le quita nada. Idempotente.
 
@@ -11,7 +11,7 @@ INSERT INTO tmp_permiso_cobranza VALUES
   ('CAJA.CARGO.CREAR', 'Cobrar algo fuera del catálogo y registrar deudas anteriores al sistema',
    '{ADMINISTRACION, CONTADOR, CONTADOR_GENERAL, ADMIN_GENERAL, SUPER_ADMIN, DIRECCION}'),
   ('CONTABILIDAD.COBRANZA.GESTIONAR', 'Anotar lo que se habló con un alumno que debe y ver ese historial',
-   '{CONTADOR, CONTADOR_GENERAL, ADMINISTRACION, COORDINADOR_ACADEMICO, ADMIN_GENERAL, SUPER_ADMIN, DIRECCION}');
+   '{CONTADOR, CONTADOR_GENERAL, ADMINISTRACION, ADMIN_GENERAL, SUPER_ADMIN, DIRECCION}');
 
 -- Un permiso creado en la instalación con el mismo código no se fusiona: quien lo tenga recibiría
 -- de golpe esta función. Conserva sus asignaciones con otro código.

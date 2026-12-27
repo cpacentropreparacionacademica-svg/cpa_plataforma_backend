@@ -1,4 +1,6 @@
-import { Db, nombreDe } from '../cobros.comun';
+import { nombreDe } from '../cobros.comun';
+
+export type Responsable = { nombre: string; telefono: string | null } | null;
 
 /** Con quién se habla de la deuda: primero, quien tiene teléfono. */
 export const RESPONSABLE = (
@@ -7,10 +9,3 @@ export const RESPONSABLE = (
     FROM persona.estudiante_padre e JOIN persona.persona_padre f USING (id_padre) JOIN persona.persona r ON r.id_persona = f.id_persona
    WHERE e.id_estudiante = ${alumno} AND lower(COALESCE(e.estado_registro, 'activo')) = 'activo'
    ORDER BY NULLIF(btrim(r.telefono), '') IS NULL, e.id_asociacion LIMIT 1)`;
-
-export async function responsableDe(db: Db, idEstudiante: string): Promise<unknown> {
-  const [fila] = (await db.query(`SELECT ${RESPONSABLE('$1::bigint')} AS responsable`, [idEstudiante])) as Array<{
-    responsable: unknown;
-  }>;
-  return fila.responsable;
-}

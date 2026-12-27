@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, noEncontrado, nombreDe } from '../cobros.comun';
+import { Responsable, RESPONSABLE } from './responsable';
 
 export interface Partida {
   id: string;
@@ -93,12 +94,13 @@ export class DeudasLectura {
   /** Lo que debe hoy, documento por documento, y todo lo que pasó con su cuenta. */
   async estadoDeCuenta(db: Db, idEstudiante: string) {
     const que = 'No se encontró al alumno.';
-    const [alumno] = (await db.query(
-      `SELECT e.id_persona::text AS id, ${nombreDe('p')} AS nombre FROM persona.persona_estudiante e
+    const [persona] = (await db.query(
+      `SELECT e.id_persona::text AS id, ${nombreDe('p')} AS nombre, NULLIF(btrim(p.telefono), '') AS telefono, ${RESPONSABLE('e.id_persona')} AS responsable FROM persona.persona_estudiante e
          JOIN persona.persona p USING (id_persona) WHERE e.id_persona = $1`,
       [exigirId(idEstudiante, que)],
-    )) as Array<{ id: string; nombre: string }>;
-    if (!alumno) throw noEncontrado(que);
+    )) as Array<{ id: string; nombre: string; telefono: string | null; responsable: Responsable }>;
+    if (!persona) throw noEncontrado(que);
+    const { telefono, responsable, ...alumno } = persona;
     const [pendientes, [aFavor], origenes, deudasPorRevisar, movimientos] = await Promise.all([
       this.partidas(db, 'ESTUDIANTE_CXC', idEstudiante),
       // Lo apartado es lo que ya se eligió usar en clases que todavía no se confirmaron.
@@ -147,7 +149,8 @@ export class DeudasLectura {
     const porRevisar = sumar('por_revisar');
     return {
       // Lo cobrado en caja todavía no está en los libros, pero ya no lo debe.
-      ...{ alumno, saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
+      ...{ alumno, telefono, responsable },
+      ...{ saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
       ...{
         por_revisar_pagado: aImporte(sumar('por_revisar_pagado')),
         por_revisar_rebajado: aImporte(sumar('por_revisar_rebajado')),

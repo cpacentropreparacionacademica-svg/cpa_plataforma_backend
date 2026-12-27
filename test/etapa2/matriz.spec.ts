@@ -96,7 +96,7 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['put contabilidad/gestiones/1/apertura', ['CONTADOR']],
   ['post contabilidad/gestiones/1/cerrar', ['CONTADOR']],
   ['post contabilidad/gestiones/1/reabrir', ['DIRECCION']],
-  ['post contabilidad/deudas/1/gestiones', ['DIRECCION', 'ADMINISTRACION', 'COORDINADOR_ACADEMICO', 'CONTADOR']],
+  ['post contabilidad/deudas/1/gestiones', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR']],
   ['post contabilidad/transaccion/con-movimientos', ['CONTADOR']],
   ['post contabilidad/venta/1/anular', ['CONTADOR']],
   ['post contabilidad/venta-clase/registrar-batch', ['CONTADOR']],
