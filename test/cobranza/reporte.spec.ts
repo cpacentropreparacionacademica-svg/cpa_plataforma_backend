@@ -157,3 +157,29 @@ it('el estado de cuenta entre dos fechas parte del saldo anterior y suma lo que 
     expect([malo, status]).toEqual([malo, 400]);
   }
 });
+
+it('la ficha y el estado de cuenta dicen a quién llamar, tenga o no responsable y deba o no', async () => {
+  await s.e.sql(`UPDATE persona.persona SET telefono = '70000001' WHERE id_persona = $1`, [s.a]);
+  await s.e.sql(
+    `WITH p AS (INSERT INTO persona.persona (nombres, apellidos, telefono) VALUES ('Rosa', 'De Prueba', ' 70000002 ') RETURNING id_persona),
+          f AS (INSERT INTO persona.persona_padre (id_persona) SELECT id_persona FROM p RETURNING id_padre)
+     INSERT INTO persona.estudiante_padre (id_padre, id_estudiante) SELECT id_padre, $1 FROM f`,
+    [s.a],
+  );
+  await s.e.sql(`UPDATE persona.persona SET telefono = NULL WHERE id_persona = $1`, [s.b]);
+  const responsable = { nombre: 'Rosa De Prueba', telefono: '70000002' };
+  const revisar = async () => {
+    for (const ruta of ['', '/estado-de-cuenta']) {
+      expect(await s.leer(`deudas/${s.a}${ruta}`)).toMatchObject({ telefono: '70000001', responsable });
+      expect(await s.leer(`deudas/${s.b}${ruta}`)).toMatchObject({ telefono: null, responsable: null });
+    }
+  };
+  await revisar();
+  await deudaAnterior(s, s.a, '30.00', '2027-01-20');
+  await deudaAnterior(s, s.b, '20.00', '2027-01-20');
+  await revisar();
+  expect((await s.leer('deudas')).alumnos).toMatchObject([
+    { id: s.a, telefono: '70000001', responsable },
+    { id: s.b, telefono: null, responsable: null },
+  ]);
+});
