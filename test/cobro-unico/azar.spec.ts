@@ -290,7 +290,53 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       2,
       async () => {
         const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'`);
-        if (cobro) anotar('anular', await s.contaConCaja(`cobros/${cobro.id}/anular`, { motivo }, otro(cobro.quien)));
+        const cuerpo = { motivo, ...(entero(0, 1) && { qr_a_favor: true }) };
+        const que = cuerpo.qr_a_favor ? 'anular y dejar el QR a favor' : 'anular';
+        if (cobro) anotar(que, await s.contaConCaja(`cobros/${cobro.id}/anular`, cuerpo, otro(cobro.quien)));
+      },
+    ],
+    [
+      2,
+      async () => {
+        // Se fue quien lo cobró: lo corrige contabilidad. Después vuelve, para seguir cobrando.
+        const cobro = await alguno(
+          `${COBRO} WHERE estado = 'OBSERVADO' AND id_estudiante IS NOT NULL AND id_usuario_creador IN (${s.cajero}, ${s.cajero2})`,
+        );
+        const cuerpo = cobro && (await cobroPara(cobro.alumno, cobro.quien));
+        if (!cuerpo) return;
+        const pasa = (estado: string) =>
+          s.e.sql(`UPDATE persona.persona_usuario SET estado_registro = $2 WHERE id_persona = $1`, [
+            cobro.quien,
+            estado,
+          ]);
+        await pasa('Inactivo');
+        const { id, version_fila } = cobro;
+        const corrige = { ...cuerpo, motivo, version_fila };
+        anotar('corregir lo de quien se fue', await s.caja(`cobros/${id}/corregir`, corrige, s.contador));
+        await pasa('Activo');
+      },
+    ],
+    [
+      3,
+      async () => {
+        const paquete = await alguno(
+          `SELECT id_paquete_alumno::text AS id FROM contabilidad.paquete_alumno WHERE estado NOT IN ('ANULADO', 'POR_CONFIRMAR', 'OBSERVADO')`,
+        );
+        if (!paquete) return;
+        anotar('pedir horas a favor', await s.conta('horas-a-favor', { id_paquete: paquete.id, motivo }));
+      },
+    ],
+    [
+      2,
+      async () => {
+        const horas = await alguno(
+          `SELECT id_horas_a_favor::text AS id FROM contabilidad.horas_a_favor WHERE estado = 'PROPUESTO'`,
+        );
+        if (!horas) return;
+        const { version_fila } = await s.leer(`horas-a-favor/${horas.id}`);
+        const paso = entero(0, 3) ? 'aprobar' : 'rechazar';
+        const cuerpo = paso === 'aprobar' ? { version_fila } : { version_fila, motivo };
+        anotar(`${paso} horas a favor`, await s.conta(`horas-a-favor/${horas.id}/${paso}`, cuerpo, s.contador2));
       },
     ],
     [
@@ -473,6 +519,10 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     ],
     [
       `SELECT id_transaccion::text AS id FROM contabilidad.castigo_deuda WHERE estado = 'APROBADO'`,
+      (id) => `transaccion/${id}/revert`,
+    ],
+    [
+      `SELECT id_transaccion::text AS id FROM contabilidad.horas_a_favor WHERE estado = 'APROBADO'`,
       (id) => `transaccion/${id}/revert`,
     ],
     [

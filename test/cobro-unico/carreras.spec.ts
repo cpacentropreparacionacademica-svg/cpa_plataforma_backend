@@ -131,6 +131,37 @@ describe('Carreras por lo mismo', () => {
     expect(ganaron(codigos)).toBe(1);
   });
 
+  it.each(rondas)('el mismo pago por QR: anular dejándolo a favor, revertir y volver a usarlo (%i)', async (ronda) => {
+    const pago = { qr: '40.00', referencia_qr: `QR-CARRERA-${ronda}`, efectivo: '0.00' };
+    const { id } = await s.cobrarOk({ ...anticipo('40.00', s.b), ...pago });
+    expect((await s.revisar(id)).status).toBe(200);
+    const { id_asiento } = await s.leer(`cobros/${id}`);
+    const codigos = await correr(
+      s.conta(`cobros/${id}/anular`, { motivo, qr_a_favor: true }),
+      s.conta(`transaccion/${id_asiento}/revert`, { motivo }, s.contador2),
+      s.cobrar({ ...anticipo('40.00', s.b), ...pago }),
+    );
+    expect(ganaron(codigos.slice(0, 2))).toBe(1);
+    const usos = await s.e.sql(`SELECT 1 FROM contabilidad.pago_qr_parte WHERE referencia LIKE '%CARRERA%' || $1`, [
+      ronda,
+    ]);
+    expect(usos.length).toBeLessThanOrEqual(1);
+  });
+
+  it.each(rondas)('las horas de un paquete: pasarlas a favor, reservarlas y anular el paquete (%i)', async (ronda) => {
+    const alumno = s.alumnos[3] ?? s.b;
+    const paquete = await s.vender(alumno, { minutos: 90, precio: '90.00', efectivo: '90.00', es_otra: true });
+    const { id, version_fila } = await s.contaOk('horas-a-favor', { id_paquete: paquete.id, motivo });
+    const fecha = iso(Date.UTC(2027, 5, 1) + DIA * 7 * ronda);
+    const [aprobar, segunda, , anular] = await correr(
+      s.conta(`horas-a-favor/${id}/aprobar`, { version_fila }, s.contador2),
+      s.conta(`horas-a-favor/${id}/aprobar`, { version_fila }, s.contador2),
+      s.e.llamar('post', 'agenda/citas', s.cita({ fecha, alumnos: [alumno] }), { usuario: s.coordinacion }),
+      s.conta(`paquetes/${paquete.id}/anular`, { motivo, fuera_de_caja: motivo }, s.contador2),
+    );
+    expect(ganaron([aprobar, segunda, anular])).toBe(1);
+  });
+
   it.each(rondas)('una clase declara el saldo mientras se anula su cobro (%i)', async (ronda) => {
     const alumno = s.alumnos[2];
     const { id } = await s.cobrarOk(anticipo('105.00', alumno));
@@ -302,11 +333,12 @@ describe('Carreras por lo mismo', () => {
     const [, hoy, atrasado] = await correr(
       s.revisar(id),
       s.cobrar(anticipo('11.00', s.b)),
-      s.cobrar({ ...anticipo('12.00', s.b), fecha: `${mes}-06` }, s.cajero2),
+      s.cobrar({ ...anticipo('12.00', s.b), fecha: `${mes}-06` }, s.contador2),
     );
     expect(hoy).toBe('ok');
     // Con el mes ya cerrado, en él no se cobra más.
-    if (await cierre) expect((await s.cobrar({ ...anticipo('13.00', s.b), fecha: `${mes}-07` })).status).not.toBe(201);
+    const tarde = { ...anticipo('13.00', s.b), fecha: `${mes}-07` };
+    if (await cierre) expect((await s.cobrar(tarde, s.contador2)).body.error.code).toBe('PERIODO_CERRADO');
     else expect(atrasado).toBe('ok');
   });
 });
