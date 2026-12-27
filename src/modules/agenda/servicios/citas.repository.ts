@@ -32,6 +32,7 @@ export interface CitaFila {
   id_aula: string;
   id_materia_tree: string;
   motivo: string;
+  nota: string | null;
   inicio: string;
   fin: string;
   tarifa_tutor_hora: string;
@@ -59,7 +60,11 @@ export interface SerieFila {
   id_serie: string;
   dias: number[];
   hasta: string;
+  cada_semanas: number;
+  /** Si se eligió por número de clases. */
+  termina_tras: number | null;
 }
+export type SerieNueva = Omit<SerieFila, 'id_serie'>;
 
 /** Lo que un cambio de agenda puede escribir. Número, clase y dictado tienen su propio camino. */
 const TIPO_COLUMNA: Record<string, string> = {
@@ -70,6 +75,7 @@ const TIPO_COLUMNA: Record<string, string> = {
   id_aula: 'bigint',
   id_materia_tree: 'bigint',
   motivo: 'text',
+  nota: 'text',
   inicio: 'timestamp',
   fin: 'timestamp',
   tarifa_tutor_hora: 'numeric',
@@ -188,28 +194,29 @@ export class CitasRepository {
     );
   }
 
-  async crearSerie(manager: EntityManager, idPersona: string, dias: number[], hasta: string, anterior?: string | null) {
+  async crearSerie(manager: EntityManager, idPersona: string, serie: SerieNueva, anterior?: string | null) {
     const [{ id_serie }] = (await manager.query(
-      `INSERT INTO servicios_educativos.cita_serie (dias, hasta, id_serie_anterior, id_usuario_creador)
-       VALUES ($1, $2, $3, $4) RETURNING id_serie::text`,
-      [dias, hasta, anterior ?? null, idPersona],
+      `INSERT INTO servicios_educativos.cita_serie (dias, hasta, cada_semanas, termina_tras, id_serie_anterior, id_usuario_creador)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id_serie::text`,
+      [serie.dias, serie.hasta, serie.cada_semanas, serie.termina_tras, anterior ?? null, idPersona],
     )) as Array<{ id_serie: string }>;
     return id_serie;
   }
 
   async leerSerie(db: Db, idSerie: string): Promise<SerieFila> {
     const [serie] = (await db.query(
-      `SELECT id_serie::text, dias, hasta::text FROM servicios_educativos.cita_serie WHERE id_serie = $1`,
+      `SELECT id_serie::text, dias, hasta::text, cada_semanas, termina_tras FROM servicios_educativos.cita_serie WHERE id_serie = $1`,
       [idSerie],
     )) as SerieFila[];
     return serie;
   }
 
-  async guardarSerie(manager: EntityManager, { id_serie, dias, hasta }: SerieFila): Promise<void> {
-    await manager.query(`UPDATE servicios_educativos.cita_serie SET dias = $2, hasta = $3 WHERE id_serie = $1`, [
-      id_serie,
-      dias,
-      hasta,
-    ]);
+  /** Cada cuántas semanas no cambia. Lo que anotó una versión anterior no trae `termina_tras`: queda como está. */
+  async guardarSerie(manager: EntityManager, { id_serie, dias, hasta, termina_tras: tras }: SerieFila): Promise<void> {
+    await manager.query(
+      `UPDATE servicios_educativos.cita_serie
+          SET dias = $2, hasta = $3, termina_tras = CASE WHEN $4::boolean THEN $5::smallint ELSE termina_tras END WHERE id_serie = $1`,
+      [id_serie, dias, hasta, tras !== undefined, tras ?? null],
+    );
   }
 }

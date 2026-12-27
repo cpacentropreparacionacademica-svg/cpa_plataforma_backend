@@ -3,7 +3,8 @@ import type { SolicitudIdempotente } from '../../../common/idempotencia/idempote
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { conflicto, noEncontrado } from '../agenda.errores';
 import { UnionCobro } from '../union-cobro';
-import { planDe } from './cita-plan';
+import { AvisosTutorService } from './avisos-tutor.service';
+import { ladoDe, planDe } from './cita-plan';
 import { AHORA } from './citas.lectura';
 import { CitaFila, CitasRepository, SerieFila } from './citas.repository';
 import { InicioAutomaticoService } from './inicio-automatico.service';
@@ -31,6 +32,7 @@ export class OperacionesService {
     private readonly reglas: ReglasService,
     private readonly union: UnionCobro,
     private readonly inicio: InicioAutomaticoService,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   /** Se llama después de guardar: anota en qué versión quedó cada cita. */
@@ -92,6 +94,8 @@ export class OperacionesService {
         const agregados = actual.alumnos.filter((alumno) => !estaban.has(alumno.id_estudiante));
         return {
           ...antes,
+          // Lo que anotó una versión anterior no la trae.
+          nota: antes.nota === undefined ? actual.nota : antes.nota,
           alumnos: [...antes.alumnos, ...agregados.map((a) => ({ ...a, estado: 'RETIRADO' as const }))],
         };
       });
@@ -116,6 +120,7 @@ export class OperacionesService {
         throw conocido ? no(`No se puede deshacer: ${conocido.message}`) : error;
       }
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
+      await this.avisarTutores(turno, [...deId.values()], volver);
       await this.union.retirar(manager, ids, sesion.idPersona);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
@@ -130,6 +135,19 @@ export class OperacionesService {
       const tocadas = [...actuales, ...volver].map(({ id_serie }) => id_serie);
       return this.motor.respuesta(turno, { id: null, deshacer_hasta: null }, ids, tocadas);
     });
+  }
+
+  /** Quien había recibido la clase la deja y vuelve a quien la tenía, también si se había reprogramado. */
+  private avisarTutores(turno: Turno, actuales: CitaFila[], volver: CitaFila[]): Promise<void> {
+    const vuelve = new Map(volver.filter((c) => c.estado_registro === 'Activo').map((cita) => [cita.id_cita, cita]));
+    return this.avisos.avisar(
+      turno,
+      'CITA',
+      actuales.flatMap((actual) => {
+        const antes = vuelve.get(actual.id_cita) ?? vuelve.get(actual.id_cita_anterior ?? '');
+        return antes ? [{ antes: ladoDe(actual), despues: ladoDe(antes) }] : [];
+      }),
+    );
   }
 
   private async exigirDeshacible({ manager, sesion }: Turno, id: string): Promise<Antes> {

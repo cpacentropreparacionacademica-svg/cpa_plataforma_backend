@@ -9,10 +9,11 @@ import { GrantPolicyService } from '../../common/services/grant-policy.service';
 import { construirMenu, pantallaDeInicio } from '../../common/permisos/menu.catalogo';
 import { OpaqueSessionService } from '../../common/services/opaque-session.service';
 import { AuthUser } from '../../common/types/auth-user.type';
-import { generateOpaqueToken } from '../../common/utils/crypto.util';
+import { generateOpaqueToken, sha256 } from '../../common/utils/crypto.util';
 import { AuthRepository, DbUser } from './auth.repository';
 import { ActivateUserDto, ChangeOwnPasswordDto, ChangePasswordDto, LoginDto, RequestPasswordTokenDto, SignupDto } from './dto/auth.dto';
 import { LoginThrottleService } from './login-throttle.service';
+import { SesionAbiertaService } from './sesion-abierta.service';
 
 const INVALID_CREDENTIALS = 'Credenciales inválidas.';
 
@@ -26,6 +27,7 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly grants: GrantPolicyService,
     private readonly auditoria: RegistroAuditoriaService,
+    private readonly sesion: SesionAbiertaService,
   ) {}
 
   async login(dto: LoginDto, params: { ip?: string | null; userAgent?: string | null }, response: Response) {
@@ -64,15 +66,16 @@ export class AuthService {
     const createdSession = await this.sessions.createSession({
       idPersona: String(user.id_persona),
       verifiedPasswordHash,
-      deviceToken,
+      huellaEquipo: sha256(deviceToken),
+      tipo: 'PASSWORD',
       ip: params.ip,
       userAgent: params.userAgent,
     });
     // La cuenta cambió entre la verificación y el alta de la sesión.
     if (!createdSession) throw new UnauthorizedException(INVALID_CREDENTIALS);
 
-    this.setSessionCookie(response, createdSession.token);
-    const sessionPayload = await this.buildSessionPayload(user, createdSession.session, createdSession.token);
+    this.sesion.ponerCookie(response, createdSession.token);
+    const sessionPayload = await this.sesion.datos(user, createdSession.session, createdSession.token);
     return { success: true, message: 'Login exitoso.', data: { ...sessionPayload, deviceToken } };
   }
 
@@ -85,14 +88,14 @@ export class AuthService {
     }
     assertPasswordPolicy(dto.password, dto.nombre_usuario);
     const user = await this.repository.createUser(dto);
-    return { success: true, message: 'Usuario creado correctamente.', data: { user: user ? this.toSafeUser(user) : null } };
+    return { success: true, message: 'Usuario creado correctamente.', data: { user: user ? this.sesion.usuario(user) : null } };
   }
 
   async me(personId?: string | null) {
     if (!personId) throw new UnauthorizedException('Usuario no autenticado.');
     const user = await this.repository.getUserByIdPersona(personId);
     if (!user) throw new NotFoundException('Usuario no encontrado.');
-    return { success: true, message: 'Sesión obtenida correctamente.', data: await this.buildSessionPayload(user) };
+    return { success: true, message: 'Sesión obtenida correctamente.', data: await this.sesion.datos(user) };
   }
 
   /** Lo que esta persona puede usar, listo para pintar el menú. */
@@ -126,7 +129,7 @@ export class AuthService {
 
   async logout(sessionToken: string | undefined, response: Response) {
     if (sessionToken) await this.sessions.closeSession(sessionToken);
-    this.clearSessionCookie(response);
+    this.sesion.quitarCookie(response);
     return { success: true, message: 'Sesión cerrada correctamente.' };
   }
 
@@ -235,65 +238,5 @@ export class AuthService {
   private assertTokenResetEnabled(): void {
     if (this.config.get<string>('ENABLE_TOKEN_PASSWORD_RESET', 'false') === 'true') return;
     throw new ForbiddenException('La recuperación por código no está habilitada. Pide una clave temporal a administración.');
-  }
-
-  private async buildSessionPayload(user: DbUser, session?: Record<string, unknown>, sessionToken?: string) {
-    const [roles, permissions, ficha] = await Promise.all([
-      this.repository.getRolesByIdPersona(String(user.id_persona)),
-      this.repository.getEffectivePermissionsByIdPersona(String(user.id_persona)),
-      this.repository.getFicha(String(user.id_persona)),
-    ]);
-    const normalizedPermissions = permissions.map((permission) => ({
-      ...permission,
-      id_permiso: String(permission.id_permiso),
-      idPermiso: String(permission.id_permiso),
-      codigoPermiso: permission.codigo,
-      moduloPermiso: permission.modulo ?? null,
-      descripcionPermiso: permission.descripcion ?? null,
-      fuentePermiso: permission.fuente,
-    }));
-    const normalizedRoles = roles.map((role) => ({
-      ...role,
-      id_rol: String(role.id_rol),
-      idRol: String(role.id_rol),
-      codigoRol: role.codigo,
-      nombreRol: role.nombre,
-    }));
-    return {
-      user: this.toSafeUser(user),
-      ficha,
-      session: session ? { ...session, permissions: normalizedPermissions, permisos: normalizedPermissions } : undefined,
-      sessionToken,
-      tokenType: sessionToken ? 'Opaque' : undefined,
-      roles: normalizedRoles,
-      roles_usuario: normalizedRoles,
-      permissions: normalizedPermissions,
-      permisos: normalizedPermissions,
-      permissionCodes: normalizedPermissions.map((permission) => permission.codigo),
-      codigosPermiso: normalizedPermissions.map((permission) => permission.codigo),
-    };
-  }
-
-  private setSessionCookie(response: Response, token: string): void {
-    response.cookie(this.config.get<string>('SESSION_COOKIE_NAME', 'cpa_session'), token, this.cookieOptions());
-  }
-
-  private clearSessionCookie(response: Response): void {
-    response.clearCookie(this.config.get<string>('SESSION_COOKIE_NAME', 'cpa_session'), this.cookieOptions());
-  }
-
-  private cookieOptions() {
-    return {
-      httpOnly: true,
-      secure: this.config.get<string>('SESSION_COOKIE_SECURE', 'false') === 'true',
-      sameSite: this.config.get<'lax' | 'strict' | 'none'>('SESSION_SAME_SITE', 'lax'),
-      maxAge: Number(this.config.get<string>('SESSION_TTL_MINUTES', '480')) * 60 * 1000,
-      path: '/',
-    } as const;
-  }
-
-  private toSafeUser(user: DbUser) {
-    const { contrasena_hash: _password, ...safeUser } = user;
-    return { ...safeUser, idPersona: String(user.id_persona), id_persona: String(user.id_persona) };
   }
 }

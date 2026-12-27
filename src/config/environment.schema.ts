@@ -52,6 +52,7 @@ export function validateEnvironment(input: Environment): Environment {
     RATE_LIMIT_MAX: readPositiveInteger(input, 'RATE_LIMIT_MAX', 600),
     PUBLIC_RATE_LIMIT_MAX: readPositiveInteger(input, 'PUBLIC_RATE_LIMIT_MAX', 300),
     RATE_LIMIT_FALLBACK_MAX_BUCKETS: readPositiveInteger(input, 'RATE_LIMIT_FALLBACK_MAX_BUCKETS', 10000),
+    EQUIPO_CONFIANZA_DIAS: readRangeInteger(input, 'EQUIPO_CONFIANZA_DIAS', 30, 1, 90),
     LOGIN_RATE_LIMIT_WINDOW_MS: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_WINDOW_MS', 900000),
     LOGIN_RATE_LIMIT_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_MAX', 10),
     LOGIN_RATE_LIMIT_IP_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_IP_MAX', 30),

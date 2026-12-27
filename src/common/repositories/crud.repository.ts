@@ -55,6 +55,9 @@ const PERSONA_JOIN_TABLE = 'persona';
 const PERSONA_JOIN_COLUMNS = ['nombres', 'apellidos', 'telefono', 'fecha_nacimiento', 'email'] as const;
 const PERSONA_METADATA_RESOURCE = { schema: PERSONA_JOIN_SCHEMA, tableName: PERSONA_JOIN_TABLE } as ResourceConfig;
 
+/** Lo que se hace antes y después de guardar, en la misma transacción. */
+export type Envoltura = <T>(manager: EntityManager, guardar: () => Promise<T>) => Promise<T>;
+
 @Injectable()
 export class CrudRepository {
   constructor(private readonly dataSource: DataSource, private readonly metadata: ResourceMetadataService) {}
@@ -93,12 +96,15 @@ export class CrudRepository {
     }
   }
 
-  async update(resource: ResourceConfig, idValues: Record<string, unknown>, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
+  async update(resource: ResourceConfig, idValues: Record<string, unknown>, payload: Record<string, unknown>, authUserId?: string, rodear?: Envoltura): Promise<Record<string, unknown>> {
     try {
       // El update de un recurso hijo de persona toca dos tablas (hijo + persona): se
       // ejecuta en una transacción para que ambos cambios sean atómicos.
-      if (resource.personaJoin) {
-        return await this.dataSource.transaction((manager) => this.updateOne(manager, resource, idValues, payload, authUserId));
+      if (resource.personaJoin || rodear) {
+        return await this.dataSource.transaction((manager) => {
+          const guardar = () => this.updateOne(manager, resource, idValues, payload, authUserId);
+          return rodear ? rodear(manager, guardar) : guardar();
+        });
       }
       return await this.updateOne(this.dataSource.manager, resource, idValues, payload, authUserId);
     } catch (error) {
@@ -113,6 +119,7 @@ export class CrudRepository {
     resource: ResourceConfig,
     items: Array<{ ids: Record<string, unknown>; data: Record<string, unknown> }>,
     authUserId?: string,
+    rodear?: Envoltura,
   ): Promise<Record<string, unknown>[]> {
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestException('Envía al menos un registro.');
@@ -124,11 +131,14 @@ export class CrudRepository {
 
     try {
       return await this.dataSource.transaction(async (manager) => {
-        const rows: Record<string, unknown>[] = [];
-        for (const item of items) {
-          rows.push(await this.updateOne(manager, resource, item.ids, item.data, authUserId));
-        }
-        return rows;
+        const guardar = async () => {
+          const rows: Record<string, unknown>[] = [];
+          for (const item of items) {
+            rows.push(await this.updateOne(manager, resource, item.ids, item.data, authUserId));
+          }
+          return rows;
+        };
+        return rodear ? rodear(manager, guardar) : guardar();
       });
     } catch (error) {
       if (error instanceof NotFoundException) throw error;

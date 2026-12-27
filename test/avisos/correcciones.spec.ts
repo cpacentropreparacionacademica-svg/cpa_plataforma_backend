@@ -121,8 +121,8 @@ it('quien es tutor y coordina deja de leer «Tu clase» cuando pasa a otro', asy
   await cambiar(cita, 1, { id_tutor: s.tutorBeto });
   await s.a(`${dia}T14:47:00`);
   const { data } = await s.bandeja(ambos);
-  expect(data).toHaveLength(1);
-  expect(data[0].texto).not.toMatch(/^Tu clase/);
+  expect(data.map(({ tipo }) => tipo)).toEqual(['CLASE_QUITADA', 'CLASE_PRONTO']);
+  expect(data[1].texto).not.toMatch(/^Tu clase/);
 });
 
 describe('CLASE_NO_INICIO dice por qué', () => {

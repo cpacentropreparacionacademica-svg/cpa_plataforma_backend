@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isIP } from 'net';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { AuthUser } from '../types/auth-user.type';
 import { generateOpaqueToken, sha256 } from '../utils/crypto.util';
 
@@ -9,7 +9,10 @@ export interface NewSessionParams {
   idPersona: string;
   /** Hash con el que se acaba de verificar la clave. */
   verifiedPasswordHash: string;
-  deviceToken: string;
+  /** Huella del equipo: `sha256` de su `deviceToken`. */
+  huellaEquipo: string;
+  /** `PASSWORD` si se acaba de escribir la clave; `EQUIPO` si entró desde un equipo de confianza. */
+  tipo: 'PASSWORD' | 'EQUIPO';
   ip?: string | null;
   userAgent?: string | null;
 }
@@ -32,11 +35,14 @@ export class OpaqueSessionService {
    * El bloqueo de fila ordena este alta con un cambio de clave simultáneo: o la sesión
    * nace antes y el cambio la cierra, o el cambio va primero y aquí no nace nada.
    */
-  async createSession(params: NewSessionParams): Promise<{ session: Record<string, unknown>; token: string } | null> {
+  async createSession(
+    params: NewSessionParams,
+    db: DataSource | EntityManager = this.dataSource,
+  ): Promise<{ session: Record<string, unknown>; token: string } | null> {
     const token = generateOpaqueToken();
-    const metadata = { sessionTokenHash: sha256(token), deviceTokenHash: sha256(params.deviceToken) };
+    const metadata = { sessionTokenHash: sha256(token), deviceTokenHash: params.huellaEquipo };
 
-    const rows = await this.dataSource.query(
+    const rows = await db.query(
       `WITH usuario AS (
          SELECT id_persona FROM persona.persona_usuario
           WHERE id_persona = $1
@@ -45,9 +51,16 @@ export class OpaqueSessionService {
           FOR SHARE
        )
        INSERT INTO seguridad.sesion (id_persona, ip_acceso, user_agent, tipo_login, esta_activa, metadata)
-       SELECT id_persona, $2, $3, 'PASSWORD', true, $4::jsonb FROM usuario
+       SELECT id_persona, $2, $3, $6, true, $4::jsonb FROM usuario
        RETURNING id_sesion, id_persona, ip_acceso, user_agent, tipo_login, timestamp_login, esta_activa`,
-      [params.idPersona, params.ip && isIP(params.ip) ? params.ip : null, params.userAgent || null, JSON.stringify(metadata), params.verifiedPasswordHash],
+      [
+        params.idPersona,
+        params.ip && isIP(params.ip) ? params.ip : null,
+        params.userAgent || null,
+        JSON.stringify(metadata),
+        params.verifiedPasswordHash,
+        params.tipo,
+      ],
     ) as Record<string, unknown>[];
 
     return rows[0] ? { session: rows[0], token } : null;

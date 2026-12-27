@@ -14,6 +14,18 @@ POST /api/auth/privateAuth/refreshSession
 
 `GET /api/auth/privateAuth/menu` devuelve lo que la persona puede usar, por áreas, con sus roles, su ficha de tutor o empleado (`ficha`) y la pantalla de inicio.
 
+## Equipos de confianza
+
+```http
+POST /api/auth/privateAuth/equipos              {nombre} → {credencial, vence}
+GET  /api/auth/privateAuth/equipos
+POST /api/auth/privateAuth/equipos/:id/quitar
+POST /api/auth/publicAuth/login-equipo          {credencial} → lo del login, más {credencial}
+GET  /api/auth/usuarios/:idPersona/equipos      SISTEMA.USUARIOS.RESET_PASSWORD
+```
+
+La app guarda `credencial` en el llavero, tras el rostro, y la reemplaza por la que recibe en cada ingreso. Con `401 EQUIPO_NO_VALIDO` la borra y pide la contraseña; con otro error la conserva. Detalle en `src/modules/auth/README.md`.
+
 ## Campos relevantes
 
 ```json

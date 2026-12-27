@@ -4,7 +4,8 @@ import { falta } from '../agenda.errores';
 import { aMomento } from '../dominio/fechas';
 import type { Plan, Reglas } from '../dominio/tipos';
 import type { CambiosCitaAgendaDto } from '../dto/citas.dto';
-import { alumnoNuevo, columnasDe, conSuDia, permitePasado, SIN_NOVEDAD } from './cita-plan';
+import { AcuerdosService } from './acuerdos.service';
+import { alumnoNuevo, columnasDe, permitePasado, serieNueva, SIN_NOVEDAD } from './cita-plan';
 import { CitaNueva, CitasRepository } from './citas.repository';
 import { AHORA } from './citas.lectura';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -25,6 +26,7 @@ export class CrearCitasService {
     private readonly precios: PreciosService,
     private readonly reglas: ReglasService,
     private readonly operaciones: OperacionesService,
+    private readonly acuerdos: AcuerdosService,
   ) {}
 
   crear(sesion: SesionAgenda, cuerpo: CambiosCitaAgendaDto, solicitud: SolicitudIdempotente) {
@@ -51,25 +53,30 @@ export class CrearCitasService {
       const precio = await this.precios.calcular(manager, planes, reglas);
 
       const { repeticion } = cuerpo;
-      const id_serie =
+      const serie =
         repeticion && planes.length > 1
-          ? await this.repositorio.crearSerie(
-              manager,
-              sesion.idPersona,
-              conSuDia(repeticion.dias, base),
-              repeticion.hasta,
+          ? serieNueva(
+              repeticion,
+              planes.map(({ fecha }) => fecha),
             )
           : null;
+      const id_serie = serie && (await this.repositorio.crearSerie(manager, sesion.idPersona, serie));
+      const alumnos = await this.acuerdos.aplicar(
+        turno,
+        planes.map((plan) => plan.alumnos.map((id) => alumnoNuevo(id, this.precios.exigir(precio(plan, id), plan)))),
+        cuerpo.acuerdos,
+      );
       const pago = await this.precios.pagos(manager, planes);
       const nuevas = planes.map(
-        (plan): CitaNueva => ({
+        (plan, i): CitaNueva => ({
           ...SIN_NOVEDAD,
           ...atraso,
           ...columnasDe(plan),
           id_serie,
           motivo,
+          nota: cuerpo.nota ?? null,
           tarifa_tutor_hora: pago(plan),
-          alumnos: plan.alumnos.map((id) => alumnoNuevo(id, this.precios.exigir(precio(plan, id), plan))),
+          alumnos: alumnos[i],
         }),
       );
       const ids = await this.repositorio.crear(manager, sesion.idPersona, nuevas);
