@@ -25,7 +25,7 @@ export interface SesionFila {
 
 const ANOTADA = (clase: string) => `EXISTS (SELECT 1 FROM servicios_educativos.asistencia_clase_curso s
   WHERE s.id_clase_curso = ${clase}.id_clase_curso AND s.estado_registro IS NOT FALSE)`;
-const PAGADA = (clase: string) => `(EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d
+export const PAGADA = (clase: string) => `(EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d
   WHERE d.vigente AND d.id_clase_curso = ${clase}.id_clase_curso)
   OR EXISTS (SELECT 1 FROM contabilidad.clase_curso_pagada_aparte x WHERE x.id_clase_curso = ${clase}.id_clase_curso AND x.quitada_en IS NULL))`;
 const EMPEZO = (clase: string) => `${clase}.fecha + ${clase}.hora_inicio_real <= (SELECT ${AHORA})`;

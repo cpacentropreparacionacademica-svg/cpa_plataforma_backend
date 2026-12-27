@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { sumarDias } from '../../src/modules/agenda/dominio/fechas';
+import { clave } from '../etapa3/agenda';
 import { fallo, hecho } from '../etapa8/calendario';
 import { clasesRaras } from './clases';
 
@@ -115,5 +116,74 @@ describe('Cambia el pago por hora del tutor', () => {
     await migrar();
     expect(await fijo()).toEqual([{ pago: '45.00' }, { pago: '60.00' }]);
     expect(await s.porPagar(s.tutorAna, hasta())).toEqual([{ minutos: 120, importe: '120.00' }]);
+  });
+});
+
+describe('A la clase del curso no vino nadie', () => {
+  const preparada = async (estados: string[]) => {
+    const id = await s.curso({ fecha_inicio: s.dia, fecha_fin: sumarDias(s.dia, 6) });
+    for (const alumno of s.alumnos.slice(0, 2)) await s.matricular(id, alumno);
+    const [clase] = await s.clases(id);
+    await s.las('10:05:00', clase.fecha);
+    const asistencias = estados.map((estado_asistencia, i) => ({
+      id_estudiante: Number(s.alumnos[i]),
+      estado_asistencia,
+    }));
+    if (asistencias.length)
+      await s.e.ok(
+        'put',
+        `agenda/cursos/sesiones/${clase.id}/asistencia`,
+        { asistencias },
+        { usuario: s.coordinacion },
+      );
+    return clase.id as string;
+  };
+  const estuvo = async (id: string, cuerpo: object = {}, usuario = s.coordinacion) =>
+    s.e.llamar(
+      'post',
+      `agenda/cursos/sesiones/${id}/tutor-estuvo`,
+      { version: (await s.ficha(id)).version, estuvo: true, ...cuerpo },
+      { usuario, clave: clave() },
+    );
+  const hasta = () => sumarDias(s.dia, 6);
+  const pendientes = async () =>
+    (await s.e.ok('get', 'agenda/cursos/sin-alumnos', undefined, { usuario: s.coordinacion })).map(
+      ({ id }: { id: string }) => id,
+    );
+
+  it('se le paga completa cuando coordinación confirma que el tutor estuvo, y se puede quitar', async () => {
+    const id = await preparada(['Falta', 'Justificado']);
+    expect(await s.porPagar(s.tutorAna, hasta())).toEqual([]);
+    expect((await s.ficha(id)).acciones).toContain('TUTOR_ESTUVO');
+    expect(await pendientes()).toEqual([id]);
+    expect((await s.ficha(id, s.administracion)).acciones).toContain('TUTOR_ESTUVO');
+    const dada = hecho(await estuvo(id, { motivo: 'Esperó toda la hora' }));
+    expect(dada).toMatchObject({ estado: 'Dictada', asistencia: { vinieron: 0, no_vinieron: 2 } });
+    expect(await s.porPagar(s.tutorAna, hasta())).toEqual([{ minutos: 120, importe: '90.00' }]);
+    expect(await pendientes()).toEqual([]);
+    expect(dada.acciones).toContain('TUTOR_NO_ESTUVO');
+    hecho(await estuvo(id, { estuvo: false }));
+    expect(await s.porPagar(s.tutorAna, hasta())).toEqual([]);
+    const [{ detalle }] = await s.e.sql(
+      `SELECT detalle FROM seguridad.auditoria WHERE tabla = 'servicios_educativos.clase_curso' AND registro = $1 AND detalle ? 'tutor_estuvo' ORDER BY id_auditoria LIMIT 1`,
+      [id],
+    );
+    expect(detalle).toEqual({ tutor_estuvo: true, motivo: 'Esperó toda la hora' });
+  });
+
+  it('ya liquidada no se quita, y el tutor no confirma la suya', async () => {
+    const id = await preparada(['Falta', 'Falta']);
+    expect((await estuvo(id, {}, s.ana)).status).toBe(403);
+    hecho(await estuvo(id));
+    const [{ fecha }] = await s.clases((await s.ficha(id)).id_curso_version);
+    hecho(await s.conta('liquidaciones', { id_tutor: s.tutorAna, desde: s.dia, hasta: fecha }));
+    expect(fallo(await estuvo(id, { estuvo: false }))).toEqual([409, 'SESION_LIQUIDADA']);
+  });
+
+  it('dice qué falta si no se puede', async () => {
+    const mensaje = async (id: string) => (await estuvo(id)).body.message;
+    expect(await mensaje(await preparada(['Falta']))).toMatch(/Primero anota en la asistencia/);
+    s.dia = sumarDias(s.dia, 7);
+    expect(await mensaje(await preparada(['Falta', 'Asistió']))).toMatch(/vinieron alumnos/);
   });
 });

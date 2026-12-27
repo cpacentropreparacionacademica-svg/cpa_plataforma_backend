@@ -9,7 +9,7 @@ import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
 import { leerCurso } from './curso-regla';
 import { deudaDelCurso } from './deuda-del-curso';
 import { sinClases } from './reparto';
-import { leerSesiones, SE_CAMBIA, SE_CANCELA, VIVA } from './sesiones.repository';
+import { leerSesiones, PAGADA, SE_CAMBIA, SE_CANCELA, VIVA } from './sesiones.repository';
 
 export const NO_ESTA = 'Esa clase ya no está en tu calendario.';
 
@@ -36,6 +36,8 @@ interface Permitido {
   momento_asistencia: 'FUTURA' | 'ABIERTA' | 'PASADA';
   se_cambia: boolean;
   se_cancela: boolean;
+  /** Ya está en un pago al tutor. */
+  pagada: boolean;
 }
 
 /** El momento sale de la hora y no de un proceso: aunque nadie la inicie, la pantalla dice la verdad. */
@@ -47,7 +49,7 @@ const LEER = (condicion: string) => `
          CASE WHEN NOT ${VIVA('cc')} THEN 'CANCELADA' WHEN h.ahora < cc.fecha + cc.hora_inicio_real THEN 'PROGRAMADA'
               WHEN h.ahora < cc.fecha + cc.hora_fin_real THEN 'EN_CURSO' ELSE 'TERMINADA' END AS momento,
          a.inscritos, a.vinieron, a.no_vinieron, a.sin_marcar,
-         ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia, ${SE_CANCELA('cc')} AS se_cancela
+         ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia, ${SE_CANCELA('cc')} AS se_cancela, ${PAGADA('cc')} AS pagada
     FROM servicios_educativos.clase_curso cc JOIN servicios_educativos.curso_version cv USING (id_curso_version)
    CROSS JOIN (SELECT ${AHORA} AS ahora) h
    CROSS JOIN LATERAL (
@@ -66,6 +68,12 @@ export class SesionCursoLectura {
   async enRango(db: Db, sesion: SesionAgenda, rango: [string, string]) {
     const filas = await this.leer(db, sesion, 'cc.fecha BETWEEN $2 AND $3', rango);
     return filas.map((fila) => presentar(sesion, fila));
+  }
+
+  /** Ya dadas, con la asistencia anotada y sin ningún alumno. */
+  async sinAlumnos(db: Db, sesion: SesionAgenda) {
+    const condicion = `cc.estado IN ('Programada', 'En curso') AND a.vinieron = 0 AND a.no_vinieron > 0 AND NOT ${PAGADA('cc')}`;
+    return (await this.leer(db, sesion, condicion, [])).map((fila) => presentar(sesion, fila));
   }
 
   /** La ficha: la clase, cómo se repite su curso y quiénes vinieron. */
@@ -127,16 +135,21 @@ export class SesionCursoLectura {
 /** Una ayuda para la pantalla: cada acción se vuelve a comprobar al hacerla. */
 function presentar(
   sesion: SesionAgenda,
-  { hoy: _hoy, momento_asistencia: cuando, se_cambia, se_cancela, ...fila }: SesionLeida & Permitido,
+  { hoy: _hoy, momento_asistencia: cuando, se_cambia, se_cancela, pagada, ...fila }: SesionLeida & Permitido,
 ) {
   const anota = sesion.soloLoMio
     ? cuando === 'ABIERTA' && sesion.puede('TUTORIA.ASISTENCIA.REGISTRAR')
     : cuando !== 'FUTURA' && sesion.puede('SERVICIOS_EDUCATIVOS.ASISTENCIA_CLASE_CURSO.UPDATE');
   const cambia = !sesion.soloLoMio && sesion.puede('SERVICIOS_EDUCATIVOS.CLASE_CURSO.UPDATE');
+  const nadieVino = fila.momento === 'TERMINADA' && fila.no_vinieron > 0 && fila.vinieron + fila.sin_marcar === 0;
   const acciones = [
     ...(anota && fila.momento !== 'CANCELADA' && fila.inscritos ? ['ASISTENCIA'] : []),
     ...(cambia && se_cambia ? ['EDITAR'] : []),
     ...(cambia && se_cancela ? ['CANCELAR'] : []),
+    // No vino ningún alumno: si el tutor estuvo, se le paga cuando coordinación lo confirma.
+    ...(cambia && nadieVino && fila.id_tutor && !pagada
+      ? [fila.estado === 'Dictada' ? 'TUTOR_NO_ESTUVO' : 'TUTOR_ESTUVO']
+      : []),
   ];
   return { ...fila, acciones };
 }

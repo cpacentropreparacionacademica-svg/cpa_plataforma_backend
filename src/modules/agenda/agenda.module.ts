@@ -14,6 +14,7 @@ import { CursosCalendarioController } from './cursos/cursos-calendario.controlle
 import { GrupoSiguienteService } from './cursos/grupo-siguiente.service';
 import { RepetirCursoService } from './cursos/repetir-curso.service';
 import { SesionCursoLectura } from './cursos/sesion-curso.lectura';
+import { TutorEstuvoService } from './cursos/tutor-estuvo.service';
 import { MiCalendarioController } from './mi-calendario.controller';
 import { AcuerdosService } from './servicios/acuerdos.service';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
@@ -81,6 +82,7 @@ import { UnionCobro } from './union-cobro';
     RevisarCitaService,
     SesionAgendaService,
     SesionCursoLectura,
+    TutorEstuvoService,
   ],
   exports: [DictadoService],
 })
