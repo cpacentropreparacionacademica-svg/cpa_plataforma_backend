@@ -83,7 +83,9 @@ RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
        AND d.id_declaracion IS DISTINCT FROM p_declaracion),
   anticipo AS (
     SELECT id_cita, importe, revisado, fecha_contable <= p_fecha AS a_tiempo FROM contabilidad.v_anticipo_de_clase WHERE id_estudiante = p_estudiante)
-  SELECT GREATEST(
+  -- La propia clase cuenta siempre con su anticipo, aunque esté por revisar o se haya pagado después: lo que
+  -- le falte a otra no se lo quita.
+  SELECT (COALESCE((SELECT SUM(importe) FROM anticipo WHERE id_cita = (SELECT id_cita FROM propia)), 0) + GREATEST(
     COALESCE((SELECT SUM(p.disponible) FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.fecha <= p_fecha), 0)
     -- Lo que apartan las matrículas y los cobros sin revisar.
     - COALESCE((SELECT SUM(importe) FROM declarado WHERE id_cita IS NULL), 0)
@@ -97,8 +99,7 @@ RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
                 UNION ALL
                 SELECT id_cita, 0, CASE WHEN revisado THEN 0 ELSE importe END, CASE WHEN revisado AND a_tiempo THEN importe ELSE 0 END FROM anticipo) u
          WHERE u.id_cita IS DISTINCT FROM (SELECT id_cita FROM propia) GROUP BY u.id_cita) x), 0)
-    -- La propia clase cuenta con su anticipo aunque esté por revisar o se haya pagado después.
-    + COALESCE((SELECT SUM(importe) FROM anticipo WHERE id_cita = (SELECT id_cita FROM propia) AND NOT (revisado AND a_tiempo)), 0), 0)::numeric(12,2)
+    - COALESCE((SELECT SUM(importe) FROM anticipo WHERE id_cita = (SELECT id_cita FROM propia) AND revisado AND a_tiempo), 0), 0))::numeric(12,2)
 $fn$;
 COMMENT ON FUNCTION contabilidad.fn_saldo_a_favor(bigint, date, bigint, bigint) IS
   'Lo que un alumno puede usar a esa fecha. Con una clase o una declaración, lo que ellas mismas apartaron no se resta.';
@@ -112,16 +113,40 @@ DROP FUNCTION IF EXISTS contabilidad.fn_elegir_saldo_a_favor(bigint, date, numer
 CREATE OR REPLACE FUNCTION contabilidad.fn_elegir_saldo_a_favor(p_estudiante bigint, p_fecha date, p_importe numeric, p_cita bigint DEFAULT NULL)
 RETURNS TABLE (id_partida bigint, importe numeric, en_deuda boolean) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
   WITH disponibles AS (
-    SELECT p.*, CASE WHEN a.propio THEN 0 WHEN a.propio IS NULL THEN 1 ELSE 2 END AS turno
+    SELECT p.id_partida, p.fecha, p.en_deuda, p.disponible - COALESCE(a.de_otras, 0) AS disponible,
+           CASE WHEN a.propio THEN 0 WHEN a.propio IS NULL THEN 1 ELSE 2 END AS turno
       FROM contabilidad.fn_partidas_a_favor(p_estudiante) p
-      -- Primero el anticipo de esta clase; al final, lo que otros pagaron por adelantado para otra.
-      LEFT JOIN LATERAL (SELECT bool_or(v.id_cita IS NOT DISTINCT FROM p_cita) AS propio FROM contabilidad.v_anticipo_de_clase v
+      -- Primero el anticipo de esta clase; lo pagado por adelantado para otra no se toca.
+      LEFT JOIN LATERAL (SELECT bool_or(v.id_cita IS NOT DISTINCT FROM p_cita) AS propio,
+                                SUM(v.importe) FILTER (WHERE v.id_cita IS DISTINCT FROM p_cita) AS de_otras FROM contabilidad.v_anticipo_de_clase v
                           WHERE v.id_estudiante = p_estudiante AND v.id_transaccion = p.id_transaccion) a ON true
-     WHERE p.fecha <= p_fecha OR a.propio)
+     WHERE (p.fecha <= p_fecha OR a.propio) AND p.disponible > COALESCE(a.de_otras, 0))
   SELECT x.id_partida, LEAST(x.disponible, p_importe - x.antes), x.en_deuda
     FROM (SELECT d.*, COALESCE(SUM(d.disponible) OVER (ORDER BY d.turno, d.fecha DESC, d.id_partida DESC
                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS antes FROM disponibles d) x
    WHERE x.antes < p_importe
+$fn$;
+
+-- Lo que las clases y matrículas sin confirmar declararon pagado con saldo, sin contar el anticipo de la propia clase.
+CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_declarado(p_estudiante bigint)
+RETURNS TABLE (id_declaracion bigint, numero text, fecha date, sin_anticipo numeric) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT d.id_declaracion, d.numero, d.fecha, GREATEST(a.saldo_a_favor - COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v
+           WHERE v.id_cita = d.id_cita AND v.id_estudiante = p_estudiante), 0), 0)
+    FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+   WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
+$fn$;
+
+-- Lo que ya prometieron las clases declaradas, los anticipos y los cobros, contra lo que hay. `falta`: lo que no
+-- alcanza para lo prometido hasta esa fecha. Un cobro no se anula ni se corrige si con eso le falta a una clase.
+CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_sin_respaldo(p_estudiante bigint)
+RETURNS TABLE (fecha date, falta numeric) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  WITH movido AS (
+    SELECT p.fecha, -p.disponible AS pide FROM contabilidad.fn_partidas_a_favor(p_estudiante) p
+    UNION ALL SELECT v.fecha_contable, v.importe FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = p_estudiante AND v.revisado
+    UNION ALL SELECT c.fecha, c.saldo_a_favor FROM contabilidad.cobro_caja c
+               WHERE c.id_estudiante = p_estudiante AND c.saldo_a_favor > 0 AND c.estado IN ('POR_REVISAR', 'OBSERVADO')
+    UNION ALL SELECT s.fecha, s.sin_anticipo FROM contabilidad.fn_saldo_declarado(p_estudiante) s)
+  SELECT m.fecha, GREATEST(SUM(SUM(m.pide)) OVER (ORDER BY m.fecha), 0) FROM movido m GROUP BY m.fecha
 $fn$;
 
 -- ── Al asentar, por cualquier camino ─────────────────────────────────────────────────────

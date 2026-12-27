@@ -38,9 +38,9 @@ it('un paquete que quedó debiendo se ve por revisar hasta su check, vendido en 
   };
   await vistos('0.00', '700.00', [deCobro, deAparte]);
   const { text } = await s.e.llamar('get', 'contabilidad/deudas/exportar', undefined, { usuario: s.contador });
-  expect(leerCsv(text).filas.map(({ saldo, tramo }) => [saldo, tramo])).toEqual([
-    ['300.00', 'Por revisar'],
-    ['400.00', 'Por revisar'],
+  expect(leerCsv(text).filas.map(({ saldo, por_revisar, tramo }) => [saldo, por_revisar, tramo])).toEqual([
+    ['0.00', '300.00', 'Por revisar'],
+    ['0.00', '400.00', 'Por revisar'],
   ]);
 
   expect((await s.revisar(cobro.id)).status).toBe(200);

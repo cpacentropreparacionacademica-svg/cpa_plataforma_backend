@@ -65,8 +65,11 @@ export function cuadrarAlumno(
   if (minutos > (porCubrir > 0 ? tope : 0)) {
     throw noCuadra(`Son demasiados minutos de paquete: hay que cubrir Bs ${aImporte(porCubrir)}.`, index);
   }
-  const paquete = valorDeMinutos(condiciones.precio, minutosClase, minutos, porCubrir);
   const queda = aCentavos(declarado.queda_a_favor);
+  // Los minutos van enteros. Los que hacen falta para el resto valen el resto: el último no deja centavos de más.
+  const resto = porCubrir - efectivo - qr - aFavor - debe;
+  const justos = !queda && resto > 0 && minutos <= Math.ceil((tope * resto) / porCubrir);
+  const paquete = valorDeMinutos(condiciones.precio, minutosClase, minutos, justos ? resto : porCubrir);
   const sobra = efectivo + qr + paquete + aFavor + debe - porCubrir;
   if (sobra < 0) {
     const faltan = aImporte(-sobra);

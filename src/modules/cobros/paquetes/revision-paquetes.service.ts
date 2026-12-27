@@ -8,6 +8,7 @@ import { bloquearAlumnos, conflicto, exigirClave, hoyDe, numerarAsientos, regla,
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import type { MotivoDto } from '../declaraciones/bandeja.dto';
 import { soltarQr } from '../pagos-qr/reparto-qr';
+import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { AsientoPaqueteService } from './asiento-paquete.service';
 import { deshacerEnCaja } from './caja-paquetes';
 import type { ConfirmarPaqueteDto, ObservarPaqueteDto } from './paquetes.dto';
@@ -42,6 +43,7 @@ export class RevisionPaquetesService {
           `Se vendió con Bs ${dicho} ${que} y llegó Bs ${cuerpo[campo]}. Obsérvalo para que se corrija la venta.`,
         );
       }
+      await exigirEnBanco(manager, fila.numero, { fecha: fila.fecha_venta, referencias: comprobantes([fila]) });
       const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
       const [efectivo, qr, debe, precio, queda] = [
         ...[fila.efectivo, fila.qr, fila.debe, fila.precio, fila.queda_a_favor],

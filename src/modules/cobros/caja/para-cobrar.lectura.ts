@@ -6,8 +6,17 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
-import { DE_COBRO, DESDE, DOCUMENTO, porRevisarDe, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
+import {
+  APLICADO,
+  DE_APLICADO,
+  DE_COBRO,
+  DESDE,
+  DOCUMENTO,
+  porRevisarDe,
+  REBAJA_POR_REVISAR,
+} from '../deudas/deudas.lectura';
 import { coberturaDeClases } from '../paquetes/cobertura';
+import { COMPRADO } from '../paquetes/reservas.service';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 
 const HOY = `${AHORA}::date`;
@@ -24,6 +33,9 @@ interface Pendiente {
   dias: number;
   total: string;
   saldo: string;
+  pagado: string;
+  rebajado: string;
+  castigado: string;
   por_revisar: string;
   por_revisar_pagado: string;
   por_revisar_rebajado: string;
@@ -66,11 +78,11 @@ export class ParaCobrarLectura {
     const [filas, castigadas, [aFavor], clases, paquetes, porRevisar, cobertura] = await Promise.all([
       this.db.query(
         `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, t.glosa, '') AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
-                p.importe::numeric(12,2)::text AS total, ${LIBRE}::numeric(12,2)::text AS saldo,
+                p.importe::numeric(12,2)::text AS total, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO}, ${LIBRE}::numeric(12,2)::text AS saldo,
                 contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
                 (contabilidad.fn_apartado_partida(p.id_partida) - ${REBAJA_POR_REVISAR('p.id_partida')})::numeric(12,2)::text AS por_revisar_pagado,
                 ${REBAJA_POR_REVISAR('p.id_partida')}::numeric(12,2)::text AS por_revisar_rebajado
-           FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion) ${DE_COBRO}
+           FROM contabilidad.partida_abierta p ${DE_APLICADO} JOIN contabilidad.transaccion t USING (id_transaccion) ${DE_COBRO}
           WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = $1 AND p.saldo > 0 ORDER BY 4, p.id_partida`,
         [id],
       ) as Promise<Pendiente[]>,
@@ -86,20 +98,23 @@ export class ParaCobrarLectura {
         [id],
       ) as Promise<unknown[]>,
       this.db.query(
-        `SELECT c.id_cita::text, c.inicio::date::text AS fecha, to_char(c.inicio, 'HH24:MI') AS hora, m.nombre AS materia, ${nombreDe('pt')} AS tutor,
+        `SELECT x.id_cita, x.fecha, x.hora, x.minutos, x.materia, x.tutor, x.precio_lista, x.precio, x.pagado FROM (
+         SELECT c.inicio, c.id_cita::text, c.inicio::date::text AS fecha, (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos, a.precio::text AS precio_lista,
+                -- Treinta por venir y las treinta últimas que nadie cerró.
+                ROW_NUMBER() OVER (PARTITION BY c.inicio < ${HOY} ORDER BY abs(EXTRACT(EPOCH FROM c.inicio - ${HOY})), c.id_cita) AS turno, to_char(c.inicio, 'HH24:MI') AS hora, m.nombre AS materia, ${nombreDe('pt')} AS tutor,
                 (a.precio - COALESCE(a.descuento_monto, 0) + a.descuento_por_autorizar)::numeric(12,2)::text AS precio,
                 COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_cita = c.id_cita AND v.id_estudiante = $1), 0)::numeric(12,2)::text AS pagado
            FROM servicios_educativos.cita_estudiante a JOIN servicios_educativos.cita c USING (id_cita)
            LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
            LEFT JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor LEFT JOIN persona.persona pt ON pt.id_persona = t.id_persona
           WHERE a.id_estudiante = $1 AND a.estado <> 'RETIRADO' AND c.estado IN ('PROGRAMADA', 'EN_CURSO') AND c.estado_registro = 'Activo'
-            AND c.inicio >= ${HOY} - 1 AND a.precio > 0 ORDER BY c.inicio, c.id_cita LIMIT 30`,
+            AND a.precio > 0) x WHERE x.turno <= 30 ORDER BY x.inicio, x.id_cita::bigint`,
         [id],
       ) as Promise<Array<{ id_cita: string }>>,
       this.db.query(
         `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.minutos AS minutos_totales, q.usados AS minutos_usados,
-                q.reservados AS minutos_reservados, q.estado = 'POR_CONFIRMAR' AS por_revisar, q.vence::text FROM contabilidad.paquete_alumno q
-          WHERE q.id_estudiante = $1 AND q.estado IN ('VIGENTE', 'POR_CONFIRMAR') AND COALESCE(q.vence, 'infinity') >= ${HOY}
+                q.reservados AS minutos_reservados, q.estado, q.estado <> 'VIGENTE' AS por_revisar, q.vence::text FROM contabilidad.paquete_alumno q
+          WHERE q.id_estudiante = $1 AND ${COMPRADO('q')} AND COALESCE(q.vence, 'infinity') >= ${HOY}
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,
         [id],
       ) as Promise<unknown[]>,

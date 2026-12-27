@@ -19,6 +19,21 @@ const aFavor = (id: string) => s.saldo(`2.1.07.E${id}`);
 const TARDE = { inicio: '17:00', fin: '18:30' };
 const rechazo = (respuesta: Fila) => [...error(respuesta as never), respuesta.body.error.sobran];
 
+/** Contabilidad la observa y el tutor la corrige: lo que iba con saldo a favor queda debiendo. */
+const sinSaldo = async (id: string) => {
+  const { version_fila, id_cita, alumnos } = await s.leer(`declaraciones/${id}`);
+  await s.contaOk(`declaraciones/${id}/observar`, { motivo: 'Sin ese saldo', version_fila });
+  const [{ version }] = await s.e.sql(
+    `SELECT version_registro AS version FROM servicios_educativos.cita WHERE id_cita = $1`,
+    [id_cita],
+  );
+  const lineas = alumnos.map(({ id: alumno, falta, efectivo, saldo_a_favor }: Fila) => ({
+    ...{ id: alumno, falta, efectivo, debe: saldo_a_favor },
+  }));
+  const cuerpo = { version, alumnos: lineas };
+  await s.e.ok('post', `tutor/citas/${id_cita}/corregir`, cuerpo, { usuario: s.ana, clave: clave() });
+};
+
 describe('Al cerrar la clase', () => {
   it('sin confirmarlo, o con otro importe, se rechaza y dice cuánto sobra', async () => {
     const cerrar = async (alumno: Fila, opciones: Fila) =>
@@ -73,6 +88,9 @@ describe('Al cerrar la clase', () => {
     const devolver = (id: string) => s.conta(`declaraciones/${id}/devolver`, { motivo: 'Mal cobrado' });
     expect(error(await devolver(declarada.id))).toEqual([409, 'DOCUMENTO_CON_COBROS']);
     expect((await devolver(usada.id)).status).toBe(200);
+    // Devuelta, la clase sigue contando con ese dinero hasta que se corrija.
+    expect(error(await devolver(declarada.id))).toEqual([409, 'SALDO_YA_DECLARADO']);
+    await sinSaldo(usada.id);
     expect((await devolver(declarada.id)).status).toBe(200);
     expect([await aFavor(a), await aFavor(b)]).toEqual(['0.00', '0.00']);
   });
@@ -132,6 +150,8 @@ describe('Al cobrar una deuda', () => {
     const anular = () => s.conta(`recibos/${recibo.id}/anular`, { motivo: 'Billete falso' });
     expect(error(await anular())).toEqual([409, 'DOCUMENTO_CON_COBROS']);
     await s.contaOk(`declaraciones/${usada.id}/devolver`, { motivo: 'Revisar' });
+    expect(error(await anular())).toEqual([409, 'SALDO_YA_DECLARADO']);
+    await sinSaldo(usada.id);
     expect((await anular()).status).toBe(200);
     expect(await aFavor(a)).toBe('0.00');
     expect((await cuenta()).pendientes).toMatchObject([{ saldo: '105.00' }]);

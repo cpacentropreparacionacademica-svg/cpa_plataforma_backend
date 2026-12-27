@@ -22,6 +22,7 @@ import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { exigirQuedaAFavor, referenciaDeQr } from '../dominio/cuadre';
 import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
+import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import type { CobrarDto } from './deudas.dto';
 import { DeudasLectura, Partida } from './deudas.lectura';
 import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor, juntarSaldos } from './saldo-a-favor';
@@ -85,6 +86,9 @@ export class CobrosService {
       await asignarQr(manager, numero, idPersona, [
         { referencia: referencia ?? '', importe: qr, total: cuerpo.qr_total },
       ]);
+      // Este recibo va directo a los libros: no hay a quién observarlo después.
+      const pago = { fecha, referencias: comprobantes([{ qr: aImporte(qr), referencia_qr: referencia }]) };
+      await exigirEnBanco(manager, numero, pago, 'Revisa el comprobante antes de registrarlo.');
       const movimientos: Array<{ id_cuenta: number; debe: number; haber: number }> = [];
       if (efectivo) {
         movimientos.push({ id_cuenta: await this.cuentas.operativa(manager, 'CAJA'), debe: efectivo / 100, haber: 0 });

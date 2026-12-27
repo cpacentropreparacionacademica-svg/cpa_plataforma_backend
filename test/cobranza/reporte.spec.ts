@@ -58,7 +58,10 @@ it('documento por documento, y su resumen cuadra con la pantalla y con el mayor'
     'dias',
     'total',
     'pagado',
+    'rebajado',
+    'dado_por_perdido',
     'saldo',
+    'por_revisar',
     'tramo',
     'ultimo_pago',
     'ultima_gestion',
@@ -75,13 +78,19 @@ it('documento por documento, y su resumen cuadra con la pantalla y con el mayor'
     { dias: '0', total: '105.00', saldo: '105.00', tramo: 'De 0 a 30 días' },
     { fecha: '2027-01-20', saldo: '80.00', tramo: 'De 31 a 60 días' },
     // Pagó Bs 10 de este: queda debiendo 60 y todavía no está en los libros.
-    { total: '70.00', pagado: '10.00', saldo: '60.00', tramo: 'Por revisar' },
+    { total: '70.00', pagado: '10.00', saldo: '0.00', por_revisar: '60.00', tramo: 'Por revisar' },
   ]);
-  for (const { total, pagado, por_revisar_pagado, por_revisar_rebajado, saldo } of filas) {
-    expect(cts(pagado) + cts(por_revisar_pagado) + cts(por_revisar_rebajado) + cts(saldo)).toBe(cts(total));
+  const PARTES = ['pagado', 'rebajado', 'dado_por_perdido', 'por_revisar_pagado', 'por_revisar_rebajado', 'saldo'];
+  for (const fila of filas) {
+    expect([...PARTES, 'por_revisar'].reduce((suma, parte) => suma + cts(fila[parte]), 0)).toBe(cts(fila.total));
   }
   const { totales, libros } = await s.leer('deudas');
   expect(totales).toMatchObject({ debe: '440.00', debe_por_revisar: '60.00', a_favor: '25.00', saldo: '415.00' });
+  // Quien suma una columna en Excel obtiene lo de la pantalla, sin mezclar lo que espera el check.
+  const sumaDe = (columna: string) => filas.reduce((suma, fila) => suma + cts(fila[columna]), 0);
+  expect(sumaDe('saldo')).toBe(cts(totales.debe));
+  expect(sumaDe('por_revisar')).toBe(cts(totales.debe_por_revisar));
+  expect(filas.filter(({ saldo, por_revisar }) => cts(saldo) > 0 && cts(por_revisar) > 0)).toEqual([]);
   expect(resumen.get('Total por cobrar')).toEqual(['3', totales.debe]);
   expect(resumen.get('De 0 a 30 días')).toEqual(['1', totales.de_0_a_30]);
   expect(resumen.get('De 31 a 60 días')).toEqual(['1', totales.de_31_a_60]);
@@ -104,7 +113,10 @@ it('documento por documento, y su resumen cuadra con la pantalla y con el mayor'
 it('con un filtro, el resumen es de lo que se descargó y lo demás sigue diciendo todo', async () => {
   await preparar();
   const { filas, resumen } = await exportar('?tramo=de_31_a_60');
-  expect(filas.map(({ saldo }) => saldo)).toEqual(['80.00', '60.00']);
+  expect(filas.map(({ saldo, por_revisar }) => [saldo, por_revisar])).toEqual([
+    ['80.00', '0.00'],
+    ['0.00', '60.00'],
+  ]);
   expect(resumen.get('Total por cobrar')).toEqual(['1', '80.00']);
   expect(resumen.get('Más de 90 días')).toEqual(['0', '0.00']);
   expect(resumen.get('Por cobrar')).toEqual(['', '440.00']);
@@ -229,6 +241,16 @@ it('la hoja de la familia se entiende sin conocer el sistema y no lleva motivos 
     ]),
   );
   expect(hoja.pendientes[0]).toMatchObject({ concepto: deuda, fecha: '2026-12-01' });
+  // La clase se pagó en parte, se rebajó en parte y otra parte se dio por perdida: el reporte no lo mezcla.
+  const { text } = await s.e.llamar('get', 'contabilidad/deudas/exportar', undefined, { usuario: s.contador });
+  const clase = leerCsv(text).filas.find(({ concepto }) => concepto.includes('clase del'));
+  expect(clase).toMatchObject({
+    total: '105.00',
+    pagado: '30.00',
+    rebajado: '8.00',
+    dado_por_perdido: '4.00',
+    saldo: '63.00',
+  });
   expect(hoja.pendientes.every(({ concepto }: Fila) => dichos.includes(concepto))).toBe(true);
   expect(hoja.deudas_por_revisar).toMatchObject([{ concepto: 'Deuda anterior: Clases de diciembre, del 05/11/2026' }]);
   expect(JSON.stringify(hoja)).not.toContain(SECRETO);

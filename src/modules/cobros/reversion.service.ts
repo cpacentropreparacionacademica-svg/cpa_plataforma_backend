@@ -16,6 +16,7 @@ import {
 import { RevisionCobrosService } from './caja/revision-cobros.service';
 import { CastigosService } from './castigos/castigos.service';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
+import { RESPALDO_AL_ANULAR } from './deudas/saldo-respaldado';
 import { citaDe } from './declaraciones/confirmacion.reglas';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
@@ -56,6 +57,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   onModuleInit(): void {
     this.anulacion.alAnular(this);
+    this.anulacion.alAnular(RESPALDO_AL_ANULAR);
   }
 
   /** Devuelve a la bandeja una declaración confirmada, tenga asiento o no. */
@@ -144,9 +146,8 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     const { tipo, id, numero } = documento;
     if (tipo === 'COBRO') await this.cobros.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'CASTIGO') await this.castigos.antesDeRevertir(manager, id, idPersona);
-    else if (tipo === 'REBAJA') {
-      exigirNoSerAlumno(idPersona, [(await this.rebajas.bloquear(manager, id)).alumno.id]);
-    } else if (tipo === 'DECLARACION') {
+    else if (tipo === 'REBAJA') await this.rebajas.antesDeRevertir(manager, id, idPersona);
+    else if (tipo === 'DECLARACION') {
       await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
     } else if (tipo === 'PAQUETE' || tipo === 'VENCIMIENTO') {

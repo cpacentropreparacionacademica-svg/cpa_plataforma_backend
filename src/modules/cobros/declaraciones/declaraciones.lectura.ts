@@ -5,6 +5,7 @@ import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { normalizarReferencia } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
+import { comprobantes, enBanco } from '../por-revisar/en-banco';
 import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from './asiento-real';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
@@ -207,18 +208,22 @@ export class DeclaracionesLectura {
       db,
       filas.flatMap(({ id_transaccion }) => id_transaccion ?? []),
     );
-    return filas.map((fila) => ({
-      ...this.vista(fila, sesion, pagos),
+    const banco = await enBanco(
+      db,
+      filas.map(({ fecha, alumnos }) => ({ fecha, referencias: comprobantes(alumnos) })),
+    );
+    return filas.map((fila, i) => ({
+      ...this.vista(fila, sesion, pagos, banco[i]),
       asiento_propuesto: this.asiento(fila, cuentas, reales),
     }));
   }
 
-  private vista(fila: DeclaracionFila, sesion: SesionContable, pagos: Map<string, PagoQr>) {
+  private vista(fila: DeclaracionFila, sesion: SesionContable, pagos: Map<string, PagoQr>, en_banco: boolean | null) {
     const { declarantes, id_transaccion, id_clase: _clase, ...declaracion } = fila;
     const abierta = fila.estado === 'POR_CONFIRMAR' || fila.estado === 'OBSERVADA';
     const suya = declarantes.includes(sesion.idPersona);
     const porAutorizar = rebajaPendiente(fila);
-    const espera = porAutorizar > 0 || paquetesSinConfirmar(fila).length > 0;
+    const espera = porAutorizar > 0 || paquetesSinConfirmar(fila).length > 0 || en_banco === false;
     const acciones = ['CONTAR', ...(espera ? [] : ['CONFIRMAR']), 'OBSERVAR'];
     const usaSaldo = fila.alumnos.some((a) => aCentavos(a.saldo_a_favor) + aCentavos(a.saldo_a_favor_disponible) > 0);
     if (usaSaldo) acciones.push('SALDO_A_FAVOR');
@@ -230,6 +235,7 @@ export class DeclaracionesLectura {
         pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
       })),
       id_asiento: id_transaccion,
+      en_banco,
       qr_no_coincide: abierta ? qrDistinto(fila) : null,
       rebaja_por_autorizar: aImporte(porAutorizar),
       acciones: abierta && sesion.confirma && !suya ? acciones : [],

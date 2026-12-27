@@ -29,6 +29,8 @@ export interface Renglon {
   bien?: BienVendible;
   cantidad?: string;
   precio?: number;
+  /** El del catálogo, que puede no ser el que se cobra. */
+  precioLista?: number;
   id_castigo?: string;
   clase?: ClaseCargo;
   fecha_origen?: string | null;
@@ -165,7 +167,8 @@ export class CobroRenglonesService {
     llevados: Map<string, number>,
   ): Promise<Renglon> {
     const bien = bienes.get(Number(id_bien)) as BienVendible;
-    const precio = aCentavos(escrito) || Math.round(bien.precioReferencia * 100);
+    const precioLista = Math.round(bien.precioReferencia * 100);
+    const precio = aCentavos(escrito) || precioLista;
     if (!precio) throw falta('precio', `${bien.nombre} no tiene precio en el catálogo: escríbelo.`, index);
     const importe = importeDe(cantidad, precio);
     if (!importe) throw regla('REGLA_NO_CUMPLIDA', 'cantidad', 'Ese renglón no llega a un centavo.', index);
@@ -182,7 +185,7 @@ export class CobroRenglonesService {
       }
       llevados.set(String(id_bien), antes + Number(cantidad));
     }
-    return { tipo: 'PRODUCTO', concepto: bien.nombre.slice(0, 300), importe, bien, cantidad, precio };
+    return { tipo: 'PRODUCTO', concepto: bien.nombre.slice(0, 300), importe, bien, cantidad, precio, precioLista };
   }
 
   private async deuda(

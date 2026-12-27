@@ -90,6 +90,10 @@ export const versionDeFila = (actual: unknown) =>
 export const separacion = (mensaje: string) =>
   new ErrorNegocio(HttpStatus.FORBIDDEN, mensaje, { code: 'SEPARACION_DE_FUNCIONES' });
 
+/** Con el check de otra persona, ya no lo deshace quien lo hizo: sería deshacer también esa revisión. */
+export const esSuyo = (que: string) =>
+  conflicto('SEPARACION_DE_FUNCIONES', `${que} y otra persona ya le dio el check: tiene que anularlo otra persona.`);
+
 /** El alumno también puede trabajar en el centro: su propio dinero lo atiende otra persona. */
 export function exigirNoSerAlumno(idPersona: string | undefined, alumnos: string[]): void {
   if (idPersona === undefined || !alumnos.includes(idPersona)) return;

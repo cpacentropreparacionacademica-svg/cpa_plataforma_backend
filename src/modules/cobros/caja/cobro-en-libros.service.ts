@@ -4,7 +4,7 @@ import { aCentavos } from '../../agenda/dominio/dinero';
 import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from '../declaraciones/asiento-real';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
-import { enBanco, qrSinBanco } from '../por-revisar/en-banco';
+import { comprobantes, enBanco, exigirEnBanco } from '../por-revisar/en-banco';
 import { CobroAsientoService, CobroCompleto, deudasDe } from './cobro-asiento.service';
 import { CobroFila, CobroLectura, RebajaDelCobro } from './cobro.lectura';
 import { conDocumento } from './documento-en-curso';
@@ -26,7 +26,7 @@ export class CobroEnLibrosService {
     return this.dataSource.transaction(async (manager) => {
       const recibo = await this.lectura.recibo(manager, { ...sesion, veTodos: true }, id);
       const fila = await this.lectura.fila(manager, id);
-      const en_banco = await this.enBanco(manager, fila);
+      const [en_banco] = await enBanco(manager, [{ fecha: fila.fecha, referencias: comprobantes([fila]) }]);
       return {
         ...recibo,
         acciones: recibo.acciones.filter((accion) => accion !== 'REVISAR' || en_banco !== false),
@@ -37,8 +37,8 @@ export class CobroEnLibrosService {
     });
   }
 
-  async exigirEnBanco(manager: EntityManager, fila: CobroFila): Promise<void> {
-    if ((await this.enBanco(manager, fila)) === false) throw qrSinBanco(fila.numero, [fila.referencia_qr ?? '']);
+  exigirEnBanco(manager: EntityManager, fila: CobroFila): Promise<void> {
+    return exigirEnBanco(manager, fila.numero, { fecha: fila.fecha, referencias: comprobantes([fila]) });
   }
 
   /** Lo guardado, como lo necesita su asiento, y las rebajas que entran con él. */
@@ -68,11 +68,6 @@ export class CobroEnLibrosService {
     if (!referencia_qr) return null;
     const [pago] = (await this.pagosQr.de(manager, [referencia_qr])).values();
     return pago && pago.partes.length > 1 ? pago : null;
-  }
-
-  private async enBanco(manager: EntityManager, { fecha, qr, referencia_qr }: CobroFila): Promise<boolean | null> {
-    const referencias = aCentavos(qr) > 0 && referencia_qr ? [referencia_qr] : [];
-    return (await enBanco(manager, [{ fecha, referencias }]))[0];
   }
 
   /** El registrado, si ya tuvo el check; antes, el que saldría si llega todo lo declarado. */
