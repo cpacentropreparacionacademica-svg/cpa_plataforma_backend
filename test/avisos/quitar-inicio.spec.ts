@@ -186,13 +186,61 @@ describe('Deshacer', () => {
 });
 
 describe('Con el cierre', () => {
-  it('empezado: ya no se cancela ni se cambia', async () => {
+  it('empezado por el tutor: ya no se cancela ni se cambia', async () => {
     const cita = await sola();
     expect((await s.actuar('tutor', cita, 'cierre', {})).status).toBeLessThan(300);
     expect((await cancelar(cita)).body.error.code).toBe('CIERRE_EMPEZADO');
     expect((await cambiar(cita, { id_tutor: s.tutorBeto })).body.error.code).toBe('CIERRE_EMPEZADO');
     const vista = await s.e.ok('get', `agenda/citas/${cita.id_cita}`, undefined, { usuario: s.coordinacion });
     expect(vista.acciones).not.toContain('CANCELAR');
+  });
+
+  it('abierto por coordinación, por mirar: no impide nada y no deja rastro en el cierre de después', async () => {
+    const cita = await sola();
+    const abierto = await s.actuar('agenda', cita, 'cierre', {});
+    expect(abierto.status).toBeLessThan(300);
+    const vista = await s.e.ok('get', `agenda/citas/${cita.id_cita}`, undefined, { usuario: s.coordinacion });
+    expect(vista.acciones).toEqual(expect.arrayContaining(['EDITAR', 'REPROGRAMAR', 'CANCELAR']));
+    expect((await cambiar(cita, { id_aula: s.aula2 })).status).toBe(200);
+    await s.vuelta();
+
+    // El tutor sí llegó: cierra a su hora, no a la que se anotó al mirar.
+    await s.reloj(`${dia}T16:30:00`);
+    const { version } = await s.estado(cita);
+    const cierre = await s.actuar('tutor', cita, 'cierre', {});
+    expect(cierre.body.data.hora_fin_real).toBe(`${dia}T16:30:00`);
+    const { status, body } = await s.actuar('tutor', cita, 'cerrar', {
+      ...{ version, id_cierre: cierre.body.data.id_cierre, alumnos: [pago(s.alumnos[0])] },
+    });
+    expect([status, body.data.estado, body.data.hora_fin_real]).toEqual([200, 'POR_CONFIRMAR', `${dia}T16:30:00`]);
+  });
+
+  it('abierto por coordinación: también se cancela', async () => {
+    const cita = await sola();
+    await s.actuar('agenda', cita, 'cierre', {});
+    expect((await cancelar(cita)).status).toBe(200);
+  });
+
+  it('el tutor lo abre justo cuando coordinación cancela: gana uno, entero', async () => {
+    const abrir = (cita: Fila) => s.actuar('tutor', cita, 'cierre', {});
+    for (const primero of ['tutor', 'coordinación']) {
+      const cita = await sola(primero === 'tutor' ? {} : { id_aula: s.aula2, alumnos: [s.alumnos[1]] });
+      const [apertura, cancelacion] =
+        primero === 'tutor'
+          ? await Promise.all([abrir(cita), cancelar(cita)])
+          : (await Promise.all([cancelar(cita), abrir(cita)])).reverse();
+      const abrio = apertura.status < 300;
+      expect(cancelacion.status).toBe(abrio ? 409 : 200);
+      expect((await s.estado(cita)).estado).toBe(abrio ? 'EN_CURSO' : 'CANCELADA');
+      const [{ cierres }] = await s.e.sql(
+        `SELECT COUNT(*)::int AS cierres FROM servicios_educativos.cita_cierre WHERE id_cita = $1`,
+        [cita.id_cita],
+      );
+      expect(cierres).toBe(abrio ? 1 : 0);
+      // La siguiente vuelta del bucle usa otro día, con el tutor libre.
+      dia = new Date(Date.parse(dia) + 86_400_000).toISOString().slice(0, 10);
+      await s.reloj(`${dia}T08:00:00`);
+    }
   });
 
   it('en el mismo segundo que el tutor cierra: gana uno, entero', async () => {

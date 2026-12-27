@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { conflicto, sinTransicion } from '../agenda.errores';
+import { CIERRE_DEL_TUTOR } from './citas.lectura';
 import type { CitaFila } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 
@@ -27,7 +28,7 @@ export class InicioAutomaticoService {
     if (cita.estado === 'PROGRAMADA') return cita;
     if (!cita.iniciada_sola) throw sinTransicion(mensaje);
     if (await this.cierreEmpezado(turno, id)) {
-      throw conflicto('CIERRE_EMPEZADO', 'Ya se empezó a cerrar esta clase. Termina el cierre.');
+      throw conflicto('CIERRE_EMPEZADO', 'El tutor ya empezó a cerrar esta clase. Termina el cierre.');
     }
     return this.anular(turno, cita);
   }
@@ -45,6 +46,8 @@ export class InicioAutomaticoService {
 
   async anular(turno: Turno, { id_cita, id_clase, fin }: CitaFila): Promise<CitaFila> {
     const { manager, sesion } = turno;
+    // Lo que coordinación abrió por mirar: su hora sería la de fin de la clase que venga después.
+    await manager.query(`DELETE FROM servicios_educativos.cita_cierre WHERE id_cita = $1`, [id_cita]);
     await manager.query(
       `UPDATE servicios_educativos.cita
           SET estado = 'PROGRAMADA', id_clase = NULL, iniciada_sola = false, id_usuario_modificacion = $2 WHERE id_cita = $1`,
@@ -61,10 +64,12 @@ export class InicioAutomaticoService {
     return (await this.motor.leer(turno, id_cita)) as CitaFila;
   }
 
+  /** La misma condición que decide `acciones`. */
   private async cierreEmpezado({ manager }: Turno, id: string): Promise<boolean> {
-    const cierres = (await manager.query(`SELECT 1 FROM servicios_educativos.cita_cierre WHERE id_cita = $1 LIMIT 1`, [
-      id,
-    ])) as unknown[];
-    return cierres.length > 0;
+    const [{ empezado }] = (await manager.query(
+      `SELECT ${CIERRE_DEL_TUTOR('c')} AS empezado FROM servicios_educativos.cita c WHERE c.id_cita = $1`,
+      [id],
+    )) as Array<{ empezado: boolean }>;
+    return empezado;
   }
 }
