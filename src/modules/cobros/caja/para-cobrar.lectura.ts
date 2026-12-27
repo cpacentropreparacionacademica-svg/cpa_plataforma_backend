@@ -8,6 +8,7 @@ import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
 import {
   APLICADO,
+  CONCEPTO_EN_CAJA,
   DE_APLICADO,
   DE_COBRO,
   DESDE,
@@ -77,7 +78,7 @@ export class ParaCobrarLectura {
     if (!alumno) throw noEncontrado(que);
     const [filas, castigadas, [aFavor], clases, paquetes, porRevisar, cobertura] = await Promise.all([
       this.db.query(
-        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, t.glosa, '') AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
+        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, ${CONCEPTO_EN_CAJA}) AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
                 p.importe::numeric(12,2)::text AS total, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO}, ${LIBRE}::numeric(12,2)::text AS saldo,
                 contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
                 (contabilidad.fn_apartado_partida(p.id_partida) - ${REBAJA_POR_REVISAR('p.id_partida')})::numeric(12,2)::text AS por_revisar_pagado,
@@ -87,7 +88,7 @@ export class ParaCobrarLectura {
         [id],
       ) as Promise<Pendiente[]>,
       this.db.query(
-        `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero || ' · ' || g.motivo AS concepto, (g.importe - ${RECUPERADO})::numeric(12,2)::text AS saldo
+        `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero AS concepto, (g.importe - ${RECUPERADO})::numeric(12,2)::text AS saldo
            FROM contabilidad.castigo_deuda g WHERE g.id_estudiante = $1 AND g.estado = 'APROBADO') x WHERE x.saldo::numeric > 0 ORDER BY x.id::bigint`,
         [id],
       ) as Promise<unknown[]>,

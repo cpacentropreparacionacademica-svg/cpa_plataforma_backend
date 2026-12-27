@@ -162,6 +162,75 @@ describe('Castigar una deuda', () => {
     expect((await s.leer('castigos')).castigos).toMatchObject([{ estado: 'ANULADO', acciones: [] }]);
   });
 
+  it('quien cobra no lee por qué se castigó o se rebajó una deuda', async () => {
+    const MARCA = 'ZZMARCA';
+    const motivo = `${MARCA} asunto interno`;
+    const [una, dos] = [await s.deber(s.a, HORAS[0]), await s.deber(s.a, HORAS[1])];
+    // Una rebaja de contabilidad con su check, otra rechazada, y una revertida.
+    const rebajar = async (id_partida: string, importe: string) =>
+      (await s.caja('rebajas', { id_partida, importe, motivo }, s.contador2)).body.data;
+    const conVersion = async (id: string, que: string, cuerpo: Fila = {}) =>
+      s.contaOk(`rebajas/${id}/${que}`, {
+        version_fila: (await s.leer(`rebajas/${id}`)).version_fila,
+        ...cuerpo,
+      });
+    const hecha = await rebajar(una.id_partida, '5.00');
+    await conVersion(hecha.id, 'revisar');
+    await conVersion((await rebajar(una.id_partida, '4.00')).id, 'rechazar', { motivo });
+    await s.contaOk(`rebajas/${hecha.id}/anular`, { motivo });
+
+    const castigar = async (id_partida: string, importe: string) => {
+      const partidas = [{ id_partida, importe }];
+      const { data } = (await proponer({ id_estudiante: s.a, partidas, motivo })).body;
+      const aprobado = await s.conta(`castigos/${data.id}/aprobar`, { motivo }, s.direccion);
+      expect(aprobado.status).toBe(200);
+      return aprobado.body.data;
+    };
+    const vuelve = await castigar(dos.id_partida, '20.00');
+    await s.contaOk(`transaccion/${vuelve.id_asiento}/revert`, { motivo }, s.contador2);
+    const castigo = await castigar(una.id_partida, '100.00');
+
+    const vistos: Fila[] = [];
+    const ver = async (ruta: string) => {
+      const visto = await s.verCaja(ruta);
+      vistos.push(visto);
+      return visto;
+    };
+    const alumno = await ver(`cobrar/alumnos/${s.a}`);
+    expect(alumno.castigadas).toEqual([{ id: castigo.id, concepto: castigo.numero, saldo: '100.00' }]);
+    const cuerpo = (importe: string) => ({
+      id_estudiante: s.a,
+      renglones: [
+        { tipo: 'CASTIGADA', id_castigo: castigo.id, importe },
+        { tipo: 'DEUDA', id_partida: dos.id_partida, importe: '10.00' },
+      ],
+      efectivo: (Number(importe) + 10).toFixed(2),
+    });
+    vistos.push((await s.previa(cuerpo('30.00'))).body, (await s.cobrar(cuerpo('100.01'))).body);
+    const cobro = await s.cobrarOk(cuerpo('30.00'));
+    vistos.push(cobro, (await s.cobrar(cuerpo('30.00'))).body);
+    for (const ruta of ['cobros', `cobros/${cobro.id}`, 'movimientos', 'resumen', 'cobrar/alumnos?buscar=an']) {
+      await ver(ruta);
+    }
+    expect(JSON.stringify(vistos)).not.toContain(MARCA);
+    // Quien lo lleva sí lo lee.
+    expect(JSON.stringify(await s.leer(`castigos/${castigo.id}`))).toContain(MARCA);
+  });
+
+  it('una deuda que nace de una reversión no muestra su glosa a quien cobra', async () => {
+    const { id_partida } = await s.deber(s.a, HORAS[0]);
+    const { id_transaccion: otro } = await s.darSaldo(s.b, 1);
+    // Los asientos no se tocan: se salta esa protección solo para llegar a este caso.
+    await s.e.sql(`DO $do$ BEGIN
+      SET LOCAL session_replication_role = replica;
+      UPDATE contabilidad.transaccion t SET id_transaccion_revertida = ${Number(otro)}, motivo_reversion = 'Prueba',
+             fecha_reversion = now(), id_usuario_reversion = ${s.contador} FROM contabilidad.partida_abierta p
+       WHERE p.id_transaccion = t.id_transaccion AND p.id_partida = ${Number(id_partida)};
+    END $do$`);
+    const [pendiente] = (await s.verCaja(`cobrar/alumnos/${s.a}`)).pendientes;
+    expect(pendiente).toMatchObject({ id_partida, concepto: 'Saldo de un asiento anulado' });
+  });
+
   it('si pagó mientras tanto no se castiga: se rechaza y se vuelve a proponer', async () => {
     const { id_partida } = await s.deber(s.a, HORAS[0]);
     const cuerpo = { id_estudiante: s.a, partidas: [{ id_partida, importe: '105.00' }] };

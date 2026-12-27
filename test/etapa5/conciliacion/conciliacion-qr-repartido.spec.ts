@@ -69,8 +69,8 @@ it('una declaración devuelta a la bandeja no se avisa como QR que no llegó', a
     ).length;
   // Se confirmó antes de tener el extracto de ese día: con él, ya no se podría.
   expect((await s.confirmar(clase)).status).toBe(200);
-  fijarHoy('2027-03-07T10:00:00-04:00');
-  await subir(s.e, cuenta, csv([['2027-03-03', '999002', 'X', 1]] as never, 365), s.contador, { hasta: '2027-03-06' });
+  fijarHoy('2027-03-11T10:00:00-04:00');
+  await subir(s.e, cuenta, csv([['2027-03-03', '999002', 'X', 1]] as never, 365), s.contador, { hasta: '2027-03-10' });
   expect(await avisos()).toBe(1);
   await s.contaOk(`declaraciones/${clase.id}/devolver`, { motivo: 'El dinero nunca llegó' });
   expect(await avisos()).toBe(0);

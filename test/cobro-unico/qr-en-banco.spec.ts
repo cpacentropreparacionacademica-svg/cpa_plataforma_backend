@@ -1,16 +1,16 @@
 import type { Fila } from '../etapa1/entorno';
-import { LUNES } from '../etapa3/agenda';
+import { clave, LUNES } from '../etapa3/agenda';
 import { error } from '../etapa4/cobros';
 import { fijarHoy } from '../etapa5/comun';
-import { crearCuentaBancaria, csv, QR, subir } from '../etapa5/conciliacion/comun';
+import { crearCuentaBancaria, csv, FilaBanco, QR, subir } from '../etapa5/conciliacion/comun';
 import { abrirVentanilla, HORAS, Ventanilla } from './ventanilla';
 
 jest.setTimeout(240000);
 
-const MARTES = '2027-03-02';
+const [MARTES, VIERNES] = ['2027-03-02', '2027-03-05'];
 const AUSENTE = [409, 'QR_NO_ESTA_EN_EL_BANCO'];
 
-/** Un QR que no está en el extracto de su día no entra a los libros por ninguna ruta. */
+/** Un QR que no llegó al banco no entra a los libros por ninguna ruta. */
 describe('El QR que no llegó al banco', () => {
   let s: Ventanilla;
   let cuenta = '';
@@ -27,13 +27,13 @@ describe('El QR que no llegó al banco', () => {
     }
   });
 
-  /** El extracto de esos días, con un pago que no es ninguno de los de la prueba y los que se digan. */
-  const conExtracto = async (dias: string[], ...referencias: string[]) => {
-    fijarHoy('2027-03-05T10:00:00-04:00');
+  /** Un extracto de esos días, con un pago que no es ninguno de los de la prueba y los que se digan. */
+  const conExtracto = async (desde: string, hasta: string, ...referencias: string[]) => {
+    fijarHoy('2027-03-31T10:00:00-04:00');
     cuenta ||= await crearCuentaBancaria(s.e, s.contador, [QR]);
-    const filas = dias.map((dia, i): [string, string, string, number] => [dia, `900${i}`, 'OTRO ABONO', 1]);
-    referencias.forEach((referencia) => filas.push([dias[dias.length - 1], referencia, 'ABONO QR', 105]));
-    await subir(s.e, cuenta, csv(filas), s.contador);
+    const filas: FilaBanco[] = [[desde, `900${desde.slice(-2)}`, 'OTRO ABONO', 1]];
+    referencias.forEach((referencia) => filas.push([hasta, referencia, 'ABONO QR', 105]));
+    await subir(s.e, cuenta, csv(filas), s.contador, { desde, hasta });
   };
   const varias = (...declaraciones: Fila[]) =>
     s.conta('declaraciones/confirmar', {
@@ -61,7 +61,7 @@ describe('El QR que no llegó al banco', () => {
     expect(await s.leer(`paquetes/${paquete.id}`)).toMatchObject({ en_banco: null });
     expect((await directo('NO-LLEGO-3')).status).toBe(201);
 
-    await conExtracto([LUNES], '7300');
+    await conExtracto(LUNES, '2027-03-08', '7300');
     const vista = await s.leer(`declaraciones/${clase.id}`);
     expect(vista.en_banco).toBe(false);
     expect(vista.acciones).toContain('OBSERVAR');
@@ -82,12 +82,61 @@ describe('El QR que no llegó al banco', () => {
     expect((await s.partida(deuda.id_partida)).saldo).toBe('104.00');
   });
 
-  it('un pago repartido entre dos días pudo llegar en cualquiera: falta si hay extracto de los dos', async () => {
+  const pagar = (referencia_qr: string, fecha: string) =>
+    s.dictar([{ id: s.a, qr: '105.00', referencia_qr }], { ...HORAS[0], fecha });
+  const enBanco = async (id: string) => (await s.leer(`declaraciones/${id}`)).en_banco;
+
+  it('se espera al banco los días de la ventana, aunque el extracto cubra el día del pago', async () => {
+    const clase = await pagar('VIERNES-1', VIERNES);
+    const otra = await s.dictar([{ id: s.b, qr: '105.00', referencia_qr: 'VIERNES-2' }], {
+      ...HORAS[1],
+      fecha: VIERNES,
+    });
+    await conExtracto(VIERNES, VIERNES);
+    expect(await enBanco(clase.id)).toBeNull();
+    // El lunes puede llegar todavía: la ventana de la cuenta es de siete días.
+    await conExtracto('2027-03-06', '2027-03-08', 'VIERNES-2');
+    expect([await enBanco(clase.id), await enBanco(otra.id)]).toEqual([null, true]);
+    await conExtracto('2027-03-09', '2027-03-11');
+    expect(await enBanco(clase.id)).toBeNull();
+    const pendiente = (await s.leer('por-revisar?tipo=CLASE')).documentos.find(({ id }: Fila) => id === clase.id);
+    expect(pendiente.en_banco).toBeNull();
+    // Entre los cuatro extractos seguidos, la espera está cubierta.
+    await conExtracto('2027-03-12', '2027-03-12');
+    const vista = await s.leer(`declaraciones/${clase.id}`);
+    expect(vista.en_banco).toBe(false);
+    expect(error(await s.confirmar(vista))).toEqual(AUSENTE);
+  });
+
+  it('mientras se espera se puede confirmar, y con un hueco entre extractos se sigue esperando', async () => {
+    const [clase, hueco] = [await pagar('VIERNES-3', VIERNES), await pagar('VIERNES-4', '2027-03-12')];
+    await conExtracto(VIERNES, '2027-03-08');
+    expect((await s.confirmar(await s.leer(`declaraciones/${clase.id}`))).status).toBe(200);
+    // Falta el extracto del 15 y el 16: pudo llegar justo esos días.
+    await conExtracto('2027-03-09', '2027-03-14');
+    await conExtracto('2027-03-17', '2027-03-19');
+    expect(await enBanco(hueco.id)).toBeNull();
+    await conExtracto('2027-03-15', '2027-03-16');
+    expect(await enBanco(hueco.id)).toBe(false);
+  });
+
+  it('con una ventana corta se espera al menos un día hábil, saltando fin de semana y feriado', async () => {
+    cuenta = await crearCuentaBancaria(s.e, s.contador, [QR], { dias_ventana: 1 });
+    const lunes = { fecha: '2027-03-08', nombre: 'Feriado de prueba' };
+    await s.e.ok('post', 'agenda/feriados', lunes, { usuario: s.administracion, clave: clave() });
+    const clase = await pagar('VIERNES-5', VIERNES);
+    await conExtracto(VIERNES, '2027-03-08');
+    expect(await enBanco(clase.id)).toBeNull();
+    await conExtracto('2027-03-09', '2027-03-09');
+    expect(await enBanco(clase.id)).toBe(false);
+  });
+
+  it('un pago repartido entre dos días se espera desde los dos', async () => {
     const lunes = await s.dictar([{ id: s.a, qr: '105.00', referencia_qr: 'QR-DOS', qr_total: '210.00' }], HORAS[0]);
     await s.dictar([{ id: s.b, qr: '105.00', referencia_qr: 'QR-DOS' }], { ...HORAS[0], fecha: MARTES });
-    await conExtracto([LUNES]);
-    expect(await s.leer(`declaraciones/${lunes.id}`)).toMatchObject({ en_banco: null });
-    await conExtracto([MARTES]);
+    await conExtracto(LUNES, '2027-03-08');
+    expect(await enBanco(lunes.id)).toBeNull();
+    await conExtracto('2027-03-09', '2027-03-09');
     const vista = await s.leer(`declaraciones/${lunes.id}`);
     expect(vista.en_banco).toBe(false);
     expect(error(await s.confirmar(vista))).toEqual(AUSENTE);

@@ -1,4 +1,5 @@
 import { conflicto, Db } from '../cobros.comun';
+import { esperaDelBanco } from '../../contabilidad/conciliacion/espera-del-banco';
 import { normalizarReferencia } from '../../contabilidad/conciliacion/texto';
 import { normalizarReferencia as llaveDelPago } from '../dominio/cuadre';
 
@@ -20,9 +21,9 @@ const DIAS = `SELECT q.referencia, json_agg(DISTINCT x.fecha::text) AS fechas
  WHERE q.referencia = ANY ($1::text[]) GROUP BY 1`;
 
 /**
- * ¿Ese pago por QR ya está en un extracto? `true` si aparece su comprobante; `false` si hay extracto de
- * ese día y no está; `null` si todavía no hay extracto, o no hubo QR. Si el pago cubre documentos de varios
- * días, pudo llegar en cualquiera: solo falta si hay extracto de todos.
+ * ¿Ese pago por QR ya está en un extracto? `true` si aparece su comprobante, en la fecha que sea;
+ * `false` si no está y el extracto ya cubre hasta el último día en que el banco pudo asentarlo; `null` mientras
+ * tanto, o si no hubo QR. Si el pago cubre documentos de varios días, se espera desde cada uno.
  */
 export async function enBanco(db: Db, documentos: PagoDeDocumento[]): Promise<Array<boolean | null>> {
   const todas = documentos.flatMap(({ referencias }) => referencias);
@@ -38,19 +39,13 @@ export async function enBanco(db: Db, documentos: PagoDeDocumento[]): Promise<Ar
   ])) as [Array<{ referencia: string }>, Array<{ referencia: string; fechas: string[] }>];
   const enExtracto = new Set(vistas.map(({ referencia }) => referencia));
   const diasDe = new Map(repartidos.map(({ referencia, fechas }) => [referencia, fechas]));
-  const fechas = new Set([...documentos.map(({ fecha }) => fecha), ...[...diasDe.values()].flat()]);
-  const cubiertas = (await db.query(
-    `SELECT f::text AS fecha FROM unnest($1::date[]) f WHERE EXISTS (SELECT 1 FROM contabilidad.extracto_bancario e
-       WHERE e.estado = 'VIGENTE' AND f BETWEEN e.desde AND e.hasta AND e.id_cuenta_bancaria IN (${DE_QR}))`,
-    [[...fechas]],
-  )) as Array<{ fecha: string }>;
-  const conExtracto = new Set(cubiertas.map(({ fecha }) => fecha));
+  const yaDebioLlegar = await esperaDelBanco(db);
   return documentos.map(({ fecha, referencias }) => {
     if (!referencias.length) return null;
     const ausentes = referencias.filter((referencia) => !enExtracto.has(normalizarReferencia(referencia)));
     if (!ausentes.length) return true;
     const noLlego = (referencia: string) =>
-      [fecha, ...(diasDe.get(llaveDelPago(referencia)) ?? [])].every((dia) => conExtracto.has(dia));
+      [fecha, ...(diasDe.get(llaveDelPago(referencia)) ?? [])].every(yaDebioLlegar);
     return ausentes.some(noLlego) ? false : null;
   });
 }
@@ -60,7 +55,7 @@ export const comprobantes = (partes: Array<{ qr: string; referencia_qr: string |
   partes.flatMap(({ qr, referencia_qr }) => (Number(qr) > 0 && referencia_qr ? [referencia_qr] : []));
 
 /**
- * El extracto de ese día ya está y el pago no: no llegó, o su referencia está mal anotada. Lo exige todo lo
+ * El banco ya debió asentar el pago y no está en el extracto: no llegó, o su referencia está mal anotada. Lo exige todo lo
  * que lleva un QR a los libros, solo o entre varios.
  */
 export async function exigirEnBanco(
@@ -72,6 +67,6 @@ export async function exigirEnBanco(
   if ((await enBanco(db, [pago]))[0] !== false) return;
   throw conflicto(
     'QR_NO_ESTA_EN_EL_BANCO',
-    `El QR ${pago.referencias.join(', ')} de ${numero} no está en el extracto de ese día. ${salida}`,
+    `El QR ${pago.referencias.join(', ')} de ${numero} no está en el extracto del banco, que ya cubre los días en que debía llegar. ${salida}`,
   );
 }

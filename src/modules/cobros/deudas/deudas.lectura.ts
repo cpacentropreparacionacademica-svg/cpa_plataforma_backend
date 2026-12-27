@@ -35,6 +35,8 @@ export const DE_APLICADO = `CROSS JOIN LATERAL (SELECT
     COALESCE((SELECT SUM(w.importe) FROM contabilidad.rebaja_deuda w WHERE w.id_partida = p.id_partida AND w.estado = 'REVISADA'), 0) AS rebajado,
     COALESCE((SELECT SUM(d.importe) FROM contabilidad.castigo_deuda_detalle d JOIN contabilidad.castigo_deuda g USING (id_castigo)
                WHERE d.id_partida = p.id_partida AND g.estado = 'APROBADO'), 0) AS castigado) y`;
+/** Lo que se le muestra a quien cobra. La glosa de una reversión lleva el motivo de contabilidad: no sale. */
+export const CONCEPTO_EN_CAJA = `CASE WHEN t.id_transaccion_revertida IS NULL THEN COALESCE(t.glosa, '') ELSE 'Saldo de un asiento anulado' END`;
 /** De qué documento viene un asiento, para quien lee un estado de cuenta. */
 export const DOCUMENTO = (asiento: string) => `(
   SELECT COALESCE(
