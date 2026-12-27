@@ -103,6 +103,7 @@ export class EquiposService {
       throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'Ese equipo ya no está en la lista.', { code: 'NO_ENCONTRADO' });
     }
     await this.equipos.transaccion(async (db) => {
+      await this.equipos.bloquearCuenta(db, equipo.id_persona);
       const { id_persona, huella } = await this.equipos.bloquearEquipo(db, equipo.selector_hash);
       await this.equipos.revocar(db, id, 'QUITADO');
       await this.equipos.cerrarSesiones(db, id_persona, huella, actor.id_sesion);

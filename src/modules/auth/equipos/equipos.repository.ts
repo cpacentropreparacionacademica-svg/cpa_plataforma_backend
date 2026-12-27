@@ -35,15 +35,16 @@ export class EquiposRepository {
   }
 
   /**
-   * Primero la cuenta y después el equipo, en el mismo orden que un cambio de clave: o el cambio va
-   * antes y aquí ya se ve, o va después y revoca lo que se haga ahora. Devuelve el hash de la clave.
+   * Lo primero en toda operación con equipos, en el mismo orden que un cambio de clave: o el cambio va
+   * antes y aquí ya se ve, o va después y revoca lo que se haga ahora. Las de una misma cuenta pasan de a
+   * una. Devuelve el hash de la clave; nada si está inactiva, que igual queda bloqueada.
    */
   async bloquearCuenta(db: EntityManager, idPersona: string): Promise<string | null> {
     const [fila] = (await db.query(
-      `SELECT contrasena_hash FROM persona.persona_usuario
-        WHERE id_persona = $1 AND lower(COALESCE(estado_registro, 'activo')) = 'activo' FOR SHARE`,
+      `SELECT CASE WHEN lower(COALESCE(estado_registro, 'activo')) = 'activo' THEN contrasena_hash END AS contrasena_hash
+         FROM persona.persona_usuario WHERE id_persona = $1 FOR NO KEY UPDATE`,
       [idPersona],
-    )) as Array<{ contrasena_hash: string }>;
+    )) as Array<{ contrasena_hash: string | null }>;
     return fila?.contrasena_hash ?? null;
   }
 

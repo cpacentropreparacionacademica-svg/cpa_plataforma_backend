@@ -320,6 +320,55 @@ describe('Entrar desde un equipo de confianza', () => {
       }
     });
 
+    it('quitar un equipo a la vez que se cambia la clave, se registra o se entra: nadie falla por el orden', async () => {
+      const raros: string[] = [];
+      // Desde otra cuenta: así quitar cierra también la sesión que está registrando.
+      const jefa = (await login(u.jefa)).token;
+      const [antes] = await db.query(
+        `SELECT deadlocks::int AS n FROM pg_stat_database WHERE datname = current_database()`,
+      );
+      for (let i = 0; i < 60; i += 1) {
+        const a = await nuevo(u.ana);
+        const [{ id_equipo: id }] = (await equipos(IDS.ana)).filter(({ revocado }) => !revocado).slice(-1);
+        const respuestas = await Promise.all([
+          post(`auth/privateAuth/equipos/${String(id)}/quitar`, jefa),
+          registrar(a.token),
+          entrar(a.credencial),
+          i % 2
+            ? db.query(
+                `UPDATE persona.persona_usuario SET contrasena_hash = contrasena_hash || ' ' WHERE id_persona = $1`,
+                [IDS.ana],
+              )
+            : registrar(a.token),
+        ]).catch((error: Error) => [{ status: 500, body: { error: { code: error.message } } }]);
+        for (const r of respuestas as Array<{ status?: number; body?: { error?: { code?: string } } }>) {
+          if (r.status && (r.status >= 500 || r.body?.error?.code === 'REINTENTAR')) {
+            raros.push(`${i}: ${r.status} ${r.body?.error?.code}`);
+          }
+        }
+        if (i % 2) u.ana = await createTestUser(db, IDS.ana, ['TUTOR_DOCENTE']);
+      }
+      expect(raros).toEqual([]);
+      await new Promise((seguir) => setTimeout(seguir, 1500));
+      const [despues] = await db.query(
+        `SELECT deadlocks::int AS n FROM pg_stat_database WHERE datname = current_database()`,
+      );
+      expect(despues.n).toBe(antes.n);
+    }, 180000);
+
+    it('se puede quitar el equipo de una cuenta desactivada', async () => {
+      await nuevo(u.ana);
+      const [{ id_equipo: id }] = await equipos(IDS.ana);
+      // Desactivar ya los revoca: se deja uno vivo a propósito para llegar a quitarlo.
+      await db.query(`UPDATE persona.persona_usuario SET estado_registro = 'Inactivo' WHERE id_persona = $1`, [
+        IDS.ana,
+      ]);
+      await db.query(`UPDATE seguridad.equipo_confianza SET revocado = NULL, motivo = NULL WHERE id_equipo = $1`, [id]);
+      const jefa = (await login(u.jefa)).token;
+      expect((await post(`auth/privateAuth/equipos/${String(id)}/quitar`, jefa)).status).toBe(200);
+      expect((await equipos(IDS.ana)).slice(-1)).toMatchObject([{ motivo: 'QUITADO' }]);
+    });
+
     it('cada quien quita el suyo: cierra lo de ese equipo y no la sesión propia', async () => {
       const telefono = await nuevo(u.ana);
       const enTelefono = await pasar(telefono.credencial);
