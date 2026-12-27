@@ -8,6 +8,7 @@ import { anticiposDeClase, exigirSaldoAFavor, saldosAFavor } from '../deudas/sal
 import { Condiciones, cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
 import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
 import { ReservasService } from '../paquetes/reservas.service';
+import { sinDeclarar } from './cargo-sin-declarar';
 import { guardarLineas } from './guardar-lineas';
 import { otraVersion } from './otra-version';
 
@@ -48,7 +49,6 @@ export class DeclaracionesService extends UnionCobro {
 
   async registrar(manager: EntityManager, hecho: HechoAgenda): Promise<void> {
     const cita = await this.cita(manager, hecho.idCita);
-    const lineas = this.lineas(hecho, cita);
     const previa = await this.viva(manager, hecho.idCita);
     if (previa && previa.estado !== 'OBSERVADA') {
       throw conflicto(
@@ -63,6 +63,7 @@ export class DeclaracionesService extends UnionCobro {
     const { idCita, idPersona } = hecho;
     const fecha = previa?.fecha ?? cita.fecha;
     if (previa) await this.reservas.liberar(manager, { id: previa.id, fecha, idPersona });
+    const lineas = this.lineas(hecho, cita, hecho.alumnos ?? (await sinDeclarar(manager, hecho, cita.alumnos, fecha)));
     for (const [index, { id_estudiante: idEstudiante, saldo_a_favor }] of lineas.entries()) {
       await exigirSaldoAFavor(manager, { idEstudiante, fecha, idCita }, aCentavos(saldo_a_favor), index);
     }
@@ -157,7 +158,7 @@ export class DeclaracionesService extends UnionCobro {
     return saldosAFavor(db, alumnos);
   }
 
-  private lineas({ origen, alumnos }: HechoAgenda, cita: CitaDeclarada): LineaDeclarada[] {
+  private lineas({ origen }: HechoAgenda, cita: CitaDeclarada, declarados: AlumnoCierreDto[]): LineaDeclarada[] {
     const condiciones = new Map(
       cita.alumnos.map((alumno): [string, Condiciones] => [
         alumno.id,
@@ -172,12 +173,6 @@ export class DeclaracionesService extends UnionCobro {
         },
       ]),
     );
-    // Nadie vino o se canceló tarde: no se cobró nada en el momento y el cargo entero queda como deuda.
-    const declarados: AlumnoCierreDto[] =
-      alumnos ??
-      cita.alumnos
-        .filter(({ cargo }) => cargo !== null)
-        .map(({ id, cargo }) => ({ id, falta: true, debe: cargo as string }));
     return declarados.map((declarado, index) => {
       const suyas = condiciones.get(declarado.id);
       if (!suyas) throw regla('REFERENCIA_INEXISTENTE', 'id', 'Ese alumno no está en la clase.', index);

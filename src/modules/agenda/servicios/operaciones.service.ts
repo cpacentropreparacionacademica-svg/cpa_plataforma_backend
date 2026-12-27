@@ -115,6 +115,8 @@ export class OperacionesService {
         if (choques.length) throw no('No se puede deshacer: ese horario ya se ocupó.', { choques });
       }
 
+      // Antes de que la clase vuelva: lo que su cargo tomó del anticipo tiene que estar libre para reengancharse.
+      await this.union.retirar(manager, ids, sesion.idPersona);
       try {
         await manager.query(`SELECT set_config('cpa.agenda_deshacer', 'si', true)`);
         await this.repositorio.guardar(manager, sesion.idPersona, volver);
@@ -127,7 +129,6 @@ export class OperacionesService {
       await revivirSesiones(turno, this.ocupacion, cursos ?? []);
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
       await this.avisarTutores(turno, [...deId.values()], volver);
-      await this.union.retirar(manager, ids, sesion.idPersona);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
                         VALUES ('DESHACER', $2, $3) RETURNING id_operacion)

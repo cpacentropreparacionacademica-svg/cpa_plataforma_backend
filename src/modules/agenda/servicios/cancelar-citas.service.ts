@@ -83,6 +83,12 @@ export class CancelarCitasService {
       for (const { inicio } of tardias) {
         await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [inicio.slice(0, 10)]);
       }
+      const anticipos = await this.union.anticipos(
+        manager,
+        tardias.flatMap(({ id_cita: idCita, inicio, alumnos }) =>
+          alumnos.map(({ id_estudiante: idEstudiante }) => ({ idCita, idEstudiante, fecha: inicio.slice(0, 10) })),
+        ),
+      );
       if (tardias.length) await this.repositorio.guardarAlumnos(manager, sesion.idPersona, tardias);
       await this.repositorio.guardar(manager, sesion.idPersona, despues);
       for (const { id_cita } of tardias) {
@@ -92,6 +98,7 @@ export class CancelarCitasService {
           idPersona: sesion.idPersona,
           motivoEnLugar: null,
           alumnos: null,
+          anticipos,
         });
       }
       const operacion = await this.operaciones.anotar(
