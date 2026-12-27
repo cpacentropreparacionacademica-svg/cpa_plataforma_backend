@@ -134,7 +134,7 @@ describe('Una clase o un alumno que vuelven', () => {
     expect(await cobrarClase(id_cita, LUNES8, { saldo_a_favor: '105.00' })).toBe('confirmada');
   });
 
-  it('si se gastó una parte, vuelve con el resto; lo que quede libre de otro pago también sirve', async () => {
+  it('si se gastó una parte, vuelve con el resto; lo que hay de otro pago queda como saldo libre', async () => {
     const { id_cita } = await s.crear({ fecha: LUNES8 });
     await pagar([clase(id_cita)]);
     let cancelada = await cancelar(id_cita);
@@ -144,8 +144,44 @@ describe('Una clase o un alumno que vuelven', () => {
     await pagar([{ tipo: 'ANTICIPO', importe: '50.00' }]);
     cancelada = await cancelar(id_cita);
     await deshacer(cancelada);
-    expect(await enCaja()).toEqual({ clases: [['105.00', '0.00']], libre: '15.00' });
+    expect(await enCaja()).toEqual({ clases: [['70.00', '35.00']], libre: '50.00' });
+    // No se pierde: quien cierra la clase puede usarlo.
     expect(await cobrarClase(id_cita, LUNES8, { saldo_a_favor: '105.00' })).toBe('confirmada');
+  });
+
+  it.each(['anular', 'revertir'])('no vuelve pagada con dinero de otro cobro, que se puede %s', async (via) => {
+    const { id_cita } = await s.crear({ fecha: LUNES8 });
+    await pagar([clase(id_cita)]);
+    const cancelada = await cancelar(id_cita);
+    expect((await devolver('105.00')).status).toBe(201);
+    const otro = await pagar([{ tipo: 'ANTICIPO', importe: '105.00' }]);
+    await deshacer(cancelada);
+    const vuelta = await enCaja();
+    const [{ asiento }] = await s.e.sql(
+      `SELECT id_transaccion::text AS asiento FROM contabilidad.cobro_caja WHERE id_cobro = $1`,
+      [otro.id],
+    );
+    const ruta = via === 'anular' ? `cobros/${otro.id}/anular` : `transaccion/${asiento}/revert`;
+    expect((await s.conta(ruta, { motivo }, s.contador2)).status).toBe(via === 'anular' ? 200 : 201);
+    expect([vuelta, await enCaja()]).toEqual([
+      { clases: [['0.00', '105.00']], libre: '105.00' },
+      { clases: [['0.00', '105.00']], libre: '0.00' },
+    ]);
+    expect(await cobrarClase(id_cita, LUNES8, { efectivo: '105.00' })).toBe('confirmada');
+  });
+
+  it('dos clases canceladas no se quitan el dinero al volver, aunque se haya devuelto lo de una', async () => {
+    const [una, otra] = [await s.crear({ fecha: LUNES8 }), await s.crear({ fecha: MARTES9 })];
+    await pagar([clase(una.id_cita)]);
+    const primera = await cancelar(una.id_cita);
+    expect((await devolver('105.00')).status).toBe(201);
+    const cobro = await pagar([clase(otra.id_cita)]);
+    const segunda = await cancelar(otra.id_cita);
+    await deshacer(primera);
+    await deshacer(segunda);
+    expect(await enCaja()).toEqual({ clases: [['0.00', '105.00'], ['105.00', '0.00']], libre: '0.00' }); // prettier-ignore
+    expect((await s.conta(`cobros/${cobro.id}/anular`, { motivo }, s.contador2)).status).toBe(200);
+    expect(await enCaja()).toEqual({ clases: [['0.00', '105.00'], ['0.00', '105.00']], libre: '0.00' }); // prettier-ignore
   });
 
   it('un alumno que se quita y se vuelve a poner, con su dinero devuelto o ya declarado en otra clase', async () => {
