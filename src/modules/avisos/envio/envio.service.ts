@@ -23,6 +23,10 @@ const INTENTOS = 4;
 const APARTADO = "interval '2 minutes'";
 const FIRMA_IOS_MS = 40 * 60_000;
 
+/** ¿Dejó de existir el equipo? Un 403 es de las llaves de CPA: el equipo no tiene la culpa y se conserva. */
+const esBaja = (canal: string, estado: number, motivo = '') =>
+  estado === 410 || (canal === 'WEB' ? estado === 404 : ['BadDeviceToken', 'Unregistered'].includes(motivo));
+
 /** Vacía la cola de envíos. Nunca dentro de una transacción: cada paso con la base es una sola sentencia. */
 @Injectable()
 export class EnvioService {
@@ -88,8 +92,8 @@ export class EnvioService {
 
   private async uno(envio: Envio): Promise<boolean> {
     try {
-      const { estado, esperar } = await this.entregar(envio);
-      if (estado === 404 || estado === 410) {
+      const { estado, esperar, motivo } = await this.entregar(envio);
+      if (esBaja(envio.canal, estado, motivo)) {
         // Ese equipo ya no recibe avisos. Con él se van sus envíos.
         await this.dataSource.query(
           `DELETE FROM servicios_educativos.aviso_dispositivo WHERE id_dispositivo = $1 AND direccion = $2`,
@@ -99,7 +103,8 @@ export class EnvioService {
       }
       const aceptado = estado >= 200 && estado < 300;
       const reintentar = (estado === 0 || estado === 429 || estado >= 500) && envio.intentos < INTENTOS;
-      if (!aceptado) this.logger.warn(`Aviso no entregado (${envio.canal}, respuesta ${estado}).`);
+      if (!aceptado)
+        this.logger.warn(`Aviso no entregado (${envio.canal}, respuesta ${estado}${motivo ? ` ${motivo}` : ''}).`);
       // 30 s, 2 min, 8 min; o lo que pida el servicio, hasta una hora.
       const espera = Math.min(Math.max(30 * 4 ** (envio.intentos - 1), esperar ?? 0), 3600);
       await this.dataSource.query(

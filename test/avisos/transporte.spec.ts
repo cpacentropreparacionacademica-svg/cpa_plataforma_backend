@@ -1,5 +1,5 @@
 import { createServer, Http2Server } from 'http2';
-import type { AddressInfo } from 'net';
+import { AddressInfo, Socket } from 'net';
 import { Transporte } from '../../src/modules/avisos/envio/transporte';
 
 /** Contra un servidor de esta misma máquina: nada sale a internet. */
@@ -18,7 +18,7 @@ describe('Transporte', () => {
         recibido.push({ ruta: pedido.url, tema: pedido.headers['apns-topic'], cuerpo });
         if (pedido.url === '/3/device/ocupado') respuesta.writeHead(429, { 'retry-after': '90' });
         else respuesta.writeHead(pedido.url === '/3/device/baja' ? 410 : 200);
-        respuesta.end('{}');
+        respuesta.end(pedido.url === '/3/device/baja' ? '{"reason":"Unregistered"}' : '');
       });
     });
     servidor.on('session', () => (conexiones += 1));
@@ -37,12 +37,26 @@ describe('Transporte', () => {
 
   it('iPhone: entrega por una sola conexión y devuelve lo que contesta el servicio', async () => {
     expect(await Promise.all([enviar('uno'), enviar('baja'), enviar('ocupado')])).toEqual([
-      { estado: 200, esperar: undefined },
-      { estado: 410, esperar: undefined },
+      { estado: 200 },
+      { estado: 410, motivo: 'Unregistered' },
       { estado: 429, esperar: 90 },
     ]);
     expect(conexiones).toBe(1);
     expect(recibido).toContainEqual({ ruta: '/3/device/uno', tema: 'app', cuerpo: '{"a":1}' });
+  });
+
+  it('da a cada dirección del servicio 8 segundos para conectar, en los dos canales', async () => {
+    const conectar = jest.spyOn(Socket.prototype, 'connect');
+    const otro = new Transporte();
+    const peticion = { url: 'https://127.0.0.1:1/3/device/x', cabeceras: {}, cuerpo: Buffer.from('x') };
+    for (const canal of ['web', 'ios'] as const) {
+      conectar.mockClear();
+      await otro[canal](peticion);
+      const [opciones] = (conectar.mock.calls[0] as unknown[]).flat();
+      expect(opciones).toMatchObject({ autoSelectFamilyAttemptTimeout: 8000 });
+    }
+    conectar.mockRestore();
+    otro.onModuleDestroy();
   });
 
   it('sin respuesta del servicio da 0, no una excepción', async () => {

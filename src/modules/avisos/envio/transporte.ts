@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { ClientHttp2Session, connect, constants } from 'http2';
+import { ClientHttp2Session, connect, SecureClientSessionOptions } from 'http2';
 import { request } from 'https';
 import type { Peticion } from './mensajes';
 
@@ -7,9 +7,15 @@ import type { Peticion } from './mensajes';
 export interface Respuesta {
   estado: number;
   esperar?: number;
+  /** Solo iPhone: por qué lo rechazó, con el nombre que le da Apple. */
+  motivo?: string;
 }
 
-const ESPERA_MS = 10_000;
+/** Todo el envío, con conexión incluida. Debe alcanzar para probar una segunda dirección del servicio. */
+const ESPERA_MS = 20_000;
+/** Node abandona cada dirección a los 250 ms y desde el servidor Apple tarda más en aceptar la conexión. */
+const CONEXION = { autoSelectFamilyAttemptTimeout: 8000 };
+const motivoDe = (cuerpo: string) => /"reason"\s*:\s*"(\w{1,60})"/.exec(cuerpo)?.[1];
 const segundos = (valor: unknown) => (/^\d{1,6}$/.test(String(valor ?? '')) ? Number(valor) : undefined);
 
 /** La única puerta a internet de los avisos. Las pruebas la reemplazan. No sigue redirecciones. */
@@ -22,7 +28,7 @@ export class Transporte implements OnModuleDestroy {
     return new Promise((resolver) => {
       const signal = AbortSignal.any([this.corte.signal, AbortSignal.timeout(ESPERA_MS)]);
       const headers = { ...cabeceras, 'Content-Length': String(cuerpo.length) };
-      const envio = request(url, { method: 'POST', headers, signal }, (respuesta) => {
+      const envio = request(url, { method: 'POST', headers, signal, ...CONEXION }, (respuesta) => {
         // El cuerpo no interesa, pero sin leerlo la conexión no se libera.
         respuesta.on('error', () => undefined).resume();
         resolver({ estado: respuesta.statusCode ?? 0, esperar: segundos(respuesta.headers['retry-after']) });
@@ -36,15 +42,24 @@ export class Transporte implements OnModuleDestroy {
   ios({ url, cabeceras, cuerpo }: Peticion): Promise<Respuesta> {
     const { origin, pathname } = new URL(url);
     return new Promise((resolver) => {
-      const flujo = this.conexion(origin).request({ ':method': 'POST', ':path': pathname, ...cabeceras });
+      const sesion = this.conexion(origin);
+      const flujo = sesion.request({ ':method': 'POST', ':path': pathname, ...cabeceras });
       let respuesta: Respuesta = { estado: 0 };
-      flujo.setTimeout(ESPERA_MS, () => flujo.close(constants.NGHTTP2_CANCEL));
+      let motivo = '';
+      const tope = setTimeout(() => {
+        flujo.destroy();
+        // Si ni siquiera conectó, el siguiente empieza con otra conexión.
+        if (sesion.connecting) sesion.destroy();
+      }, ESPERA_MS);
       flujo.on('response', (cabecera) => {
         respuesta = { estado: Number(cabecera[':status'] ?? 0), esperar: segundos(cabecera['retry-after']) };
       });
       flujo.on('error', () => undefined);
-      flujo.on('close', () => resolver(respuesta));
-      flujo.resume();
+      flujo.on('data', (parte: Buffer) => (motivo = (motivo + parte.toString()).slice(0, 500)));
+      flujo.on('close', () => {
+        clearTimeout(tope);
+        resolver({ ...respuesta, motivo: motivoDe(motivo) });
+      });
       flujo.end(cuerpo);
     });
   }
@@ -56,7 +71,7 @@ export class Transporte implements OnModuleDestroy {
 
   private conexion(origen: string): ClientHttp2Session {
     if (this.sesion && !this.sesion.closed && !this.sesion.destroyed) return this.sesion;
-    const sesion = connect(origen);
+    const sesion = connect(origen, CONEXION as SecureClientSessionOptions);
     const soltar = () => {
       if (this.sesion === sesion) this.sesion = undefined;
     };

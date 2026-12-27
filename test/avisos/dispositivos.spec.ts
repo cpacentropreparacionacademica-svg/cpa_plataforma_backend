@@ -181,6 +181,22 @@ describe('Entrega', () => {
     expect(await equipos()).toEqual([]);
   });
 
+  it.each([
+    [403, 'BadEnvironmentKeyInToken', 1, 'FALLIDO'],
+    [404, 'BadPath', 1, 'FALLIDO'],
+    [400, 'BadDeviceToken', 0, undefined],
+    [410, 'Unregistered', 0, undefined],
+  ])('iPhone %s %s: quedan %s equipos', async (estado, motivo, quedan, final) => {
+    await s.limpiar();
+    await s.registrar(s.ana, { canal: 'IOS', token: 'cd'.repeat(32) });
+    s.responde.con = () => ({ estado, motivo });
+    expect(await probar(s.ana)).toEqual({ dispositivos: 1, enviados: 0 });
+    expect(await equipos()).toHaveLength(quedan);
+    expect((await envios())[0]?.estado).toBe(final);
+    await s.a(`${DIA}T08:03:00`);
+    expect(s.salidas).toHaveLength(1);
+  });
+
   it('una falla pasajera se reintenta con espera, y se rinde', async () => {
     s.responde.con = () => ({ estado: 503 });
     await s.e.sql(

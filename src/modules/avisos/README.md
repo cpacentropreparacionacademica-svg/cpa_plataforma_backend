@@ -18,18 +18,19 @@ Cada clase va en su transacción: si una falla, las demás siguen.
 
 ## Quién guarda qué
 
-| Tabla               | Verdad que guarda                                                          |
-| ------------------- | -------------------------------------------------------------------------- |
-| `aviso`             | La bandeja de cada persona. Se borra a los 90 días                         |
-| `aviso_clase`       | De qué clase y hora habla cada aviso. Su clave impide repetirlo            |
-| `aviso_preferencia` | Qué quiere recibir cada quien. Sin fila, los valores por defecto           |
-| `aviso_dispositivo` | A dónde se envía. Un trigger de `seguridad.sesion` lo borra al cerrarla    |
-| `aviso_envio`       | Un envío por aviso y equipo, con sus intentos                              |
+| Tabla               | Verdad que guarda                                                       |
+| ------------------- | ----------------------------------------------------------------------- |
+| `aviso`             | La bandeja de cada persona. Se borra a los 90 días                      |
+| `aviso_clase`       | De qué clase y hora habla cada aviso. Su clave impide repetirlo         |
+| `aviso_preferencia` | Qué quiere recibir cada quien. Sin fila, los valores por defecto        |
+| `aviso_dispositivo` | A dónde se envía. Un trigger de `seguridad.sesion` lo borra al cerrarla |
+| `aviso_envio`       | Un envío por aviso y equipo, con sus intentos                           |
 
 ## Envío
 
 - `Transporte` es la única puerta a internet. Las pruebas la reemplazan.
 - `endpointConocido` se comprueba al registrar y otra vez al enviar. No se siguen redirecciones.
 - Cada envío se aparta con `SKIP LOCKED` por dos minutos: si la API cae a la mitad, otra lo retoma.
-- 404 y 410 borran el equipo. 429, 5xx o sin respuesta: cuatro intentos (30 s, 2 min, 8 min). Lo demás no se repite.
+- Cada dirección del servicio tiene 8 s para conectar (Node da 250 ms y Apple no alcanza) y el envío entero, 20 s.
+- Borran el equipo: 404 y 410 del navegador; 410, `BadDeviceToken` y `Unregistered` del iPhone. Un 403 es de las llaves: ni lo borra ni se repite. 429, 5xx o sin respuesta: cuatro intentos (30 s, 2 min, 8 min). Lo demás no se repite.
 - El registro del servidor no escribe direcciones ni textos.

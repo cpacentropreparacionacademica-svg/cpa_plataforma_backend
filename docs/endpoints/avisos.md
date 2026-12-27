@@ -50,7 +50,7 @@ Sin estas variables la bandeja funciona igual y no sale nada del servidor.
 | `AVISOS_WEB_PUBLICA`, `AVISOS_WEB_PRIVADA`                       | Pareja VAPID en base64url. Si se cambia, cada navegador debe activar los avisos otra vez               |
 | `AVISOS_WEB_CONTACTO`                                            | Una dirección `https://` de la plataforma                                                              |
 | `APNS_LLAVE`, `APNS_ID_LLAVE`, `APNS_ID_EQUIPO`, `APNS_APP`      | Contenido del `.p8` (admite `\n` escritos), su identificador, el del equipo y el de la aplicación      |
-| `APNS_ENTORNO`                                                   | `produccion` (TestFlight y App Store, lo normal) o `pruebas` (instalada desde Xcode)                   |
+| `APNS_ENTORNO`                                                   | `produccion` (TestFlight y App Store, lo normal) o `pruebas` (instalada desde Xcode; exige una llave que admita ese entorno)                   |
 | `RELOJ_ACTIVO`                                                   | `no` apaga el reloj: las clases no inician solas ni se avisa                                           |
 
 La pareja VAPID se crea una sola vez, en un equipo de confianza, y se guarda solo en el panel de variables:
