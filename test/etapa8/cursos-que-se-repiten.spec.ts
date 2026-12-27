@@ -345,6 +345,21 @@ describe('La clase que no se dio', () => {
     await poner(segunda, 'Cancelada');
   });
 
+  it('una cancelada no pasa a dictada sin volver a programarla', async () => {
+    const curso = await s.curso();
+    const [primera] = await ids(curso);
+    await s.reloj('2027-03-16T12:00:00');
+    hecho(await s.cancelar(primera));
+    const guardar = (estado: string) =>
+      s.e.llamar('patch', `servicios_educativos/clase-curso/${primera}`, { estado }, { usuario: s.coordinacion });
+    expect(fallo(await guardar('Dictada'))).toEqual([409, 'TRANSICION_NO_PERMITIDA']);
+    expect(await pagos(primera)).toEqual([]);
+    hecho(await guardar('Programada'));
+    hecho(await guardar('Dictada'));
+    expect(await pagos(primera)).toHaveLength(1);
+    await poner(primera, 'Cancelada');
+  });
+
   it('cancelar y anotar a la vez: vale uno solo', async () => {
     const curso = await s.curso();
     await s.matricular(curso, s.alumnos[0]);
