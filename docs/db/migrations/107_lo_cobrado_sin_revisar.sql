@@ -13,7 +13,8 @@
 --     de otra manera, vuelve a estar libre como cualquier saldo a favor.
 --   * La clase usa primero su propio anticipo, aunque se haya pagado después de dictarla.
 --   * Mientras una clase o un alumno no están, su anticipo se puede gastar en otra cosa. Si vuelven, por
---     el camino que sea, se reengancha solo lo que de verdad sigue libre; el resto queda por pagar.
+--     el camino que sea, se reengancha solo lo que sigue libre de su propio cobro; el resto queda por pagar. Lo de otro
+--     cobro no: ese se puede anular, y la clase quedaría pagada sin dinero detrás.
 --
 -- Datos: no cambia nada; sin cobros por revisar todo da lo mismo que antes. Idempotente.
 
@@ -153,7 +154,8 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $
 DECLARE
   v_renglones bigint[];
   v_puesto numeric := 0;
-  v_de_otros numeric := 0;
+  v_cobro bigint;
+  v_suyo numeric := 0;
   v_queda numeric;
   r record;
 BEGIN
@@ -168,8 +170,8 @@ BEGIN
   -- La misma clave que usa la API (3702, alumno).
   PERFORM pg_advisory_xact_lock(3702, p_estudiante::int);
   FOR r IN
-    SELECT x.id_renglon, x.importe, GREATEST(p_fecha, c.fecha_contable) AS fecha,
-           -- Lo que sigue libre de su propio cobro; de otros solo sirve lo que ya estaba a la fecha de la clase.
+    SELECT x.id_renglon, x.importe, x.id_cobro, GREATEST(p_fecha, c.fecha_contable) AS fecha,
+           -- Lo que sigue libre de su propio cobro. Lo de otro queda como saldo libre, a la vista.
            GREATEST(COALESCE((SELECT SUM(p.disponible) FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.id_transaccion = c.id_transaccion), 0)
              - COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v
                           WHERE v.id_estudiante = p_estudiante AND v.id_transaccion = c.id_transaccion), 0), 0) AS suyo
@@ -177,12 +179,16 @@ BEGIN
      WHERE x.id_renglon = ANY (v_renglones) AND c.estado = 'REVISADO'
        -- Lo que ya está enganchado, por ejemplo a la clase que la reemplazaba, sigue igual.
        AND NOT EXISTS (SELECT 1 FROM contabilidad.v_anticipo_de_clase v WHERE v.id_renglon = x.id_renglon)
-     ORDER BY x.id_renglon
+     ORDER BY x.id_cobro, x.id_renglon
   LOOP
-    v_queda := GREATEST(LEAST(r.importe, contabilidad.fn_saldo_libre_desde(p_estudiante, r.fecha) - v_puesto,
-                              r.suyo + contabilidad.fn_saldo_libre_desde(p_estudiante, p_fecha) - v_de_otros), 0);
+    -- Dos renglones del mismo cobro se reparten lo suyo.
+    IF r.id_cobro IS DISTINCT FROM v_cobro THEN
+      v_cobro := r.id_cobro;
+      v_suyo := r.suyo;
+    END IF;
+    v_queda := GREATEST(LEAST(r.importe, contabilidad.fn_saldo_libre_desde(p_estudiante, r.fecha) - v_puesto, v_suyo), 0);
     v_puesto := v_puesto + v_queda;
-    v_de_otros := v_de_otros + GREATEST(v_queda - r.suyo, 0);
+    v_suyo := v_suyo - v_queda;
     INSERT INTO contabilidad.anticipo_gastado AS g (id_renglon, importe) SELECT r.id_renglon, r.importe - v_queda
      WHERE v_queda < r.importe OR EXISTS (SELECT 1 FROM contabilidad.anticipo_gastado y WHERE y.id_renglon = r.id_renglon)
     ON CONFLICT (id_renglon) DO UPDATE SET importe = EXCLUDED.importe, momento = clock_timestamp() WHERE g.importe <> EXCLUDED.importe;
