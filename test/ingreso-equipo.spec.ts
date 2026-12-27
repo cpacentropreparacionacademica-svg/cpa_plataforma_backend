@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -267,7 +268,7 @@ describe('Entrar desde un equipo de confianza', () => {
       const b = await nuevo(u.ana);
       const cambio = await post('auth/privateAuth/change-password', a.token, {
         current_password: u.ana.password,
-        new_password: 'Otra-Clave-Larga-2027',
+        new_password: `Prueba-${randomBytes(12).toString('base64url')}`,
       });
       expect(cambio.status).toBe(201);
       expect((await get('auth/privateAuth/me', a.token)).status).toBe(200);
