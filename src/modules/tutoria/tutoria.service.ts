@@ -77,13 +77,13 @@ export class TutoriaService {
     return this.enTransaccion(async (manager) => {
       const clase = await this.propios.exigirParaEscribir(manager, MIS_CLASES_CURSO, alcance, idClaseCurso);
       if (clase.estado === 'Cancelada') throw conflicto('Esta clase está cancelada.', 'CLASE_CANCELADA');
-      const [{ futura }] = (await manager.query(
-        `SELECT fecha > servicios_educativos.fn_agenda_ahora()::date AS futura FROM servicios_educativos.clase_curso WHERE id_clase_curso = $1`,
-        [idClaseCurso],
-      )) as Array<{ futura: boolean }>;
-      // Con un presente la sesión se le paga: no se anota antes de darla.
-      if (futura)
+      // Con un presente la sesión se le paga: no se anota antes de darla ni otro día.
+      if (clase.momento_asistencia === 'FUTURA')
         throw conflicto('Esta clase todavía no llega: su asistencia se toma ese día.', 'CLASE_FUERA_DE_FECHA');
+      if (clase.momento_asistencia !== 'ABIERTA') {
+        const mensaje = 'El día de esta clase ya pasó: pide a coordinación que registre la asistencia.';
+        throw conflicto(mensaje, 'ASISTENCIA_VENCIDA');
+      }
       const inscritos = new Set(
         (await this.listaDeAsistencia(manager, idClaseCurso)).map((f) => Number(f.id_estudiante)),
       );
