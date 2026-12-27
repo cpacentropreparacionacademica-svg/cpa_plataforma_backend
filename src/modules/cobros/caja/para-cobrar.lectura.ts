@@ -6,7 +6,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
-import { APLICADO, DE_APLICADO, DOCUMENTO, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
+import { APLICADO, DE_APLICADO, CONCEPTO_EN_CAJA, DOCUMENTO, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
 import { coberturaDeClases } from '../paquetes/cobertura';
 import { COMPRADO } from '../paquetes/reservas.service';
 import { LimiteDeRebaja } from './limite-de-rebaja';
@@ -69,7 +69,7 @@ export class ParaCobrarLectura {
     if (!alumno) throw noEncontrado(que);
     const [filas, castigadas, [aFavor], clases, paquetes, cobertura] = await Promise.all([
       this.db.query(
-        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
+        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, ${CONCEPTO_EN_CAJA} AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
                 p.importe::numeric(12,2)::text AS total, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO}, ${LIBRE}::numeric(12,2)::text AS saldo,
                 contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
                 (contabilidad.fn_apartado_partida(p.id_partida) - ${REBAJA_POR_REVISAR('p.id_partida')})::numeric(12,2)::text AS por_revisar_pagado,
@@ -79,7 +79,7 @@ export class ParaCobrarLectura {
         [id],
       ) as Promise<Pendiente[]>,
       this.db.query(
-        `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero || ' · ' || g.motivo AS concepto, (g.importe - ${RECUPERADO})::numeric(12,2)::text AS saldo
+        `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero AS concepto, (g.importe - ${RECUPERADO})::numeric(12,2)::text AS saldo
            FROM contabilidad.castigo_deuda g WHERE g.id_estudiante = $1 AND g.estado = 'APROBADO') x WHERE x.saldo::numeric > 0 ORDER BY x.id::bigint`,
         [id],
       ) as Promise<unknown[]>,
