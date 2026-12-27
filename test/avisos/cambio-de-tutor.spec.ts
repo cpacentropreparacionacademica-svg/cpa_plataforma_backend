@@ -223,4 +223,45 @@ describe('curso', () => {
     expect((await pasar(1, { alcance: 'TODAS', saltar: ['2027-03-16'] })).status).toBeLessThan(300);
     expect(await tutores()).toEqual(['beto', 'beto', 'ana', 'beto', 'beto']);
   });
+
+  describe('desde la pantalla «Clases», sin pasar por el calendario', () => {
+    const administra = () => ({ usuario: s.administracion });
+    const editar = (metodo: 'put' | 'patch', id: string, cuerpo: Fila) =>
+      s.e.llamar(metodo, `servicios_educativos/clase-curso/${id}`, cuerpo, administra());
+    const dos = async () => [await s.tipos(s.ana), await s.tipos(s.beto)];
+
+    it.each(['put', 'patch'] as const)('%s: avisa a los dos una vez, aunque se repita', async (metodo) => {
+      const [, { id }] = await clases();
+      for (let i = 0; i < 2; i += 1) expect((await editar(metodo, id, { id_tutor: s.tutorBeto })).status).toBe(200);
+      expect(await dos()).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+      expect((await avisos(s.beto))[0]).toMatchObject({
+        ...{ titulo: 'Tienes una clase nueva', enlace: `/tutor/cursos/${id}` },
+        texto: expect.stringMatching(/, el 09\/03 a las 08:00\.$/),
+      });
+    });
+
+    it('varias a la vez son un solo aviso por persona', async () => {
+      const items = (await clases()).slice(1, 4).map(({ id }) => ({ id_clase_curso: id, id_tutor: s.tutorBeto }));
+      const { status } = await s.e.llamar('put', 'servicios_educativos/clase-curso/batch', { items }, administra());
+      expect(status).toBe(200);
+      expect(await dos()).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+      expect((await avisos(s.beto))[0].titulo).toBe('Tienes 3 clases nuevas');
+    });
+
+    it('dos personas la pasan a la vez: un aviso para cada tutor', async () => {
+      const [, { id }] = await clases();
+      const cambio = () => editar('patch', id, { id_tutor: s.tutorBeto });
+      for (const { status } of await Promise.all([cambio(), cambio(), cambio()])) expect(status).toBe(200);
+      expect(await dos()).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+    });
+
+    it('otro cambio, uno que no se guarda o una clase cancelada no avisan', async () => {
+      const [, { id }, { id: otra }] = await clases();
+      expect((await editar('patch', id, { hora_fin_real: '09:30' })).status).toBe(200);
+      await s.crear({ fecha: '2027-03-09', hora_inicio: '09:00', hora_fin: '10:00', id_tutor: s.tutorBeto });
+      expect((await editar('patch', id, { id_tutor: s.tutorBeto })).status).toBe(409);
+      expect((await editar('patch', otra, { id_tutor: s.tutorBeto, estado: 'Cancelada' })).status).toBe(200);
+      expect(await dos()).toEqual([[], []]);
+    });
+  });
 });

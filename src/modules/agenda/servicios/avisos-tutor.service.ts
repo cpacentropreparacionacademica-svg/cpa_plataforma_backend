@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AHORA } from './citas.lectura';
 import type { Turno } from './motor-agenda.service';
+import type { SesionAgenda } from './sesion-agenda.service';
+
+/** Lo que hace falta de quien cambia la clase. */
+type Quien = Pick<Turno, 'manager' | 'ahora'> & { sesion: Pick<SesionAgenda, 'idPersona'> };
 
 /** Una clase con un tutor, antes o después del cambio. `inicio`: `YYYY-MM-DDTHH:mm…`. */
 export interface Lado {
@@ -54,7 +58,7 @@ export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null
  */
 @Injectable()
 export class AvisosTutorService {
-  async avisar(turno: Turno, origen: Origen, traspasos: Traspaso[]): Promise<void> {
+  async avisar(turno: Quien, origen: Origen, traspasos: Traspaso[]): Promise<void> {
     const deVerdad = traspasos.filter(({ antes, despues }) => antes.tutor !== despues.tutor);
     if (!deVerdad.length) return;
     const lados: Array<[Tipo, Lado[]]> = [
@@ -75,7 +79,7 @@ export class AvisosTutorService {
   }
 
   /** Con cuenta activa, menos quien hace el cambio. */
-  private async personas({ manager, sesion }: Turno, tutores: string[]): Promise<Map<string, string>> {
+  private async personas({ manager, sesion }: Quien, tutores: string[]): Promise<Map<string, string>> {
     const filas = (await manager.query(
       `SELECT t.id_tutor::text AS tutor, t.id_persona::text AS persona
          FROM persona.persona_tutor t JOIN persona.persona_usuario u USING (id_persona)
@@ -86,7 +90,7 @@ export class AvisosTutorService {
     return new Map(filas.map(({ tutor, persona }) => [tutor, persona]));
   }
 
-  private async guardar({ manager }: Turno, origen: Origen, tipo: Tipo, persona: string, lados: Lado[]): Promise<void> {
+  private async guardar({ manager }: Quien, origen: Origen, tipo: Tipo, persona: string, lados: Lado[]): Promise<void> {
     const ordenados = [...lados].sort((a, b) => a.inicio.localeCompare(b.inicio));
     const [{ id, inicio }] = ordenados;
     const [{ nombre, aula }] = (await manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string; aula: string }>;
