@@ -150,6 +150,11 @@ export class Cuerpo {
     return this.opcion(nombre, valores) ?? this.falta(nombre, mensaje);
   }
 
+  /** Llegó, aunque sea vacío: `[]` es quitar todo, no decir nada es dejarlo igual. */
+  lleva(nombre: string): boolean {
+    return this.datos[nombre] !== undefined && this.datos[nombre] !== null;
+  }
+
   si(nombre: string): boolean {
     return this.datos[nombre] === true;
   }
