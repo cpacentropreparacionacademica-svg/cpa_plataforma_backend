@@ -158,16 +158,15 @@ describe('Cada tema del catálogo se puede elegir solo', () => {
     ])('una materia, fila por fila (%s, %s, %s): ninguna falla y conserva todo', async (...orden) => {
       const ids = await Promise.all(orden.map((subtema) => idDe('Tcla', subtema)));
       const general = await idDe('Tcla');
-      const [{ id: tarifa }] = await s.e.sql(
+      await s.e.sql(
         `INSERT INTO servicios_educativos.tarifa_clase (id_materia_tree, precio_hora, vigente_desde)
-         VALUES ($1, 77, '2026-01-01') RETURNING id_tarifa_clase AS id`,
+         VALUES ($1, 77, '2026-01-01')`,
         [general],
       );
       for (const id of ids) await bien(id, { nombre: `${materia} bis` });
       expect(await forma()).toEqual([' bis/Tcla/General/true', ' bis/Tcla/Orden/true', ' bis/Tcla/Uso/true']);
       expect(await idDe('Tcla', 'General', ' bis')).toBe(general);
       expect((await agendar(general)).precio_alumno).toBe('57.75');
-      await s.e.sql(`DELETE FROM servicios_educativos.tarifa_clase WHERE id_tarifa_clase = $1`, [tarifa]);
     });
 
     it('si el nuevo ya tiene la suya en uso, la anterior queda de baja con sus clases, que se siguen editando', async () => {
@@ -197,9 +196,6 @@ describe('Cada tema del catálogo se puede elegir solo', () => {
         { id: nueva, precio: 60 },
         { id: nueva, precio: 65 },
         { id: vieja, precio: 70 },
-      ]);
-      await s.e.sql(`DELETE FROM servicios_educativos.tarifa_clase WHERE id_materia_tree = ANY ($1::bigint[])`, [
-        [vieja, nueva],
       ]);
       // Renombrarla después a mano deja lo mismo, y se puede repetir.
       for (let i = 0; i < 2; i += 1)
