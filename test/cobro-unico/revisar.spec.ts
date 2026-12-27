@@ -322,10 +322,10 @@ describe('Una sola bandeja', () => {
         (await s.leer('por-revisar?tipo=COBRO')).documentos.map((d: Fila) => [d.referencia_qr, d.en_banco]),
       );
     expect(await bandeja()).toEqual({ '0073-00451': null, 'NO-ESTA': null });
-    fijarHoy('2027-03-05T10:00:00-04:00');
+    fijarHoy('2027-03-09T10:00:00-04:00');
     try {
       const cuenta = await crearCuentaBancaria(s.e, s.contador, [QR]);
-      await subir(s.e, cuenta, csv([[LUNES, '7300451', 'ABONO QR', 10]]), s.contador);
+      await subir(s.e, cuenta, csv([[LUNES, '7300451', 'ABONO QR', 10]]), s.contador, { hasta: '2027-03-08' });
       expect(await bandeja()).toEqual({ '0073-00451': true, 'NO-ESTA': false });
       // El previsto y el real tienen la misma forma y las mismas líneas.
       const antes = await s.leer(`cobros/${esta.id}`);
@@ -334,7 +334,7 @@ describe('Una sola bandeja', () => {
         { concepto: 'BANCO_QR', debe: '10.00', haber: '0.00' },
         { concepto: 'SALDO_A_FAVOR', debe: '0.00', haber: '10.00' },
       ]);
-      // El extracto cubre ese día y el pago no está: se observa, solo o entre varios.
+      // El extracto ya cubre toda la espera y el pago no está: se observa, solo o entre varios.
       expect(error(await s.revisar(falta.id))).toEqual([409, 'QR_NO_ESTA_EN_EL_BANCO']);
       const suyo = await s.leer(`cobros/${falta.id}`);
       expect(suyo).toMatchObject({ en_banco: false, acciones: ['OBSERVAR', 'ANULAR'] });

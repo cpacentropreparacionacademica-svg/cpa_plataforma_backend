@@ -79,15 +79,17 @@ describe('Matricular genera su cobro', () => {
     expect(tres.status).toBeGreaterThanOrEqual(400);
   });
 
-  it('si el extracto de ese día ya está y el pago no, no se confirma', async () => {
+  it('si el extracto ya cubre los días en que debía llegar y no está, no se confirma', async () => {
     const { id_inscripcion } = await s.matricular(curso, await alumno(), { qr: '400', referencia_qr: 'QR-NO-LLEGO' });
     const dc = await s.dc(id_inscripcion);
     expect(dc.en_banco).toBeNull();
-    const [{ dia }] = await s.e.sql(`SELECT ($1::date + 1)::text AS dia`, [dc.fecha]);
+    const [{ dia }] = await s.e.sql(`SELECT ($1::date + 8)::text AS dia`, [dc.fecha]);
     fijarHoy(`${dia}T10:00:00-04:00`);
     try {
       const cuenta = await crearCuentaBancaria(s.e, s.contador, [QR]);
-      await subir(s.e, cuenta, csv([[dc.fecha, '5550001', 'OTRO ABONO', 10]]), s.contador);
+      await subir(s.e, cuenta, csv([[dc.fecha, '5550001', 'OTRO ABONO', 10]]), s.contador, {
+        hasta: (await s.e.sql(`SELECT ($1::date + 7)::text AS dia`, [dc.fecha]))[0].dia,
+      });
       const vista = await s.dc(id_inscripcion);
       expect(vista.en_banco).toBe(false);
       expect(vista.acciones).not.toContain('CONFIRMAR');
