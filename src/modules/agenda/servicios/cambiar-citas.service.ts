@@ -171,7 +171,10 @@ export class CambiarCitasService {
     if (tocada.version !== version && quedan.has(pasos[0].plan.fecha)) {
       throw regla('REGLA_NO_CUMPLIDA', 'saltar', 'Esa clase ya había empezado: cámbiala a ella sola.');
     }
-    return cambian;
+    const vacia = cambian.find(({ plan }) => !plan.alumnos.length);
+    if (!vacia) return cambian;
+    const mensaje = `La clase del ${vacia.plan.fecha.split('-').reverse().join('/')} se quedaría sin alumnos: sáltala o cancélala.`;
+    throw regla('REGLA_NO_CUMPLIDA', 'saltar', mensaje);
   }
 
   /** Convertir una cita suelta en serie: las clases que se suman a ella. */

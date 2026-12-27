@@ -110,8 +110,8 @@ it('tutor con otra clase abierta: espera, avisa una vez y empieza al cerrarse la
   const cierre = await s.actuar('tutor', primera, 'cerrar', { version: 2, alumnos });
   expect(cierre.status).toBe(200);
   await s.vuelta();
-  // Los minutos que se alargó la primera no se pagan dos veces.
-  expect(await s.estado(segunda)).toMatchObject({ estado: 'EN_CURSO', llegada: '16:10:00' });
+  // La primera termina a su hora programada y la segunda empieza a la suya: ningún minuto se paga dos veces.
+  expect(await s.estado(segunda)).toMatchObject({ estado: 'EN_CURSO', llegada: '16:00:00' });
   // Ya empezó: el pendiente deja de verse.
   expect(await s.tipos(s.coordinacion)).not.toContain('CLASE_NO_INICIO');
 });

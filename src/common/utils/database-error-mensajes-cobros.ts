@@ -13,6 +13,7 @@ export const MENSAJES_COBROS: Record<string, MensajeRestriccion> = {
   ck_declaracion_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_historial_inmutable: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_matricula_con_cobro: { code: 'MATRICULA_CON_COBRO', status: 409 },
+  ck_curso_con_clases: { code: 'CURSO_CON_CLASES', status: 409, field: 'estado_registro' },
   ck_sesion_liquidada: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },
   ck_clase_curso_cancelada: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_liquidacion_cerrada: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },

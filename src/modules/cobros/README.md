@@ -81,6 +81,8 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 
 Una sesión entra en la liquidación si se dictó: coordinación la marcó `Dictada`, o ya terminó y tiene al menos un alumno presente. Se paga por sus horas programadas, o las reales si se anotaron, con la tarifa del tutor en esa fecha (`liquidaciones/cursos-en-liquidacion.ts`). `vigente` impide pagarla dos veces, igual que a una clase.
 
+Lo que vale su hora queda fijo en `clase_curso_pago` al anotar la asistencia o marcarla dictada: cambiar después el pago del tutor no recalcula lo que ya dio. Si la clase pasa a otro tutor o a otra fecha, vale lo de ese tutor ese día.
+
 Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fechas, preparar responde `409 AJUSTES_EN_EL_PERIODO` hasta que se envía `confirma_ajustes: true`; una sesión ya pagada así se marca con `liquidaciones/cursos-pagados`.
 
 ## Reglas
@@ -98,7 +100,7 @@ Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fec
 - Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
 - Una clase cerrada tiene su declaración o no se cierra (`trg_exigir_declaracion`). Las que se cerraron antes de activar los cobros quedan observadas y en «por regularizar», con lo que se había enviado, hasta que se reenvían (`v_clase_sin_declarar`). Si su mes ya estaba cerrado se reenvían igual y se asientan con otra fecha contable.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
-- Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
+- Al tutor se le paga el tiempo programado de cada clase del calendario, en `segundos`; la que se anotó sin calendario, por su tiempo real. Solo se redondea el importe. La tarifa es la congelada en la cita.
 - Quien declaró no confirma, y nadie liquida lo suyo; aprobar y pagar la de otro sí puede hacerlo la misma persona. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
 - Quien trabaja en el centro y también es alumno no cobra, confirma, anula, prorroga ni rebaja lo suyo (`exigirNoSerAlumno`).
 - La clave de idempotencia reconoce el reintento de un envío; `exigirSinRepetir`, dos envíos del mismo documento con claves distintas. Un paquete, un cobro o una devolución igual a uno vigente de hace menos de 5 minutos responde 409 `YA_EXISTE` con `field: es_otra`; si de verdad es otro, se reenvía con `es_otra: true`.

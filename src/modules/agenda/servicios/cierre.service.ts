@@ -50,7 +50,8 @@ export class CierreService {
       const previo = await this.ultimo(turno, id, cita.estado === 'EN_CURSO' ? 'borrador' : 'enviado');
       const inicio = vista.hora_inicio_real;
       // Una falta o una cancelación observada no tuvo clase: no hay hora de fin que anotar.
-      const horaFin = vista.hora_fin_real ?? (inicio ? await this.horas.alAbrir(turno, id, inicio) : turno.ahora);
+      const abierta = !vista.hora_fin_real && inicio ? await this.horas.alAbrir(turno, id, inicio) : null;
+      const horaFin = vista.hora_fin_real ?? abierta?.fin ?? turno.ahora;
       const [{ id_cierre }] = (await manager.query(
         `INSERT INTO servicios_educativos.cita_cierre (id_cita, id_usuario, hora_fin, borrador)
          VALUES ($1, $2, $3, $4) RETURNING id_cierre::text`,
@@ -61,6 +62,7 @@ export class CierreService {
         version: cita.version,
         hora_inicio_real: vista.hora_inicio_real,
         hora_fin_real: horaFin,
+        propone_fin_programado: abierta?.programado ?? false,
         observacion: vista.declaracion?.observacion ?? vista.observacion,
         alumnos: vista.alumnos.map((alumno) => ({
           ...EN_BLANCO,
@@ -131,7 +133,7 @@ export class CierreService {
   }
 
   /**
-   * Reenvía lo declarado de una clase observada. Las horas reales no cambian. Una cancelación
+   * Reenvía lo declarado de una clase observada y, si hace falta, su hora de fin. Una cancelación
    * tardía también se corrige aquí: su cita sigue cancelada y solo cambia lo declarado.
    */
   corregir(sesion: SesionAgenda, id: string, cuerpo: EnLugar<CorregirAgendaDto>, solicitud: SolicitudIdempotente) {
@@ -144,10 +146,12 @@ export class CierreService {
       if ((await this.union.leer(turno.manager, [id])).has(id)) {
         await this.dictado.exigirPeriodoAbierto(turno, (vista.hora_inicio_real ?? cita.inicio).slice(0, 10));
       }
-      const fin = vista.hora_fin_real ?? cita.fin;
       const cancelada = cita.estado === 'CANCELADA';
       if (cancelada && !(await this.cargoObservado(turno, id))) throw sinTransicion(mensaje);
       this.dictado.exigirAlumnos(cita, cuerpo.alumnos);
+      const real = { inicio: vista.hora_inicio_real, fin: vista.hora_fin_real };
+      const corregida = await this.horas.alCorregir(turno, cita.id_clase, real, cuerpo);
+      const fin = corregida?.fin ?? vista.hora_fin_real ?? cita.fin;
       if (cancelada) return this.declarar(turno, id, fin, cuerpo, 'CANCELACION_TARDIA');
       await this.asistencia(turno, id, cuerpo.alumnos);
       if (nadieVino(cuerpo.alumnos)) {
@@ -157,8 +161,10 @@ export class CierreService {
       await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await turno.manager.query(
         `UPDATE servicios_educativos.cita
-            SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2 WHERE id_cita = $1`,
-        [id, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
+            SET estado = 'POR_CONFIRMAR', cerrada_por = $2, cerrada_motivo = $3, id_usuario_modificacion = $2,
+                fin_anotado = COALESCE(fin_anotado, $4), fin_correccion_motivo = COALESCE($5, fin_correccion_motivo)
+          WHERE id_cita = $1`,
+        [id, sesion.idPersona, cuerpo.motivo_en_lugar ?? null, corregida?.anotada, corregida?.motivo],
       );
       return this.declarar(turno, id, fin, cuerpo);
     });

@@ -66,7 +66,7 @@ export class GrupoSiguienteService {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'curso.no-repetir', solicitud, { id }, async ({ manager }) => {
       const curso = /^[1-9]\d{0,17}$/.test(id) ? await leerCurso(manager, id) : undefined;
-      if (!curso) throw noEncontrado('Ese curso ya no está disponible.');
+      if (!curso?.activo) throw noEncontrado('Ese curso ya no está disponible.');
       await manager.query(
         `UPDATE servicios_educativos.curso_version SET no_repetir_en = now(), no_repetir_por = $2, id_usuario_modificacion = $2
           WHERE id_curso_version = $1 AND no_repetir_en IS NULL`,

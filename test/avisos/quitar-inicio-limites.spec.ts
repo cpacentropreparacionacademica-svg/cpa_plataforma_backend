@@ -4,17 +4,16 @@ import { claseQueInicioSola } from './inicio-solo';
 
 jest.setTimeout(300000);
 
-/** Cuando el tutor sí la dio, quitar el inicio no le quita su clase. */
+/** Quitar el inicio con el cierre abierto, a la vez que el tutor cierra o pasada su hora. */
 const { s, f, sola, cambiar, cancelar, deshacer, clases } = claseQueInicioSola('quitar_inicio_limites');
 
 describe('Con el cierre', () => {
-  it('empezado por el tutor: ya no se cancela ni se cambia', async () => {
+  it('empezado por el tutor: se cancela igual, y él ya no la cierra', async () => {
     const cita = await sola();
     expect((await s.actuar('tutor', cita, 'cierre', {})).status).toBeLessThan(300);
-    expect((await cancelar(cita)).body.error.code).toBe('CIERRE_EMPEZADO');
-    expect((await cambiar(cita, { id_tutor: s.tutorBeto })).body.error.code).toBe('CIERRE_EMPEZADO');
-    const vista = await s.e.ok('get', `agenda/citas/${cita.id_cita}`, undefined, { usuario: s.coordinacion });
-    expect(vista.acciones).not.toContain('CANCELAR');
+    expect((await cancelar(cita)).status).toBe(200);
+    const cierre = await s.actuar('tutor', cita, 'cerrar', { version: 2, alumnos: [pago(s.alumnos[0])] });
+    expect([cierre.status, cierre.body.error.code]).toEqual([409, 'VERSION_DESACTUALIZADA']);
   });
 
   it('abierto por coordinación, por mirar: no impide nada y no deja rastro en el cierre de después', async () => {
@@ -43,7 +42,7 @@ describe('Con el cierre', () => {
     expect((await cancelar(cita)).status).toBe(200);
   });
 
-  it('el tutor lo abre justo cuando coordinación cancela: gana uno, entero', async () => {
+  it('el tutor lo abre justo cuando coordinación cancela: queda cancelada y sin cierre', async () => {
     const abrir = (cita: Fila) => s.actuar('tutor', cita, 'cierre', {});
     for (const primero of ['tutor', 'coordinación']) {
       const cita = await sola(primero === 'tutor' ? {} : { id_aula: s.aula2, alumnos: [s.alumnos[1]] });
@@ -51,14 +50,14 @@ describe('Con el cierre', () => {
         primero === 'tutor'
           ? await Promise.all([abrir(cita), cancelar(cita)])
           : (await Promise.all([cancelar(cita), abrir(cita)])).reverse();
-      const abrio = apertura.status < 300;
-      expect(cancelacion.status).toBe(abrio ? 409 : 200);
-      expect((await s.estado(cita)).estado).toBe(abrio ? 'EN_CURSO' : 'CANCELADA');
+      expect([200, 201, 409]).toContain(apertura.status);
+      expect(cancelacion.status).toBe(200);
+      expect((await s.estado(cita)).estado).toBe('CANCELADA');
       const [{ cierres }] = await s.e.sql(
         `SELECT COUNT(*)::int AS cierres FROM servicios_educativos.cita_cierre WHERE id_cita = $1`,
         [cita.id_cita],
       );
-      expect(cierres).toBe(abrio ? 1 : 0);
+      expect(cierres).toBe(0);
       // La siguiente vuelta del bucle usa otro día, con el tutor libre.
       f.dia = new Date(Date.parse(f.dia) + 86_400_000).toISOString().slice(0, 10);
       await s.reloj(`${f.dia}T08:00:00`);

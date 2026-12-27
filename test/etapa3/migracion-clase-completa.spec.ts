@@ -30,7 +30,7 @@ const DATOS = `
   SELECT id_tree, 90, '2026-01-01' FROM servicios_educativos.materia_tree WHERE nombre = 'Dibujo' AND subtema = 'Sombras';
   INSERT INTO seguridad.sesion (id_persona, tipo_login, esta_activa) VALUES (990001, 'PASSWORD', true)`;
 
-const LEER = `SELECT 'cita' AS t, to_jsonb(x) - 'nota' AS fila FROM servicios_educativos.cita x
+const LEER = `SELECT 'cita' AS t, to_jsonb(x) - 'nota' - 'inicio_quitado' AS fila FROM servicios_educativos.cita x
   UNION ALL SELECT 'serie', to_jsonb(x) - 'cada_semanas' - 'termina_tras' FROM servicios_educativos.cita_serie x
   UNION ALL SELECT 'aviso', to_jsonb(x) FROM servicios_educativos.aviso x
   UNION ALL SELECT 'sesion', to_jsonb(x) FROM seguridad.sesion x

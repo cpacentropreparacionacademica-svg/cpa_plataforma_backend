@@ -65,12 +65,12 @@ export async function leerSesiones(db: Db, idCurso: string, bloquear = false): P
   );
 }
 
+/** También de un curso dado de baja: sus clases por dar ocupan el calendario y hay que poder cancelarlas. */
 export async function cursoDeSesion(db: Db, id: string): Promise<string | undefined> {
   const [fila] = /^[1-9]\d{0,17}$/.test(id)
     ? ((await db.query(
-        `SELECT cc.id_curso_version::text AS id FROM servicios_educativos.clase_curso cc
-           JOIN servicios_educativos.curso_version cv USING (id_curso_version)
-          WHERE cc.id_clase_curso = $1 AND cc.estado_registro IS NOT FALSE AND cv.estado_registro IS NOT FALSE`,
+        `SELECT id_curso_version::text AS id FROM servicios_educativos.clase_curso
+          WHERE id_clase_curso = $1 AND estado_registro IS NOT FALSE`,
         [id],
       )) as Array<{ id: string }>)
     : [];

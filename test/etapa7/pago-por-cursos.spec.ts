@@ -62,25 +62,25 @@ it('solo entra lo dictado: con asistencia, o marcado por coordinación', async (
   });
 });
 
-it('usa la tarifa propia del tutor si la tiene', async () => {
+it('cambiar la tarifa del tutor no mueve lo ya dado', async () => {
   await s.e.sql(`UPDATE persona.persona_tutor SET pago_por_hora = 30 WHERE id_tutor = $1`, [s.tutorAna]);
   const p = await previa();
-  expect(p.clases.map(({ importe }: Fila) => importe)).toEqual(['60.00', '60.00']);
+  expect(p.clases.map(({ importe }: Fila) => importe)).toEqual(['50.00', '50.00']);
 });
 
 it('el cierre anual lo advierte con su monto', async () => {
   const { PUNTOS } = await import('../../src/modules/contabilidad/gestion/control.puntos');
   const punto = PUNTOS.find(({ codigo }) => codigo === 'CLASES_SIN_LIQUIDAR');
   const [fila] = await s.e.sql(punto!.sql, ['2027-01-01', '2027-12-31']);
-  expect([punto!.nivel, fila.cantidad, Number(fila.importe)]).toEqual(['ADVIERTE', 2, 120]);
-  expect(fila.ejemplos[0]).toMatch(/2 clases, Bs 120\.00/);
+  expect([punto!.nivel, fila.cantidad, Number(fila.importe)]).toEqual(['ADVIERTE', 2, 100]);
+  expect(fila.ejemplos[0]).toMatch(/2 clases, Bs 100\.00/);
 });
 
 it('dos contadores a la vez la pagan una sola vez, y liquidada no se mueve', async () => {
   const dos = await Promise.all([preparar(), preparar({}, s.contador2)]);
   expect(dos.map(({ status }) => status).sort()).toEqual([201, 409]);
   const liquidacion = dos.find(({ status }) => status === 201)!.body.data;
-  expect(liquidacion).toMatchObject({ subtotal: '120.00', total: '120.00' });
+  expect(liquidacion).toMatchObject({ subtotal: '100.00', total: '100.00' });
   expect(liquidacion.clases[0]).toMatchObject({
     concepto: 'CURSO',
     id_clase_curso: sesiones[0],
@@ -110,7 +110,7 @@ it('dos contadores a la vez la pagan una sola vez, y liquidada no se mueve', asy
   // Anular todo devuelve las horas a pendientes.
   await s.contaOk(`liquidaciones/${id}/anular`, { motivo: 'Error' });
   await s.contaOk(`liquidaciones/${id}/anular`, { motivo: 'Error' });
-  expect((await previa()).subtotal).toBe('120.00');
+  expect((await previa()).subtotal).toBe('100.00');
 });
 
 it('si hubo un ajuste a mano en el periodo, avisa y deja anotar lo ya pagado', async () => {
@@ -139,12 +139,12 @@ it('si hubo un ajuste a mano en el periodo, avisa y deja anotar lo ya pagado', a
   const dos = await Promise.all([marcar('cursos-pagados'), marcar('cursos-pagados', s.contador2)]);
   expect(dos.map((r) => r.status).sort()).toEqual([200, 409]);
   const despues = await previa();
-  expect(despues).toMatchObject({ subtotal: '60.00', cursos_pagados_aparte: [{ id_clase_curso: sesiones[0] }] });
+  expect(despues).toMatchObject({ subtotal: '50.00', cursos_pagados_aparte: [{ id_clase_curso: sesiones[0] }] });
   expect((await marcar('cursos-por-pagar')).status).toBe(200);
   expect((await previa()).clases).toHaveLength(2);
 
   const confirma = await preparar({ confirma_ajustes: true });
-  expect([confirma.status, confirma.body.data?.subtotal]).toEqual([201, '120.00']);
+  expect([confirma.status, confirma.body.data?.subtotal]).toEqual([201, '100.00']);
 });
 
 it('repetir el envío no prepara otra', async () => {
