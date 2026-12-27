@@ -2,6 +2,7 @@ import type { Fila } from '../etapa1/entorno';
 import { crearUsuario } from '../etapa2/personas';
 import { clave, LUNES } from '../etapa3/agenda';
 import { error } from '../etapa4/cobros';
+import { leerCsv } from '../cobranza/cobranza';
 import { abrirVentanilla, HORAS, Ventanilla } from './ventanilla';
 
 jest.setTimeout(240000);
@@ -208,11 +209,9 @@ describe('Quién debe', () => {
       usuario: s.contador,
     });
     expect(csv.headers['content-type']).toContain('text/csv');
-    const filas = csv.text.replace('\uFEFF', '').trim().split('\r\n');
-    expect(filas).toHaveLength(2);
-    expect(filas[1]).toContain('"70000001"');
+    const { filas } = leerCsv(csv.text);
     // Una hoja de cálculo no debe ejecutar un nombre.
-    expect(filas[1]).toContain(`"'=Mamá De Prueba"`);
+    expect(filas).toMatchObject([{ telefono: '70000001', responsable: `'=Mamá De Prueba`, saldo: '55.00' }]);
     expect((await s.e.llamar('get', 'contabilidad/deudas/exportar', undefined, { usuario: s.cajero })).status).toBe(
       403,
     );

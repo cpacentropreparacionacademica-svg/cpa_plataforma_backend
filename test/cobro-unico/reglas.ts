@@ -24,6 +24,11 @@ export const REGLAS: Record<string, string> = {
     SELECT c.numero, c.qr FROM contabilidad.cobro_caja c
       LEFT JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY 1) p ON p.documento = c.numero
      WHERE COALESCE(p.importe, 0) <> CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.qr END`,
+  'una deuda anterior al sistema no llega a ingresos': `
+    SELECT c.numero FROM contabilidad.cobro_caja c JOIN contabilidad.cobro_caja_renglon r USING (id_cobro, version)
+     WHERE c.id_transaccion IS NOT NULL AND r.clase_cargo = 'ANTERIOR' GROUP BY c.id_cobro
+    HAVING SUM(r.importe) <> (SELECT COALESCE(SUM(m.haber), 0) FROM contabilidad.transaccion_movimiento_cuenta m
+       WHERE m.id_transaccion = c.id_transaccion AND m.id_cuenta = (SELECT id_cuenta FROM contabilidad.configuracion_cuenta_operativa WHERE codigo = 'SALDO_ANTERIOR_CXC'))`,
   'de una deuda castigada no se cobra más de lo castigado': `
     SELECT g.numero FROM contabilidad.castigo_deuda g JOIN contabilidad.cobro_caja_renglon r USING (id_castigo)
       JOIN contabilidad.cobro_caja c ON c.id_cobro = r.id_cobro AND c.version = r.version

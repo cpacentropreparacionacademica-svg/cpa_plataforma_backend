@@ -1,0 +1,159 @@
+import type { Fila } from '../etapa1/entorno';
+import { abrirVentanilla, HORAS, Ventanilla } from '../cobro-unico/ventanilla';
+import { ANTERIOR, deudaAnterior, leerCsv } from './cobranza';
+
+jest.setTimeout(240000);
+
+let s: Ventanilla;
+beforeEach(async () => {
+  s = await abrirVentanilla('cobranza_reporte');
+});
+afterEach(async () => {
+  await s?.cuadra().finally(() => s.e.cerrar());
+});
+
+const exportar = async (filtro = '') => {
+  const { text, status } = await s.e.llamar('get', `contabilidad/deudas/exportar${filtro}`, undefined, {
+    usuario: s.contador,
+  });
+  expect(status).toBe(200);
+  return leerCsv(text);
+};
+const cts = (importe: string) => Math.round(Number(importe) * 100);
+
+/** Deudas de cada tramo, un pago y una rebaja sin check, algo sin check y un saldo a favor. */
+async function preparar() {
+  const vieja = await deudaAnterior(s, s.a, '300.00', '2026-10-01');
+  await deudaAnterior(s, s.b, '80.00', '2027-01-20');
+  await s.deber(s.a, HORAS[0]);
+  const renglon = {
+    tipo: 'DEUDA',
+    id_partida: vieja.id_partida,
+    importe: '40.00',
+    rebaja: { importe: '5.00', motivo: 'Hermanos' },
+  };
+  await s.cobrarOk({ id_estudiante: s.a, renglones: [renglon], efectivo: '40.00' });
+  await s.cobrarOk(
+    { id_estudiante: s.b, renglones: [{ ...ANTERIOR, importe: '70.00' }], efectivo: '10.00', debe: '60.00' },
+    s.contador2,
+  );
+  const anticipo = { id_estudiante: s.b, renglones: [{ tipo: 'ANTICIPO', importe: '25.00' }], efectivo: '25.00' };
+  expect((await s.revisar((await s.cobrarOk(anticipo)).id)).status).toBe(200);
+  await s.conta(`deudas/${s.a}/gestiones`, {
+    ...{ medio: 'LLAMADA', resultado: 'PROMETIO', promesa_fecha: '2027-03-05', promesa_importe: '100.00' },
+  });
+}
+
+it('documento por documento, y su resumen cuadra con la pantalla y con el mayor', async () => {
+  await preparar();
+  const { titulos, filas, resumen } = await exportar('?orden=antiguedad');
+  for (const campo of [
+    'alumno',
+    'telefono',
+    'responsable',
+    'telefono_responsable',
+    'documento',
+    'concepto',
+    'fecha',
+    'dias',
+    'total',
+    'pagado',
+    'saldo',
+    'tramo',
+    'ultimo_pago',
+    'ultima_gestion',
+    'promesa',
+  ]) {
+    expect(titulos).toContain(campo);
+  }
+  expect(filas).toMatchObject([
+    {
+      ...{ concepto: 'Clases de diciembre', fecha: '2026-10-01', dias: '151', total: '300.00', pagado: '0.00' },
+      ...{ por_revisar_pagado: '40.00', por_revisar_rebajado: '5.00', saldo: '255.00', tramo: 'Más de 90 días' },
+      ...{ ultimo_pago: '2027-03-01', ultima_gestion: '2027-03-01', promesa: '2027-03-05', estado_promesa: 'VIGENTE' },
+    },
+    { dias: '0', total: '105.00', saldo: '105.00', tramo: 'De 0 a 30 días' },
+    { fecha: '2027-01-20', saldo: '80.00', tramo: 'De 31 a 60 días' },
+    // Pagó Bs 10 de este: queda debiendo 60 y todavía no está en los libros.
+    { total: '70.00', pagado: '10.00', saldo: '60.00', tramo: 'Por revisar' },
+  ]);
+  for (const { total, pagado, por_revisar_pagado, por_revisar_rebajado, saldo } of filas) {
+    expect(cts(pagado) + cts(por_revisar_pagado) + cts(por_revisar_rebajado) + cts(saldo)).toBe(cts(total));
+  }
+  const { totales, libros } = await s.leer('deudas');
+  expect(totales).toMatchObject({ debe: '440.00', debe_por_revisar: '60.00', a_favor: '25.00', saldo: '415.00' });
+  expect(resumen.get('Total por cobrar')).toEqual(['3', totales.debe]);
+  expect(resumen.get('De 0 a 30 días')).toEqual(['1', totales.de_0_a_30]);
+  expect(resumen.get('De 31 a 60 días')).toEqual(['1', totales.de_31_a_60]);
+  expect(resumen.get('De 61 a 90 días')).toEqual(['0', '0.00']);
+  expect(resumen.get('Más de 90 días')).toEqual(['1', totales.mas_de_90]);
+  expect(resumen.get('Quedó debiendo, por revisar (no está en los libros)')).toEqual(['1', '60.00']);
+  // Con el mayor, sumado aquí aparte.
+  const [{ mayor, de_alumnos }] = await s.e.sql(
+    `SELECT SUM(m.debe - m.haber)::numeric(14,2)::text AS mayor, SUM(m.debe - m.haber) FILTER (WHERE c.codigo ~ 'E[0-9]+$')::numeric(14,2)::text AS de_alumnos
+       FROM contabilidad.transaccion_movimiento_cuenta m JOIN contabilidad.cuenta c USING (id_cuenta) WHERE c.codigo LIKE '1.1.02.01.%'`,
+  );
+  expect(libros).toMatchObject({ total: mayor, de_alumnos, por_cobrar: '440.00', por_revisar: '45.00', cuadra: true });
+  expect(cts(libros.de_alumnos) + cts(libros.sin_alumno)).toBe(cts(mayor));
+  expect(resumen.get('Sin alumno asignado')).toEqual(['', libros.sin_alumno]);
+  expect(resumen.get('Total en el mayor')).toEqual(['', mayor]);
+  const descargas = await s.e.sql(`SELECT 1 FROM seguridad.auditoria WHERE accion = 'EXPORTAR'`);
+  expect(descargas).toHaveLength(1);
+});
+
+it('con un filtro, el resumen es de lo que se descargó y lo demás sigue diciendo todo', async () => {
+  await preparar();
+  const { filas, resumen } = await exportar('?tramo=de_31_a_60');
+  expect(filas.map(({ saldo }) => saldo)).toEqual(['80.00', '60.00']);
+  expect(resumen.get('Total por cobrar')).toEqual(['1', '80.00']);
+  expect(resumen.get('Más de 90 días')).toEqual(['0', '0.00']);
+  expect(resumen.get('Por cobrar')).toEqual(['', '440.00']);
+  expect((await exportar('?search=nadie-se-llama-asi')).filas).toEqual([]);
+});
+
+it('una deuda sin check no se castiga ni se cobra, y su estado de cuenta la muestra aparte', async () => {
+  await preparar();
+  const [{ id }] = await s.e.sql(
+    `SELECT id_partida::text AS id FROM contabilidad.partida_abierta WHERE id_estudiante = $1 AND entidad_tipo = 'ESTUDIANTE_CXC'`,
+    [s.b],
+  );
+  const partidas = [{ id_partida: id, importe: '80.01' }];
+  expect((await s.conta('castigos', { id_estudiante: s.b, partidas, motivo: 'No paga' })).status).toBe(422);
+  const hoja = await s.leer(`deudas/${s.b}/estado-de-cuenta`);
+  expect(hoja).toMatchObject({
+    debe: '80.00',
+    debe_por_revisar: '60.00',
+    // Con lo que tiene a favor: 80 menos 25.
+    ...{ saldo_final: '55.00', saldo_a_favor: { disponible: '25.00' } },
+    hasta: '2027-03-01',
+    desde: null,
+  });
+});
+
+it('el estado de cuenta entre dos fechas parte del saldo anterior y suma lo que pasó', async () => {
+  await s.deber(s.a, { ...HORAS[0], fecha: '2027-03-01' });
+  await s.deber(s.a, { ...HORAS[0], fecha: '2027-03-03' }, '55.00');
+  await s.reloj('2027-03-10T09:00:00');
+  const { pendientes } = await s.leer(`deudas/${s.a}`);
+  const pago = {
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'DEUDA', id_partida: pendientes[0].id, importe: '30.00' }],
+    efectivo: '30.00',
+  };
+  expect((await s.revisar((await s.cobrarOk(pago)).id)).status).toBe(200);
+  const hoja = (filtro: string) => s.leer(`deudas/${s.a}/estado-de-cuenta${filtro}`);
+  const todo = await hoja('');
+  expect(todo).toMatchObject({ alumno: { id: s.a }, saldo_anterior: '0.00', saldo_final: '130.00', debe: '130.00' });
+  const tramo = await hoja('?desde=2027-03-02&hasta=2027-03-05');
+  expect(tramo).toMatchObject({ saldo_anterior: '105.00', saldo_final: '160.00', debe: '130.00' });
+  for (const { saldo_anterior, cargos, abonos, saldo_final } of [todo, tramo, await hoja('?desde=2027-03-04')]) {
+    expect(cts(saldo_anterior) + cts(cargos) - cts(abonos)).toBe(cts(saldo_final));
+  }
+  expect(tramo.movimientos.every(({ fecha }: Fila) => fecha === '2027-03-03')).toBe(true);
+  for (const malo of ['?desde=2027-03-05&hasta=2027-03-02', '?desde=x', '?otro=1']) {
+    const { status } = await s.e.llamar('get', `contabilidad/deudas/${s.a}/estado-de-cuenta${malo}`, undefined, {
+      usuario: s.contador,
+    });
+    expect([malo, status]).toEqual([malo, 400]);
+  }
+});
