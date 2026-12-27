@@ -38,7 +38,7 @@ interface Resuelto {
  * Cobrar en ventanilla. No se asienta nada: lo cobrado queda apartado hasta el check de contabilidad.
  *
  * Orden de los bloqueos, siempre el mismo: turno de la agenda, el cobro, el alumno, los productos por id,
- * las series de números, los pagos por QR.
+ * el periodo, las series de números, los pagos por QR.
  */
 @Injectable()
 export class CobroCajaService {
@@ -106,13 +106,13 @@ export class CobroCajaService {
       const alumno = cuerpo.id_estudiante ?? null;
       await this.tomarTurno(manager, cuerpo);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
-      // Mejor enterarse al cobrar que cuando contabilidad quiera dar el check.
-      await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fecha]);
       if (alumno) {
         await this.exigirAlumno(manager, sesion, alumno);
         await bloquearAlumnos(manager, [alumno]);
       }
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha });
+      // Mejor enterarse al cobrar que cuando contabilidad quiera dar el check.
+      await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fecha]);
       if (alumno) {
         await exigirSinRepetir(manager, 'COBRO', cuerpo.es_otra, [
           ...[alumno, fecha, aImporte(total), aImporte(pago.efectivo), aImporte(pago.qr), aImporte(pago.aFavor)],

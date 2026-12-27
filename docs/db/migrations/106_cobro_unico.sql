@@ -460,6 +460,20 @@ CREATE CONSTRAINT TRIGGER trg_cobro_sigue_a_su_asiento AFTER INSERT ON contabili
 
 -- ── Historial y auditoría ────────────────────────────────────────────────────────────────
 
+-- Cuelgan de clases y de deudas: vaciar esas en una base que todavía no tiene cobros no pierde nada.
+CREATE OR REPLACE FUNCTION contabilidad.fn_impedir_vaciado_con_filas()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_hay boolean;
+BEGIN
+  EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I)', TG_TABLE_SCHEMA, TG_TABLE_NAME) INTO v_hay;
+  IF v_hay THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_documento_contabilizado',
+      MESSAGE = format('La tabla %s.%s guarda documentos contabilizados y no se vacía.', TG_TABLE_SCHEMA, TG_TABLE_NAME);
+  END IF;
+  RETURN NULL;
+END $fn$;
+
 DO $do$
 DECLARE
   t text;
@@ -470,12 +484,22 @@ BEGIN
   END LOOP;
   FOREACH t IN ARRAY ARRAY['cobro_caja', 'cobro_caja_renglon', 'cobro_caja_evento', 'rebaja_deuda', 'castigo_deuda', 'castigo_deuda_detalle'] LOOP
     EXECUTE format('CREATE OR REPLACE TRIGGER trg_impedir_vaciado BEFORE TRUNCATE ON contabilidad.%I '
-      || 'FOR EACH STATEMENT EXECUTE FUNCTION contabilidad.fn_impedir_vaciado()', t);
+      || 'FOR EACH STATEMENT EXECUTE FUNCTION contabilidad.fn_impedir_vaciado_con_filas()', t);
     PERFORM seguridad.fn_auditar_tabla(format('contabilidad.%I', t)::regclass);
   END LOOP;
 END $do$;
 
 -- ── Cuentas ──────────────────────────────────────────────────────────────────────────────
+
+-- Las dos vienen en el plan sin usar: se activan una sola vez. Si el contador ya eligió otras, no se tocan.
+UPDATE contabilidad.grupo_cuenta g SET estado_registro = 'Activo'
+  FROM (VALUES ('5.13', 'INCOBRABLES'), ('4.5', 'RECUPERACION_INCOBRABLES')) AS v(grupo, llave)
+ WHERE g.codigo = v.grupo AND g.estado_registro <> 'Activo'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.configuracion_cuenta_operativa o WHERE o.codigo = v.llave);
+UPDATE contabilidad.cuenta c SET estado_registro = 'Activo'
+  FROM (VALUES ('5.13.004', 'INCOBRABLES'), ('4.5.004', 'RECUPERACION_INCOBRABLES')) AS v(cuenta, llave)
+ WHERE c.codigo = v.cuenta AND c.estado_registro <> 'Activo'
+   AND NOT EXISTS (SELECT 1 FROM contabilidad.configuracion_cuenta_operativa o WHERE o.codigo = v.llave);
 
 INSERT INTO contabilidad.configuracion_cuenta_operativa (codigo, nombre, descripcion, id_cuenta, es_obligatoria, por_confirmar)
 SELECT v.codigo, v.nombre, v.descripcion, c.id_cuenta, true, true
