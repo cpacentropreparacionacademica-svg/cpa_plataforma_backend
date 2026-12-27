@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { GUARDAR, INSTANTE, POR_AVISAR, RETIRAR, VIGENTES } from './avisos.sql';
+import { guardarPromesa, promesasPorAvisar, RETIRAR_PROMESAS } from './promesas';
 import { enlaceDe, PorAvisar, redactar } from './textos';
 
 const SE_GUARDAN = "interval '90 days'";
@@ -20,6 +21,7 @@ export class GenerarAvisosService {
    */
   async corregir(): Promise<void> {
     await this.dataSource.query(RETIRAR);
+    await this.dataSource.query(RETIRAR_PROMESAS);
     for (const aviso of (await this.dataSource.query(VIGENTES)) as Vigente[]) {
       const { titulo, texto } = redactar(aviso);
       const enlace = enlaceDe(aviso);
@@ -37,6 +39,10 @@ export class GenerarAvisosService {
       if (!seguir()) break;
       if (await this.guardar(aviso)) creados += 1;
     }
+    for (const promesa of await promesasPorAvisar(this.dataSource)) {
+      if (!seguir()) break;
+      if (await this.intentar('PROMESA_VENCE', () => guardarPromesa(this.dataSource, promesa))) creados += 1;
+    }
     return creados;
   }
 
@@ -46,14 +52,20 @@ export class GenerarAvisosService {
   }
 
   /** Una sola sentencia por aviso: si uno falla, los demás salen y ese se intenta en la vuelta siguiente. */
-  private async guardar(aviso: PorAvisar): Promise<boolean> {
+  private guardar(aviso: PorAvisar): Promise<boolean> {
     const { titulo, texto } = redactar(aviso);
     const { id_persona, tipo, vence, hora, clases } = aviso;
-    try {
-      await this.dataSource.query(GUARDAR, [
+    return this.intentar(tipo, () =>
+      this.dataSource.query(GUARDAR, [
         ...[id_persona, tipo, titulo, texto, enlaceDe(aviso)],
         ...[vence, hora, JSON.stringify(clases)],
-      ]);
+      ]),
+    );
+  }
+
+  private async intentar(tipo: string, escribir: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await escribir();
       return true;
     } catch (error) {
       // Repetido: otro servidor lo escribió en este instante. Es lo que se quería.

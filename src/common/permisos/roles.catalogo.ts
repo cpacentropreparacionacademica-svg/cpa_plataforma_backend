@@ -53,6 +53,8 @@ const DOCUMENTOS_CONTABLES = [
 ];
 /** Lo que declaran los tutores, paquetes, deudas y su cuadre. Mover dinero es solo del contador. */
 const COBRANZA = ['CUADRE', 'DECLARACION', 'DEUDA_ALUMNO', 'PAQUETE'].map((que) => `CONTABILIDAD.${que}.READ`);
+/** Dejar algo por cobrar fuera del catálogo y anotar a quién se llamó. */
+const SEGUIR_DEUDAS = ['CAJA.CARGO.CREAR', 'CONTABILIDAD.COBRANZA.GESTIONAR'];
 /** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
   'CAJA.COBRO.REGISTRAR',
@@ -110,6 +112,7 @@ const ADMINISTRACION = unir(
   CONDICIONES,
   ['SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR'],
   CAJA,
+  SEGUIR_DEUDAS,
   USUARIOS,
   REPORTES_CONTABLES,
   COBRANZA,
@@ -128,6 +131,7 @@ const CONTADOR = unir(
   sin(modulo('VCE', 'CONTABILIDAD', 'DEUDA'), ...crud('CE', 'CONTABILIDAD.TRANSACCION_VENTA')),
   // Nadie revisa su propia caja ni le da el check a lo que cobró: lo impide cada documento.
   ['CIERRES.REVISAR', 'CIERRES.VER', 'COBRO.REGISTRAR', 'COBRO.VER'].map((que) => `CAJA.${que}`),
+  SEGUIR_DEUDAS,
   ['CASTIGO.PROPONER', 'CONCILIACION.GESTIONAR', 'CONCILIACION.READ', 'GESTION.CERRAR', 'GESTION.GESTIONAR'].map(
     deContabilidad,
   ),
@@ -151,20 +155,14 @@ const CONTADOR = unir(
 
 const ALMACEN = unir(modulo('VCE', 'INVENTARIO'), crud('V', 'CONTABILIDAD.CUENTA', 'PERSONAS.PROVEEDOR'));
 
-const operativo = (codigo: string, nombre: string, descripcion: string, permisos: string[]): RolCatalogo => ({
-  codigo,
-  nombre,
-  descripcion,
-  clase: 'OPERATIVO',
-  permisos: unir(permisos),
-});
-const heredado = (codigo: string, nombre: string, descripcion: string, permisos: string[]): RolCatalogo => ({
-  codigo,
-  nombre,
-  descripcion,
-  clase: 'HEREDADO',
-  permisos: unir(permisos),
-});
+const rol =
+  (clase: ClaseRol) =>
+  (codigo: string, nombre: string, descripcion: string, permisos: string[]): RolCatalogo => ({
+    ...{ codigo, nombre, descripcion, clase },
+    permisos: unir(permisos),
+  });
+const operativo = rol('OPERATIVO');
+const heredado = rol('HEREDADO');
 
 export const ROLES: readonly RolCatalogo[] = [
   operativo(
@@ -179,12 +177,10 @@ export const ROLES: readonly RolCatalogo[] = [
     'Personas, accesos, horarios, inventario y tienda. Ve la contabilidad sin modificarla.',
     ADMINISTRACION,
   ),
-  operativo(
-    'COORDINADOR_ACADEMICO',
-    'Coordinación',
-    'Estudiantes, cursos, clases y horarios de todos los tutores.',
-    COORDINACION,
-  ),
+  operativo('COORDINADOR_ACADEMICO', 'Coordinación', 'Estudiantes, cursos, clases y horarios de todos los tutores.', [
+    ...COORDINACION,
+    'CONTABILIDAD.COBRANZA.GESTIONAR',
+  ]),
   operativo('TUTOR_DOCENTE', 'Tutor', 'Solo sus clases, horarios, estudiantes y pagos.', TUTOR),
   operativo(
     'CONTADOR',

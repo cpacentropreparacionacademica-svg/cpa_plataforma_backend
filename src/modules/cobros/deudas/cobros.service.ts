@@ -71,9 +71,12 @@ export class CobrosService {
         await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
       ).filter(({ saldo }) => !saldo.startsWith('-') && aCentavos(saldo) > 0);
       const elegidas = this.repartir(cuerpo, pendientes, { total, queda, aFavor });
-      const reciente = pendientes.filter(({ id }) => elegidas[id]).at(-1);
-      if (reciente && fecha < reciente.fecha) {
-        throw regla('FECHA_INVALIDA', 'fecha', `El pago no puede ser anterior a la deuda (${reciente.fecha}).`);
+      const reciente = pendientes
+        .flatMap(({ id, fecha_contable }) => (elegidas[id] ? fecha_contable : []))
+        .sort()
+        .at(-1);
+      if (reciente && fecha < reciente) {
+        throw regla('FECHA_INVALIDA', 'fecha', `El pago no puede ser anterior a la deuda (${reciente}).`);
       }
 
       if (esAlumno) await exigirSaldoAFavor(manager, { idEstudiante: deudor.id, fecha }, aFavor);

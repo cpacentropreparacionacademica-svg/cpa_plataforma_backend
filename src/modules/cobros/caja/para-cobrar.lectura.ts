@@ -6,7 +6,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
-import { DOCUMENTO } from '../deudas/deudas.lectura';
+import { DE_COBRO, DESDE, DOCUMENTO, porRevisarDe } from '../deudas/deudas.lectura';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 
 const HOY = `${AHORA}::date`;
@@ -60,13 +60,13 @@ export class ParaCobrarLectura {
       [exigirId(id, que)],
     )) as Array<{ id: string; nombre: string; codigo: string | null }>;
     if (!alumno) throw noEncontrado(que);
-    const [filas, castigadas, [aFavor], clases, paquetes] = await Promise.all([
+    const [filas, castigadas, [aFavor], clases, paquetes, porRevisar] = await Promise.all([
       this.db.query(
-        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
+        `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, t.glosa, '') AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
                 p.importe::numeric(12,2)::text AS total, ${LIBRE}::numeric(12,2)::text AS saldo,
                 contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar
-           FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
-          WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = $1 AND p.saldo > 0 ORDER BY p.fecha, p.id_partida`,
+           FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion) ${DE_COBRO}
+          WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = $1 AND p.saldo > 0 ORDER BY 4, p.id_partida`,
         [id],
       ) as Promise<Pendiente[]>,
       this.db.query(
@@ -97,6 +97,7 @@ export class ParaCobrarLectura {
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,
         [id],
       ) as Promise<unknown[]>,
+      porRevisarDe(this.db, id),
     ]);
     const hoy = await hoyDe(this.db);
     const pendientes = [];
@@ -108,6 +109,9 @@ export class ParaCobrarLectura {
       alumno,
       debe: aImporte(filas.reduce((suma, { saldo }) => suma + aCentavos(saldo), 0)),
       pendientes,
+      // Quedó debiendo en un cobro sin check: se ve, pero se paga cuando esté en los libros.
+      debe_por_revisar: aImporte(porRevisar.reduce((suma, { debe }) => suma + aCentavos(debe), 0)),
+      deudas_por_revisar: porRevisar,
       castigadas,
       saldo_a_favor: aFavor,
       clases,
