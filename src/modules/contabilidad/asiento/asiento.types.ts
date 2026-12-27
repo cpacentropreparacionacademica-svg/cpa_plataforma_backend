@@ -50,4 +50,6 @@ export interface AnularBody {
   /** De qué caja sale lo que se devuelve en efectivo, o por qué no salió de una. */
   caja?: unknown;
   fuera_de_caja?: unknown;
+  /** Lo pagado por QR queda a favor del alumno en vez de soltarse. */
+  qr_a_favor?: unknown;
 }

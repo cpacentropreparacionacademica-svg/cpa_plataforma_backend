@@ -6,16 +6,32 @@ import { crearCursos, Cursos } from './cursos';
 jest.setTimeout(240000);
 
 let s: Cursos;
+let curso: string;
 const alumno = async () => String(await crearEstudiante(s.e));
 beforeAll(async () => {
   s = await crearCursos('matricula_mes_cerrado');
+  curso = await s.curso();
 });
 afterEach(() => s.cuadra().finally(() => jest.useRealTimers()));
 afterAll(() => s?.e.cerrar());
 
+it('al anular, lo pagado por QR puede quedar a su favor, con el check de otra persona', async () => {
+  const id = await alumno();
+  const pago = { qr: '300', referencia_qr: 'QR-ANULA-1', efectivo: '100' };
+  const { id_inscripcion } = await s.matricular(curso, id, pago);
+  const dc = await s.dc(id_inscripcion);
+  expect((await s.confirmar(dc)).status).toBe(200);
+  const anular = { motivo: 'No vino', qr_a_favor: true };
+  expect((await s.conta(`declaraciones/${dc.id}/anular-matricula`, anular)).status).toBe(200);
+  const quedo = await s.e.sql(
+    `SELECT qr::text, efectivo::text, estado FROM contabilidad.cobro_caja WHERE id_estudiante = $1 AND referencia_qr = 'QR-ANULA-1'`,
+    [id],
+  );
+  expect(quedo).toEqual([{ qr: '300.00', efectivo: '0.00', estado: 'POR_REVISAR' }]);
+});
+
 it('con el mes ya cerrado se devuelve, se observa y se corrige, y se asienta hoy', async () => {
   const id = await alumno();
-  const curso = await s.curso();
   const { id_inscripcion } = await s.matricular(curso, id);
   const dc = await s.dc(id_inscripcion);
   expect((await s.confirmar(dc)).status).toBe(200);

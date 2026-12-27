@@ -7,7 +7,7 @@ import { aCentavos } from '../../agenda/dominio/dinero';
 import { bloquearAlumnos, conflicto, exigirClave, hoyDe, numerarAsientos, regla, versionDeFila } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import type { MotivoDto } from '../declaraciones/bandeja.dto';
-import { soltarQr } from '../pagos-qr/reparto-qr';
+import { soltarQrAnulado } from '../pagos-qr/qr-a-favor';
 import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { AsientoPaqueteService } from './asiento-paquete.service';
 import { deshacerEnCaja } from './caja-paquetes';
@@ -108,7 +108,7 @@ export class RevisionPaquetesService {
     const hoy = await hoyDe(manager);
     await deshacerEnCaja(manager, id, { fecha: hoy, idPersona, salida });
     await this.anotar(manager, id, 'ANULACION', hoy, idPersona, motivo);
-    await soltarQr(manager, [fila.numero]);
+    await soltarQrAnulado(manager, fila.numero, idPersona, salida);
   }
 
   private async tomar(manager: EntityManager, sesion: SesionPaquetes, id: string, version: number) {

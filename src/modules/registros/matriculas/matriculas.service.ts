@@ -172,6 +172,7 @@ export class MatriculasService {
             id_tienda: caja.idObligatorio('id_tienda', 'Elige la caja.'),
           },
           fuera_de_caja: cuerpo.texto('fuera_de_caja', 200),
+          qr_a_favor: cuerpo.si('qr_a_favor'),
         });
       }
       await manager.query(

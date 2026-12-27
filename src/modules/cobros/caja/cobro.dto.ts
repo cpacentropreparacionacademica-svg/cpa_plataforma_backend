@@ -169,6 +169,11 @@ export class AnularCobroPropioDto {
 
   @EsMotivo('Escribe el motivo (de 3 a 200 letras).')
   motivo!: string;
+
+  /** Lo pagado por QR queda a favor del alumno. */
+  @IsOptional()
+  @IsBoolean({ message: 'Di si lo pagado por QR queda a favor del alumno.' })
+  qr_a_favor?: boolean | null;
 }
 
 export class ObservarCobroDto {

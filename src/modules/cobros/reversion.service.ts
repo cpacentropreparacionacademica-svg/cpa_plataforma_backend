@@ -25,12 +25,12 @@ import { documentoDelAsiento } from './documento-del-asiento';
 import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
-import { soltarQr } from './pagos-qr/reparto-qr';
+import { soltarQrAnulado } from './pagos-qr/qr-a-favor';
 import { deshacerEnCaja } from './paquetes/caja-paquetes';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { ReservasService } from './paquetes/reservas.service';
 import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
-import type { AnularDto } from './paquetes/salida-de-caja';
+import type { AnularDto, AnularReciboDto } from './paquetes/salida-de-caja';
 import { exigirSinCobro, SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
 import { RebajasService } from './rebajas/rebajas.service';
 
@@ -104,7 +104,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     });
   }
 
-  anularRecibo(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  anularRecibo(idPersona: string, id: string, cuerpo: AnularReciboDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('recibo.anular', id, cuerpo, solicitud, async (manager) => {
       await this.revertir(manager, (await this.deudas.recibo(manager, id)).id_asiento, idPersona, cuerpo);
       return this.deudas.recibo(manager, id);
@@ -193,9 +193,9 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     else if (tipo === 'PAQUETE') {
       await deshacerEnCaja(manager, id, anulado);
       await this.kardex(manager, id, 'ANULACION', idTransaccion, anulado);
-      await soltarQr(manager, [numero]);
+      await soltarQrAnulado(manager, numero, anulado.idPersona, anulado.salida);
     } else if (tipo === 'VENCIMIENTO') await this.kardex(manager, id, 'REACTIVACION', idTransaccion, anulado);
-    else if (tipo === 'RECIBO') await soltarQr(manager, [numero]);
+    else if (tipo === 'RECIBO') await soltarQrAnulado(manager, numero, anulado.idPersona, anulado.salida);
     else if (tipo === 'DEVENGO') await this.procesoLiquidacion.soltarClases(manager, id, anulado.idPersona);
     else {
       await manager.query(

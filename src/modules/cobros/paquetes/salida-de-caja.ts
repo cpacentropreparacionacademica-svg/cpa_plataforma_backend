@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsOptional, ValidateNested } from 'class-validator';
+import { IsBoolean, IsOptional, ValidateNested } from 'class-validator';
 import type { EntityManager } from 'typeorm';
 import { leerCuentaDeAcceso } from '../../../common/permisos/permisos-efectivos';
 import { EsId, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
@@ -14,8 +14,15 @@ export class CajaElegidaDto {
   id_tienda!: string;
 }
 
-/** Al anular algo cobrado en efectivo: de qué caja sale lo que se le entrega. */
-export class AnularDto extends MotivoDto {
+/** Al anular algo pagado por QR: el dinero sigue en el banco, a favor del alumno. */
+export class AnularReciboDto extends MotivoDto {
+  @IsOptional()
+  @IsBoolean({ message: 'Di si lo pagado por QR queda a favor del alumno.' })
+  qr_a_favor?: boolean | null;
+}
+
+/** Y si se cobró en efectivo: de qué caja sale lo que se le entrega. */
+export class AnularDto extends AnularReciboDto {
   @IsOptional()
   @ValidateNested()
   @Type(() => CajaElegidaDto)
@@ -30,6 +37,7 @@ export class AnularDto extends MotivoDto {
 export interface SalidaPedida {
   caja?: unknown;
   fuera_de_caja?: unknown;
+  qr_a_favor?: unknown;
 }
 export type Origen = { cajero: string; tienda: string; motivo: null } | { cajero: null; tienda: null; motivo: string };
 

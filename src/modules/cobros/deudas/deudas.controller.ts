@@ -9,7 +9,7 @@ import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { fechaDeDocumento } from '../cobros.comun';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
-import { cajasAbiertas } from '../paquetes/salida-de-caja';
+import { AnularReciboDto, cajasAbiertas } from '../paquetes/salida-de-caja';
 import { RebajasLectura } from '../reportes/rebajas.lectura';
 import { ReportesCobrosService } from '../reportes/reportes.service';
 import { ReversionService } from '../reversion.service';
@@ -134,7 +134,7 @@ export class DeudasController {
   @RequirePermission('CONTABILIDAD.TRANSACCION.REVERT')
   anularRecibo(
     @Param('id') id: string,
-    @Body(cuerpo(MotivoDto)) datos: Readonly<MotivoDto>,
+    @Body(cuerpo(AnularReciboDto)) datos: Readonly<AnularReciboDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.reversion.anularRecibo(String(solicitud.idUsuario), id, datos, solicitud);

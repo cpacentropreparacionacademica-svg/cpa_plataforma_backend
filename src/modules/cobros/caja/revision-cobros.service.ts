@@ -21,7 +21,7 @@ import {
 import { conRespaldo } from '../deudas/saldo-respaldado';
 import { deshacerEnCaja } from '../paquetes/caja-paquetes';
 import type { AnularDto, SalidaPedida } from '../paquetes/salida-de-caja';
-import { soltarQr } from '../pagos-qr/reparto-qr';
+import { soltarQrAnulado } from '../pagos-qr/qr-a-favor';
 import { CobroAsientoService } from './cobro-asiento.service';
 import type { AnularCobroPropioDto, ObservarCobroDto, RevisarCobroDto } from './cobro.dto';
 import { CobroEnLibrosService } from './cobro-en-libros.service';
@@ -111,7 +111,7 @@ export class RevisionCobrosService {
       if (fila.version_fila !== cuerpo.version_fila) {
         throw versionDeFila(await this.lectura.recibo(manager, sesion, id));
       }
-      await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo);
+      await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo, { qr_a_favor: cuerpo.qr_a_favor });
       return this.lectura.recibo(manager, sesion, id);
     });
   }
@@ -125,11 +125,11 @@ export class RevisionCobrosService {
       else {
         if (!sesion.revierte)
           throw separacion('Ese cobro ya está en los libros: lo anula quien puede revertir asientos.');
-        const { motivo, fecha, caja, fuera_de_caja } = cuerpo;
+        const { motivo, fecha, ...salida } = cuerpo;
         await this.anulacion.revertirEn(
           manager,
           String(fila.id_asiento),
-          { motivo, fecha_transaccion: fecha ?? undefined, caja, fuera_de_caja },
+          { motivo, fecha_transaccion: fecha ?? undefined, ...salida },
           sesion.idPersona,
         );
       }
@@ -190,8 +190,8 @@ export class RevisionCobrosService {
         [fila.id, motivo, idPersona],
       );
       await deshacerEnCaja(manager, fila.id, { fecha, idPersona, salida }, 'id_cobro');
-      await soltarQr(manager, [fila.numero]);
     });
+    await soltarQrAnulado(manager, fila.numero, idPersona, salida);
   }
 
   /** Las que se asentaron con este cobro y las que todavía no se asentaron. Una con su propio asiento sigue. */

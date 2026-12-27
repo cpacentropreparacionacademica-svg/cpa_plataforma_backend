@@ -9,7 +9,8 @@ import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
 import { cobrarMatriculaEnCaja, corregirEnCaja, deshacerEnCaja } from '../paquetes/caja-paquetes';
 import type { SalidaPedida } from '../paquetes/salida-de-caja';
-import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
+import { soltarQrAnulado } from '../pagos-qr/qr-a-favor';
+import { asignarQr } from '../pagos-qr/reparto-qr';
 
 /** Cómo paga quien se matricula. Importes con dos decimales, como texto. */
 export interface PagoMatricula {
@@ -153,7 +154,7 @@ export class CobroMatriculaService {
       [cobro.id, idPersona],
     );
     await deshacerEnCaja(manager, cobro.id, { fecha: await hoyDe(manager), idPersona, salida }, 'id_declaracion');
-    await soltarQr(manager, [cobro.numero]);
+    await soltarQrAnulado(manager, cobro.numero, idPersona, salida);
   }
 
   /** Con las reglas de una clase: suma exacta, y ni la deuda ni lo que sobra se deducen solos. */
