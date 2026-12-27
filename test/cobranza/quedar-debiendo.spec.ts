@@ -1,5 +1,6 @@
 import { stockDe } from '../etapa1/datos';
 import type { Fila } from '../etapa1/entorno';
+import { CobroAsientoService, CobroCompleto } from '../../src/modules/cobros/caja/cobro-asiento.service';
 import { clave, LUNES } from '../etapa3/agenda';
 import { cerrarMes, error } from '../etapa4/cobros';
 import { abrirVentanilla, HORAS, Ventanilla } from '../cobro-unico/ventanilla';
@@ -241,4 +242,80 @@ it('corregir y anular antes del check quitan la deuda; observada sigue por revis
   expect((await s.caja(`cobros/${cobro.id}/anular`, anular, s.contador2)).status).toBe(200);
   expect(await deudaDe(s.a)).toBeUndefined();
   expect(await s.enCaja(s.contador2)).toEqual({ efectivo: '0.00', qr: '0.00' });
+});
+
+describe('El check deja en los libros lo mismo que el cobro dice que se debe', () => {
+  it('la versión anterior del servidor no puede dar el check a un cargo: no se guarda nada y la deuda sigue', async () => {
+    const cobros = [];
+    for (const renglones of [[OTRO], [{ tipo: 'ANTICIPO', importe: '50.00' }, ANTERIOR]]) {
+      const debe = renglones.at(-1)?.importe;
+      const efectivo = renglones.length > 1 ? '50.00' : undefined;
+      cobros.push(await s.cobrarOk({ id_estudiante: s.a, renglones, debe, efectivo }, s.contador2));
+    }
+    const asientos = () => s.e.sql(`SELECT COUNT(*)::int AS n FROM contabilidad.transaccion`);
+    const antes = await asientos();
+    // Aquella no conoce los cargos: el asiento le sale sin ellos y, aun así, cuadra.
+    const servicio = s.e.app.get(CobroAsientoService);
+    const crear = servicio.crear.bind(servicio);
+    const anterior = jest
+      .spyOn(servicio, 'crear')
+      .mockImplementation((manager, cobro: CobroCompleto, datos) =>
+        crear(manager, { ...cobro, renglones: cobro.renglones.filter(({ tipo }) => tipo !== 'CARGO') }, datos),
+      );
+    try {
+      for (const { id } of cobros) {
+        const { status, body } = await s.revisar(id);
+        expect([status, body.error?.code]).toEqual([409, 'DEUDA_SIN_ASENTAR']);
+        expect(await s.leer(`cobros/${id}`)).toMatchObject({ estado: 'POR_REVISAR', numero_asiento: null });
+      }
+    } finally {
+      anterior.mockRestore();
+    }
+    expect(await asientos()).toEqual(antes);
+    expect(await deudaDe(s.a)).toMatchObject({ debe: '0.00', debe_por_revisar: '320.00' });
+    // Con la versión al día, el mismo cobro entra bien.
+    for (const { id } of cobros) expect((await s.revisar(id)).status).toBe(200);
+    expect(await deudaDe(s.a)).toMatchObject({ debe: '320.00', debe_por_revisar: '0.00' });
+  });
+
+  it('no estorba a ningún otro cobro: rebaja, saldo a favor, castigada, paquete, producto y sin deuda', async () => {
+    const { id_partida } = await s.deber(s.a, HORAS[0]);
+    const otra = await s.deber(s.a, HORAS[1]);
+    const castigo = await s.contaOk('castigos', {
+      ...{ id_estudiante: s.a, partidas: [{ id_partida: otra.id_partida, importe: '105.00' }], motivo: 'No paga' },
+    });
+    await s.contaOk(`castigos/${castigo.id}/aprobar`, {}, s.direccion);
+    const [bien, id_paquete] = [await s.producto(), await s.paquete()];
+    const producto = { tipo: 'PRODUCTO', id_bien: bien, cantidad: '1', precio: '45.00' };
+    const rebaja = { importe: '5.00', motivo: 'Hermanos' };
+    const casos: Array<[string, Fila]> = [
+      ['anticipo', { renglones: [{ tipo: 'ANTICIPO', importe: '200.00' }], efectivo: '200.00' }],
+      ['rebaja', { renglones: [{ tipo: 'DEUDA', id_partida, importe: '30.00', rebaja }], efectivo: '30.00' }],
+      ['saldo a favor', { renglones: [{ tipo: 'DEUDA', id_partida, importe: '20.00' }], saldo_a_favor: '20.00' }],
+      [
+        'castigada',
+        { renglones: [{ tipo: 'CASTIGADA', id_castigo: castigo.id, importe: '15.00' }], efectivo: '15.00' },
+      ],
+      ['producto', { renglones: [producto], efectivo: '45.00' }],
+      ['producto debiendo', { renglones: [producto], efectivo: '5.00', debe: '40.00' }],
+      ['paquete debiendo', { renglones: [{ tipo: 'PAQUETE', id_paquete }], efectivo: '100.00', debe: '400.00' }],
+      ['cargo pagado', { renglones: [OTRO], efectivo: '20.00' }],
+      [
+        'todo junto, con saldo a favor y deuda nueva',
+        {
+          renglones: [{ tipo: 'DEUDA', id_partida, importe: '10.00', rebaja }, producto, ANTERIOR],
+          ...{ efectivo: '5.00', saldo_a_favor: '30.00', debe: '320.00' },
+        },
+      ],
+    ];
+    for (const [caso, cuerpo] of casos) {
+      const cobro = await s.cobrarOk({ id_estudiante: s.a, es_otra: true, ...cuerpo }, s.contador2);
+      const { status, body } = await s.revisar(cobro.id);
+      expect([caso, status, body.error?.message]).toEqual([caso, 200, undefined]);
+    }
+    // Uno a nombre de nadie.
+    const suelto = await s.cobrarOk({ renglones: [producto], efectivo: '45.00', es_otra: true });
+    expect((await s.revisar(suelto.id)).status).toBe(200);
+    expect(await deudaDe(s.a)).toMatchObject({ debe: '795.00', debe_por_revisar: '0.00' });
+  });
 });

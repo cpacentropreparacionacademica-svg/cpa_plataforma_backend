@@ -10,6 +10,7 @@
 --     cuenta del alumno. El total por cobrar no cambia.
 --   * Los días se cuentan desde que se debe (`fecha_origen`), no desde que se anotó. El asiento lleva la fecha
 --     del cobro: un mes cerrado no se toca.
+--   * Un check que no lleva a los libros toda la deuda del cobro se rechaza entero.
 --   * Hasta el check la deuda no está en los libros. `v_deuda_por_revisar` la muestra aparte.
 --
 -- Datos: solo agrega. Los cobros que ya existen no cambian, y el programa anterior sigue pudiendo cobrar.
@@ -60,6 +61,27 @@ BEGIN
   END IF;
   RETURN NULL;
 END $fn$;
+
+-- El check deja en los libros justo lo que el cobro dice que quedó debiendo. La versión anterior del servidor no
+-- conoce los cargos: les hacía un asiento sin ellos, que cuadra, y la deuda se perdía.
+CREATE OR REPLACE FUNCTION contabilidad.fn_cobro_deja_su_deuda()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_libros numeric;
+BEGIN
+  SELECT COALESCE(SUM(p.importe), 0)::numeric(14,2) INTO v_libros FROM contabilidad.partida_abierta p
+   WHERE p.id_transaccion = NEW.id_transaccion AND p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.importe > 0;
+  IF v_libros <> NEW.debe THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'ck_cobro_deja_su_deuda',
+      MESSAGE = format('El cobro %s deja debiendo Bs %s y su asiento lleva Bs %s. No se guardó nada: vuelve a intentarlo en unos minutos.',
+                       NEW.numero, NEW.debe, v_libros);
+  END IF;
+  RETURN NULL;
+END $fn$;
+DROP TRIGGER IF EXISTS trg_cobro_deja_su_deuda ON contabilidad.cobro_caja;
+CREATE CONSTRAINT TRIGGER trg_cobro_deja_su_deuda AFTER UPDATE OF estado ON contabilidad.cobro_caja DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW.estado = 'REVISADO' AND OLD.estado IS DISTINCT FROM 'REVISADO') EXECUTE FUNCTION contabilidad.fn_cobro_deja_su_deuda();
+REVOKE ALL ON FUNCTION contabilidad.fn_cobro_deja_su_deuda() FROM PUBLIC;
 
 -- ── De qué renglón salió cada deuda ──────────────────────────────────────────────────────
 

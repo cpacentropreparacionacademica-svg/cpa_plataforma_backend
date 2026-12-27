@@ -75,6 +75,7 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - **Cargo** (`caja/cargo.ts`, `CAJA.CARGO.CREAR`): `OTRO` va a `INGRESO_OTROS_COBROS`. `ANTERIOR`, lo que ya debía antes del sistema, no es ingreso: sale de `SALDO_ANTERIOR_CXC`, por defecto la cuenta general de clientes, y el total por cobrar no cambia. Las dos cuentas nacen con `por_confirmar`.
 - Los días se cuentan desde `fecha_origen`; el asiento lleva la fecha del cobro y un mes cerrado no se toca. `fecha` es desde cuándo se debe y `fecha_contable`, la de los libros: un pago no puede ser anterior a esta.
 - Puede no entrar dinero (`solo_deuda`). Hasta el check la deuda está en `v_deuda_por_revisar`: se ve en `debe_por_revisar`, fuera del saldo y de los tramos, y no se cobra ni se castiga. Vale también para un paquete vendido aparte que espera confirmación (sin `id_cobro`).
+- El check se rechaza entero si su asiento no lleva justo lo que el cobro dejó debiendo (`fn_cobro_deja_su_deuda`, 409 `DEUDA_SIN_ASENTAR`): un servidor anterior no conoce los cargos y perdería esa deuda.
 - `v_deuda_de_cobro` une cada partida con su renglón. Si no dicen lo mismo, `v_incidencias_cobros` lo muestra (`COBRO_Y_SU_DEUDA`).
 
 ## Cobranza
