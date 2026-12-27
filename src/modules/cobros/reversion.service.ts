@@ -22,6 +22,7 @@ import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
 import { documentoDelAsiento } from './documento-del-asiento';
+import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
 import { soltarQr } from './pagos-qr/reparto-qr';
@@ -54,6 +55,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     private readonly cobros: RevisionCobrosService,
     private readonly rebajas: RebajasService,
     private readonly castigos: CastigosService,
+    private readonly horas: HorasAFavorService,
   ) {}
 
   onModuleInit(): void {
@@ -147,6 +149,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     if (tipo === 'COBRO') await this.cobros.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'CASTIGO') await this.castigos.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'REBAJA') await this.rebajas.antesDeRevertir(manager, id, idPersona);
+    else if (tipo === 'HORAS_A_FAVOR') await this.horas.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'DECLARACION') {
       await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
@@ -185,6 +188,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     if (tipo === 'COBRO') await this.cobros.alRevertir(manager, id, anulado);
     else if (tipo === 'REBAJA') await this.rebajas.marcarAnulada(manager, id, anulado.motivo, anulado.idPersona);
     else if (tipo === 'CASTIGO') await this.castigos.marcarAnulado(manager, id, anulado.motivo, anulado.idPersona);
+    else if (tipo === 'HORAS_A_FAVOR') await this.horas.alRevertir(manager, id, anulado);
     else if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
       await deshacerEnCaja(manager, id, anulado);

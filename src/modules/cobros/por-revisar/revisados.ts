@@ -35,6 +35,11 @@ export const CUANDO = {
     revisado: `g.estado = 'APROBADO'`,
     check: check('g.resuelto_por', 'g.resuelto_en'),
   },
+  HORAS: {
+    pendiente: `h.estado = 'PROPUESTO'`,
+    revisado: `h.estado = 'APROBADO'`,
+    check: check('h.resuelto_por', 'h.resuelto_en'),
+  },
   CIERRES: {
     pendiente: REQUIERE_REVISION,
     revisado: `c.estado = 'REVISADO' AND NOT ${REQUIERE_REVISION}`,

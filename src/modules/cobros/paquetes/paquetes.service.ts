@@ -12,15 +12,14 @@ import {
   exigirNoSerAlumno,
   fechaDeDocumento,
   hoyDe,
-  nombreDe,
   numerarAsientos,
   regla,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { AsientoPaqueteService } from './asiento-paquete.service';
+import { exigirClasesCerradas } from './clases-sin-cerrar';
 import type { ProrrogarPaqueteDto, VencerPaquetesDto } from './paquetes.dto';
 import { PaquetesLectura } from './paquetes.lectura';
-import { VALE } from './reservas.service';
 import { exigirConfirmado, SesionPaquetes } from './sesion-paquetes';
 
 /** Prorrogar y dar por vencidas las horas de un paquete ya confirmado. */
@@ -109,7 +108,7 @@ export class PaquetesService {
         `El paquete ${paquete.numero} se asentó el ${asentado}: usa esa fecha o una posterior.`,
       );
     }
-    await this.exigirClasesCerradas(manager, paquete);
+    await exigirClasesCerradas(manager, paquete, 'no vence todavía');
     const [{ valor }] = (await manager.query(
       `SELECT contabilidad.fn_paquete_valor(precio, minutos, reservados + usados + vencidos, valor_usado + valor_reservado, $2)::text AS valor
          FROM contabilidad.paquete_alumno WHERE id_paquete_alumno = $1 FOR UPDATE`,
@@ -132,29 +131,6 @@ export class PaquetesService {
       `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, fecha, id_transaccion, id_usuario)
        VALUES ($1, 'VENCIMIENTO', $2, $3, $4, $5)`,
       [id, libres, fecha, idTransaccion, idPersona],
-    );
-  }
-
-  /** Una clase dada dentro del plazo todavía puede usar sus horas cuando el tutor la cierre. */
-  private async exigirClasesCerradas(manager: EntityManager, { id, numero }: { id: string; numero: string }) {
-    const clases = (await manager.query(
-      `SELECT c.id_cita::text, to_char(c.inicio, 'YYYY-MM-DD') AS fecha, to_char(c.inicio, 'HH24:MI') AS hora, ${nombreDe('q')} AS tutor
-         FROM contabilidad.paquete_alumno p JOIN servicios_educativos.cita_estudiante a USING (id_estudiante)
-         JOIN servicios_educativos.cita c USING (id_cita) JOIN persona.persona_tutor t USING (id_tutor)
-         JOIN persona.persona q ON q.id_persona = t.id_persona
-         LEFT JOIN servicios_educativos.clase_por_hora k ON k.id_clase = c.id_clase
-        WHERE p.id_paquete_alumno = $1 AND a.estado <> 'RETIRADO' AND c.estado IN ('PROGRAMADA', 'EN_CURSO')
-          AND c.estado_registro = 'Activo' AND ${VALE('p', 'COALESCE(k.hora_llegada, c.inicio)::date')}
-        ORDER BY c.inicio LIMIT 20`,
-      [id],
-    )) as Array<{ id_cita: string; fecha: string; hora: string; tutor: string }>;
-    if (!clases.length) return;
-    const [{ fecha, hora, tutor }] = clases;
-    const otras = clases.length > 1 ? ` y ${clases.length - 1} más` : '';
-    throw conflicto(
-      'CLASE_SIN_CERRAR',
-      `${numero} no vence todavía: falta cerrar la clase del ${fecha} a las ${hora} con ${tutor}${otras}. Ciérrala o cancélala primero.`,
-      { clases },
     );
   }
 }

@@ -135,7 +135,7 @@ export class ParaCobrarLectura {
         [id],
       ) as Promise<Array<{ id_cita: string }>>,
       this.db.query(
-        `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.minutos AS minutos_totales, q.usados AS minutos_usados,
+        `SELECT q.id_paquete_alumno::text AS id, q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.minutos AS minutos_totales, q.usados AS minutos_usados,
                 q.reservados AS minutos_reservados, q.estado, q.estado <> 'VIGENTE' AS por_revisar, q.vence::text FROM contabilidad.paquete_alumno q
           WHERE q.id_estudiante = $1 AND ${COMPRADO('q')} AND COALESCE(q.vence, 'infinity') >= ${HOY}
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,

@@ -30,6 +30,9 @@ import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
 import { CobroMatriculaService } from './matriculas/cobro-matricula.service';
 import { CursosEnLiquidacion } from './liquidaciones/cursos-en-liquidacion';
+import { HorasAFavorController } from './horas-a-favor/horas-a-favor.controller';
+import { HorasAFavorLectura } from './horas-a-favor/horas-a-favor.lectura';
+import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
 import { LiquidacionesController } from './liquidaciones/liquidaciones.controller';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
@@ -63,6 +66,7 @@ import { ReversionService } from './reversion.service';
     PorRevisarController,
     DeclaracionesController,
     PaquetesController,
+    HorasAFavorController,
     PagosQrController,
     DeudasController,
     LiquidacionesController,
@@ -76,6 +80,8 @@ import { ReversionService } from './reversion.service';
     CobroEscritura,
     CobroLectura,
     CobroRenglonesService,
+    HorasAFavorLectura,
+    HorasAFavorService,
     LimiteDeRebaja,
     ParaCobrarLectura,
     PorRevisarLectura,
