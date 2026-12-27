@@ -184,3 +184,13 @@ Las cuentas con `por_confirmar` en `configuracion_cuenta_operativa` y la vigenci
 
 - Un cobro de caja o una matrícula se corrige igual y se asienta con fecha de un mes abierto.
 - Una clase no: el tutor no puede corregir la de un mes cerrado. Por eso no se observa, no se devuelve y no se revierte su asiento; si hace falta, dirección reabre el mes.
+
+## Lo pagado por QR al anular
+
+Con `qr_a_favor: true`, la parte por QR no se suelta: queda como anticipo del alumno en un cobro nuevo con el mismo comprobante, por revisar y sin caja (`pagos-qr/qr-a-favor.ts`). El banco no cambia. Desde ahí se usa, o se devuelve en efectivo y sale de una caja. Vale para un cobro, un paquete, un recibo y una matrícula. Hace falta un alumno.
+
+## Reglas menores de caja
+
+- No se castiga a quien tiene dinero a su favor o lo dejó y espera el check: 409 `TIENE_SALDO_A_FAVOR`.
+- El precio escrito en cero se rechaza. En caja se cobra con la fecha de hoy; con otra, solo contabilidad.
+- Con una rebaja sin autorizar, Cobrar pide lo mismo que ve el tutor. Si se rechaza, la diferencia queda como deuda.
