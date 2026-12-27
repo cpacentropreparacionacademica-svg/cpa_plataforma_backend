@@ -6,9 +6,11 @@
 --   * `cita.nota`: una indicación para la clase, que leen su tutor y coordinación.
 --   * `cita_serie.cada_semanas` y `termina_tras`: una clase particular se repite igual que un curso, cada
 --     tantas semanas y hasta una fecha o tras un número de clases.
+--   * Se puede elegir solo el tema: cada materia y tema activos tienen su fila sin subtema (`General`), como
+--     la 060 hizo con cada materia. El catálogo no guarda otro dato obligatorio que copiar.
 --
 -- Convive con la versión anterior de la API: las columnas nuevas admiten lo que ella no escribe.
--- Datos: no modifica filas. Las series que ya existen son semanales y terminan en su fecha. Idempotente.
+-- Datos: agrega las filas de tema que faltan y no modifica ninguna. Las series que ya existen son semanales y terminan en su fecha. Idempotente.
 
 SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['servicios_educativos.cita_serie', 'servicios_educativos.cita'],
   'ACCESS EXCLUSIVE');
@@ -30,6 +32,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
             COALESCE(de_tarifa.tema = 'General' AND de_tarifa.subtema = 'General', false) DESC, t.id_tarifa_clase DESC
    LIMIT 1
 $fn$;
+
+-- La que ya exista queda como está, también si alguien la dio de baja.
+INSERT INTO servicios_educativos.materia_tree (nombre, tema, subtema)
+SELECT DISTINCT nombre, tema, 'General' FROM servicios_educativos.materia_tree
+ WHERE estado_registro IS NOT FALSE AND tema <> 'General'
+ ORDER BY nombre, tema
+ON CONFLICT (nombre, tema, subtema) DO NOTHING;
 
 ALTER TABLE servicios_educativos.cita ADD COLUMN IF NOT EXISTS nota varchar(300);
 ALTER TABLE servicios_educativos.cita DROP CONSTRAINT IF EXISTS ck_cita_nota;

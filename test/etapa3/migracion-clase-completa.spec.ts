@@ -22,6 +22,12 @@ const DATOS = `
     FROM generate_series(1, 2) n;
   INSERT INTO servicios_educativos.aviso (id_persona, tipo, titulo, texto, enlace, creado, vence)
     VALUES (990001, 'CLASE_PRONTO', 'Clase a las 15:00', 'Física', '/calendario?cita=9901', now(), now() + interval '1 day');
+  INSERT INTO servicios_educativos.materia_tree (nombre, tema, subtema, estado_registro) VALUES
+    ('Dibujo', 'General', 'General', true), ('Dibujo', 'Lápiz', 'Sombras', true), ('Dibujo', 'Lápiz', 'Trazo', true),
+    ('Dibujo', 'Tinta', 'Plumilla', false), ('Dibujo', 'Color', 'Acuarela', true), ('Dibujo', 'Color', 'General', false),
+    ('Dibujo', 'General', 'Materiales', true);
+  INSERT INTO servicios_educativos.tarifa_clase (id_materia_tree, precio_hora, vigente_desde)
+  SELECT id_tree, 90, '2026-01-01' FROM servicios_educativos.materia_tree WHERE nombre = 'Dibujo' AND subtema = 'Sombras';
   INSERT INTO seguridad.sesion (id_persona, tipo_login, esta_activa) VALUES (990001, 'PASSWORD', true)`;
 
 const LEER = `SELECT 'cita' AS t, to_jsonb(x) - 'nota' AS fila FROM servicios_educativos.cita x
@@ -30,6 +36,12 @@ const LEER = `SELECT 'cita' AS t, to_jsonb(x) - 'nota' AS fila FROM servicios_ed
   UNION ALL SELECT 'sesion', to_jsonb(x) FROM seguridad.sesion x
   UNION ALL SELECT 'ocupa', to_jsonb(x) FROM servicios_educativos.agenda_ocupacion x
   ORDER BY 1, 2`;
+const ARBOL = `SELECT to_jsonb(m) AS fila FROM servicios_educativos.materia_tree m ORDER BY id_tree`;
+/** Lo que da `configuracion.materias`, y la tarifa de cada fila del catálogo. */
+const MATERIAS = `SELECT DISTINCT ON (nombre) id_tree, nombre FROM servicios_educativos.materia_tree
+  WHERE estado_registro IS NOT FALSE ORDER BY nombre, (tema = 'General' AND subtema = 'General') DESC, id_tree`;
+const TARIFAS = `SELECT m.id_tree, t.precio_hora FROM servicios_educativos.materia_tree m
+  LEFT JOIN LATERAL servicios_educativos.fn_tarifa_clase(m.id_tree, NULL, NULL, '2027-03-01') t ON true ORDER BY 1`;
 /** Todo lo que define la base, para comparar dos llegadas. */
 const FORMA = `SELECT format('%s.%s %s %s %s', table_schema, table_name, column_name, data_type, column_default) AS que
     FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
@@ -40,6 +52,9 @@ const FORMA = `SELECT format('%s.%s %s %s %s', table_schema, table_name, column_
 describe('Migraciones 110 a 113', () => {
   let e: Entorno;
   let antes: Fila[];
+  let arbol: Fila[];
+  let materias: Fila[];
+  let tarifas: Fila[];
   beforeAll(async () => {
     e = await crearEntorno('clase_completa_anterior', {
       permisosReales: true,
@@ -48,6 +63,9 @@ describe('Migraciones 110 a 113', () => {
         await cliente.query(DATOS);
         await cliente.query(`SET TIME ZONE 'America/La_Paz'`);
         antes = JSON.parse(JSON.stringify((await cliente.query(LEER)).rows));
+        arbol = JSON.parse(JSON.stringify((await cliente.query(ARBOL)).rows));
+        materias = (await cliente.query(MATERIAS)).rows;
+        tarifas = (await cliente.query(TARIFAS)).rows;
       },
     });
   });
@@ -61,18 +79,36 @@ describe('Migraciones 110 a 113', () => {
     ]);
   });
 
+  it('cada tema activo sin fila propia la recibe, y nada de lo que había cambia', async () => {
+    const ahora: Fila[] = JSON.parse(JSON.stringify(await e.sql(ARBOL)));
+    expect(ahora.slice(0, arbol.length)).toEqual(arbol);
+    const nuevas = ahora.slice(arbol.length).map(({ fila }) => fila);
+    const de = (materia: string) => nuevas.filter(({ nombre }) => nombre === materia).map(({ tema }) => tema);
+    // Color ya la tenía, de baja; Tinta no tiene nada activo; General es la materia misma.
+    expect(de('Dibujo')).toEqual(['Lápiz']);
+    expect(nuevas).toHaveLength(31);
+    expect(nuevas.every(({ subtema, estado_registro }) => subtema === 'General' && estado_registro)).toBe(true);
+    expect(await e.sql(MATERIAS)).toEqual(materias);
+    const quedan = await e.sql(TARIFAS);
+    expect(quedan.slice(0, tarifas.length)).toEqual(tarifas);
+    const [{ id_tree: lapiz }] = nuevas.filter(({ nombre }) => nombre === 'Dibujo');
+    expect(quedan.find(({ id_tree }) => String(id_tree) === String(lapiz))?.precio_hora).toBe('90.00');
+  });
+
   it('la segunda pasada no ejecuta nada, y volver a correrlas no cambia la base', async () => {
     const migrar = () =>
       spawnSync('node', ['scripts/migrate-prod.js'], {
         ...{ cwd: path.resolve(__dirname, '../..'), env: process.env, encoding: 'utf8' as const },
       });
     const forma = await e.sql(FORMA);
+    const filas = await e.sql(ARBOL);
     const segunda = migrar();
     expect([segunda.status, /^RUN/m.test(segunda.stdout)]).toEqual([0, false]);
     await e.sql(`DELETE FROM infraestructura.schema_migrations WHERE filename ~ '^11[0-3]_'`);
     const otra = migrar();
     expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, 3]);
     expect(await e.sql(FORMA)).toEqual(forma);
+    expect(await e.sql(ARBOL)).toEqual(filas);
   });
 
   it('la base no acepta una nota vacía ni una repetición imposible', async () => {

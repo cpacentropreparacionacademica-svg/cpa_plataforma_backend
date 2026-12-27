@@ -16,7 +16,7 @@ it('cobrar, usar el paquete, asentar y pagar al tutor dan lo mismo con un tema q
   const [{ id: conTema, tema, subtema }] = await s.e.sql(
     `SELECT t.id_tree::text AS id, t.tema, t.subtema FROM servicios_educativos.materia_tree t
        JOIN servicios_educativos.materia_tree g ON g.nombre = t.nombre
-      WHERE g.id_tree = $1 AND t.tema <> 'General' ORDER BY t.id_tree LIMIT 1`,
+      WHERE g.id_tree = $1 AND t.subtema <> 'General' ORDER BY t.id_tree LIMIT 1`,
     [s.materia],
   );
   const general = s.materia;

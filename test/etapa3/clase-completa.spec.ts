@@ -15,7 +15,7 @@ describe('Tema, nota, precio por alumno y repetición', () => {
     ]);
     temas = await s.e.sql(
       `SELECT id_tree::text AS id, tema, subtema FROM servicios_educativos.materia_tree
-        WHERE nombre = $1 AND tema <> 'General' ORDER BY id_tree LIMIT 2`,
+        WHERE nombre = $1 AND subtema <> 'General' ORDER BY id_tree LIMIT 2`,
       [nombre],
     );
   });
@@ -66,6 +66,19 @@ describe('Tema, nota, precio por alumno y repetición', () => {
       expect(error(await pedir({ id_materia: '999999', hora_inicio: '18:00', hora_fin: '19:00' }))).toEqual([
         ...[422, 'REFERENCIA_INEXISTENTE', 'id_materia'],
       ]);
+    });
+
+    it('se puede elegir solo el tema: cada uno tiene su fila sin subtema', async () => {
+      const { temas: todos } = await s.e.ok('get', 'agenda/configuracion', undefined, coord());
+      const sinSubtema = (una: Fila) =>
+        todos.filter((t: Fila) => t.materia === una.materia && t.tema === una.tema && !t.subtema);
+      expect(todos.filter((una: Fila) => sinSubtema(una).length !== 1)).toEqual([]);
+      const [soloTema] = sinSubtema({ materia: nombre, tema: temas[0].tema });
+      const cita = await s.crear({ id_materia: soloTema.id });
+      expect(cita).toMatchObject({
+        materia: { id: soloTema.id, nombre, tema: temas[0].tema, subtema: null },
+        precio_alumno: '105.00',
+      });
     });
 
     it('elegirlo no cambia la tarifa, ni vuelve a calcular el precio de una clase agendada', async () => {
