@@ -107,6 +107,9 @@ const EXPECTED_OFFICIAL_ACCOUNT_CODES = [
   '4.2.01.001',
   '4.2.02.001',
   '4.4.001',
+  // Activadas por la migración 106 para castigar una deuda y cobrarla después.
+  '4.5.004',
+  '5.13.004',
   '5.1.001',
   '5.2.001',
   '5.2.002',
