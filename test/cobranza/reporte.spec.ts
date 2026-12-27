@@ -183,3 +183,54 @@ it('la ficha y el estado de cuenta dicen a quién llamar, tenga o no responsable
     { id: s.b, telefono: null, responsable: null },
   ]);
 });
+
+it('la hoja de la familia se entiende sin conocer el sistema y no lleva motivos ni notas internas', async () => {
+  const SECRETO = 'SECRETO';
+  await deudaAnterior(s, s.a, '300.00', '2026-12-01');
+  const { id_partida } = await s.deber(s.a, HORAS[0]);
+  const bien = await s.producto();
+  const catalogo = await s.paquete();
+  const cobrar = async (cuerpo: Fila) => {
+    const cobro = await s.cobrarOk({ id_estudiante: s.a, es_otra: true, ...cuerpo }, s.contador2);
+    expect((await s.revisar(cobro.id)).status).toBe(200);
+    return cobro;
+  };
+  const llevado = [
+    { tipo: 'PRODUCTO', id_bien: bien, cantidad: '1', precio: '45.00' },
+    { tipo: 'PAQUETE', id_paquete: catalogo },
+    { ...ANTERIOR, clase: 'OTRO', concepto: 'Fotocopias', importe: '20.00' },
+  ];
+  await cobrar({ renglones: llevado, debe: '565.00', observacion: SECRETO });
+  const rebaja = { importe: '5.00', motivo: SECRETO };
+  await cobrar({ renglones: [{ tipo: 'DEUDA', id_partida, importe: '30.00', rebaja }], efectivo: '30.00' });
+  await cobrar({ renglones: [{ tipo: 'ANTICIPO', importe: '50.00' }], efectivo: '50.00' });
+  await s.contaOk(`deudas/${s.a}/cobros`, { efectivo: '0.00', saldo_a_favor: '10.00', observacion: SECRETO });
+  const anulado = await cobrar({ renglones: [{ tipo: 'DEUDA', id_partida, importe: '7.00' }], efectivo: '7.00' });
+  await s.contaOk(`cobros/${anulado.id}/anular`, { motivo: SECRETO });
+  const sola = (await s.caja('rebajas', { id_partida, importe: '3.00', motivo: SECRETO })).body.data;
+  await s.contaOk(`rebajas/${sola.id}/revisar`, { version_fila: sola.version_fila });
+  const partidas = [{ id_partida, importe: '4.00' }];
+  const castigo = await s.contaOk('castigos', { id_estudiante: s.a, partidas, motivo: SECRETO });
+  await s.contaOk(`castigos/${castigo.id}/aprobar`, {}, s.direccion);
+  await s.contaOk(`deudas/${s.a}/gestiones`, { medio: 'LLAMADA', resultado: 'RECLAMA', nota: SECRETO });
+  // Y una que todavía espera el check.
+  const renglones = [{ ...ANTERIOR, importe: '15.00', fecha_origen: '2026-11-05' }];
+  await s.cobrarOk({ id_estudiante: s.a, renglones, debe: '15.00' }, s.contador2);
+
+  const hoja = await s.leer(`deudas/${s.a}/estado-de-cuenta`);
+  const deuda = 'Deuda anterior: Clases de diciembre, del 01/12/2026';
+  const dichos = hoja.movimientos.map(({ concepto }: Fila) => concepto);
+  const nombre = (await s.e.sql(`SELECT nombre FROM inventario.bien WHERE id_bien = $1`, [bien]))[0].nombre;
+  expect(new Set(dichos)).toEqual(
+    new Set([
+      ...[deuda, expect.stringMatching(/^Clase de .+ del 01\/03\/2027$/), `Compra: ${nombre}`],
+      ...['Paquete de horas: Diez horas', 'Fotocopias', 'Pago recibido y rebaja', 'Pago por adelantado'],
+      ...['Uso de su saldo a favor', 'Pago recibido', 'Se anuló este documento', 'Rebaja', 'Ajuste de su deuda'],
+    ]),
+  );
+  expect(hoja.pendientes[0]).toMatchObject({ concepto: deuda, fecha: '2026-12-01' });
+  expect(hoja.pendientes.every(({ concepto }: Fila) => dichos.includes(concepto))).toBe(true);
+  expect(hoja.deudas_por_revisar).toMatchObject([{ concepto: 'Deuda anterior: Clases de diciembre, del 05/11/2026' }]);
+  expect(JSON.stringify(hoja)).not.toContain(SECRETO);
+  expect(cts(hoja.saldo_anterior) + cts(hoja.cargos) - cts(hoja.abonos)).toBe(cts(hoja.saldo_final));
+});

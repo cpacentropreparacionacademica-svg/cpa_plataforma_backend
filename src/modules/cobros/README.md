@@ -77,7 +77,7 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - `POST` y `GET contabilidad/deudas/:id/gestiones` (`CONTABILIDAD.COBRANZA.GESTIONAR`). Vale la última promesa de cada alumno (`v_promesa_de_pago`). La cumplen los pagos de su deuda posteriores, con check o sin él: un anticipo, una compra, una rebaja o un castigo no. Desde el día siguiente está `VENCIDA`.
 - `llamar` (`cobranza/gestiones.sql.ts`): llegó el día prometido sin pagar, llegó `volver_el`, o debe hace más de 30 días sin gestión en los últimos 7. Al que ya se llamó hoy, no.
 - `deudas/exportar`: una fila por documento de los alumnos elegidos, con todas sus deudas aunque se filtre por tramo; el resumen suma esas filas y después compara a todos con el mayor. Todo sale de una sola foto de la base.
-- `deudas/:id/estado-de-cuenta?desde&hasta`: `saldo_anterior + cargos - abonos = saldo_final`, con lo que tiene a favor restado. `debe` y `pendientes` son los de hoy.
+- `deudas/:id/estado-de-cuenta?desde&hasta`: `saldo_anterior + cargos - abonos = saldo_final`, con lo que tiene a favor restado. Es la hoja de la familia: cada `concepto` se escribe desde el documento (`cobranza/en-palabras.ts`), nunca desde la glosa, que puede llevar motivos internos. `debe` y `pendientes` son los de hoy.
 
 ## Rebaja y castigo
 

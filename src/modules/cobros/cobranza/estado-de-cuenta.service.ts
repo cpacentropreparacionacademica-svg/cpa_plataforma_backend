@@ -6,11 +6,12 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { soloFiltros } from '../caja/cobro.lectura';
 import { hoyDe, instante } from '../cobros.comun';
 import { DeudasLectura } from '../deudas/deudas.lectura';
+import { enPalabras, queSeDebe } from './en-palabras';
 
 const suma = (filas: Array<Record<'cargo' | 'abono', string>>, campo: 'cargo' | 'abono') =>
   aImporte(filas.reduce((total, fila) => total + aCentavos(fila[campo]), 0));
 
-/** La hoja que se le entrega a la familia: de cuánto venía, qué pasó entre dos fechas y qué debe hoy. */
+/** La hoja que se le entrega a la familia: de cuánto venía, qué pasó entre dos fechas y qué debe hoy, en sus palabras. */
 @Injectable()
 export class EstadoDeCuentaService {
   constructor(
@@ -31,7 +32,16 @@ export class EstadoDeCuentaService {
       }>;
       // El saldo de cada movimiento ya viene acumulado desde el primero, en este mismo orden.
       const antes = desde ? cuenta.movimientos.filter(({ fecha }) => fecha < desde) : [];
-      const movimientos = cuenta.movimientos.filter(({ fecha }) => (!desde || fecha >= desde) && fecha <= hasta);
+      const elegidos = cuenta.movimientos.filter(({ fecha }) => (!desde || fecha >= desde) && fecha <= hasta);
+      const textos = await enPalabras(
+        manager,
+        elegidos.map(({ id_movimiento }) => id_movimiento),
+        cuenta.pendientes.map(({ id }) => id),
+      );
+      const movimientos = elegidos.map((uno) => ({
+        ...uno,
+        concepto: textos.movimientos.get(uno.id_movimiento) ?? '',
+      }));
       const saldo_anterior = antes.at(-1)?.saldo ?? '0.00';
       return {
         ...{ alumno: cuenta.alumno, telefono: cuenta.telefono, responsable: cuenta.responsable },
@@ -42,9 +52,13 @@ export class EstadoDeCuentaService {
         debe: aImporte(
           cuenta.pendientes.reduce((total, { saldo }) => total + (saldo.startsWith('-') ? 0 : aCentavos(saldo)), 0),
         ),
-        pendientes: cuenta.pendientes,
+        pendientes: cuenta.pendientes.map((una) => ({ ...una, concepto: textos.partidas.get(una.id) ?? '' })),
         ...{ por_revisar: cuenta.por_revisar, saldo_a_favor: cuenta.saldo_a_favor },
-        ...{ debe_por_revisar: cuenta.debe_por_revisar, deudas_por_revisar: cuenta.deudas_por_revisar },
+        debe_por_revisar: cuenta.debe_por_revisar,
+        deudas_por_revisar: cuenta.deudas_por_revisar.map((una) => ({
+          ...una,
+          concepto: queSeDebe({ ...una, desde: una.fecha }, ''),
+        })),
       };
     });
   }

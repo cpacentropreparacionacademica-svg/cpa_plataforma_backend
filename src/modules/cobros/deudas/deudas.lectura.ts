@@ -63,6 +63,7 @@ export interface DeudaPorRevisar {
   id_cobro: string | null;
   id_paquete_alumno: string | null;
   tipo: 'PAQUETE' | 'PRODUCTO' | 'CARGO';
+  clase: 'OTRO' | 'ANTERIOR' | null;
   documento: string;
   concepto: string;
   fecha: string;
@@ -72,7 +73,7 @@ export interface DeudaPorRevisar {
 }
 export const porRevisarDe = (db: Db, idEstudiante: string) =>
   db.query(
-    `SELECT d.id_cobro::text, d.id_paquete_alumno::text, d.tipo, d.numero AS documento, d.concepto, d.desde::text AS fecha, ${HOY} - d.desde AS dias, d.total::text, d.debe::text
+    `SELECT d.id_cobro::text, d.id_paquete_alumno::text, d.tipo, d.clase_cargo AS clase, d.numero AS documento, d.concepto, d.desde::text AS fecha, ${HOY} - d.desde AS dias, d.total::text, d.debe::text
        FROM contabilidad.v_deuda_por_revisar d WHERE d.id_estudiante = $1 ORDER BY d.desde, d.numero, d.id_renglon`,
     [idEstudiante],
   ) as Promise<DeudaPorRevisar[]>;
@@ -127,7 +128,7 @@ export class DeudasLectura {
       db.query(
         `SELECT m.fecha_transaccion::text AS fecha, ${DOCUMENTO('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS documento,
                 ${ORIGEN('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS origen,
-                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.es_reversion AS anulacion,
+                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.id_movimiento::text, m.es_reversion AS anulacion,
                 EXISTS (SELECT 1 FROM contabilidad.transaccion x WHERE x.id_transaccion_revertida = m.id_transaccion) AS anulado, m.glosa AS concepto,
                 m.debe::numeric(12,2)::text AS cargo, m.haber::numeric(12,2)::text AS abono,
                 (SUM(m.debe - m.haber) OVER (ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento))::numeric(14,2)::text AS saldo
@@ -140,7 +141,7 @@ export class DeudasLectura {
                           WHERE x.id_transaccion = m.id_transaccion AND x.id_movimiento = m.id_movimiento))
           ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento`,
         [idEstudiante],
-      ) as Promise<Array<Record<'fecha' | 'cargo' | 'abono' | 'saldo', string>>>,
+      ) as Promise<Array<Record<'id_movimiento' | 'fecha' | 'cargo' | 'abono' | 'saldo', string>>>,
     ]);
     const [{ usado }] = (await db.query(
       `SELECT COALESCE(SUM(saldo_a_favor), 0)::text AS usado FROM contabilidad.cobro_caja WHERE id_estudiante = $1 AND estado IN ('POR_REVISAR', 'OBSERVADO')`,
