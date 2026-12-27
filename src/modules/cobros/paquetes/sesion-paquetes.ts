@@ -72,7 +72,7 @@ export function exigirOtroQueVendio(sesion: SesionPaquetes, fila: PaqueteFila): 
 }
 
 /** Lo que esta sesión puede hacer con el paquete. Los servicios lo vuelven a exigir. */
-export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila): string[] {
+export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila, enBanco: boolean | null): string[] {
   const espera = sinConfirmar(fila) && !fila.cobro;
   const suyo = fila.vendido.por === sesion.idPersona;
   const ajeno = fila.alumno.id !== sesion.idPersona;
@@ -81,7 +81,7 @@ export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila): st
   const vigente = fila.estado === 'VIGENTE' || fila.estado === 'VENCIDO';
   return (
     [
-      ['CONFIRMAR', revisa],
+      ['CONFIRMAR', revisa && enBanco !== false],
       ['OBSERVAR', revisa],
       ['CORREGIR', espera && fila.estado === 'OBSERVADO' && sesion.vende && (suyo || sesion.veTodos)],
       ['RETIRAR', espera && sinUso && sesion.vende && (suyo || sesion.veTodos)],

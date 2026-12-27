@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto';
 import { cerrarMes, error } from '../etapa4/cobros';
 import type { Fila } from '../etapa1/entorno';
 import { crearEstudiante } from '../etapa1/datos';
+import { fijarHoy } from '../etapa5/comun';
+import { crearCuentaBancaria, csv, QR, subir } from '../etapa5/conciliacion/comun';
 import { crearCursos, Cursos } from './cursos';
 
 jest.setTimeout(240000);
@@ -75,6 +77,24 @@ describe('Matricular genera su cobro', () => {
     await s.matricular(curso, dos, { qr: '400', referencia_qr: 'QR-CURSO-1' });
     const tres = await s.reg('matricula', conCobro(await alumno(), { qr: '400', referencia_qr: 'QR-CURSO-1' }));
     expect(tres.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('si el extracto de ese día ya está y el pago no, no se confirma', async () => {
+    const { id_inscripcion } = await s.matricular(curso, await alumno(), { qr: '400', referencia_qr: 'QR-NO-LLEGO' });
+    const dc = await s.dc(id_inscripcion);
+    expect(dc.en_banco).toBeNull();
+    const [{ dia }] = await s.e.sql(`SELECT ($1::date + 1)::text AS dia`, [dc.fecha]);
+    fijarHoy(`${dia}T10:00:00-04:00`);
+    try {
+      const cuenta = await crearCuentaBancaria(s.e, s.contador, [QR]);
+      await subir(s.e, cuenta, csv([[dc.fecha, '5550001', 'OTRO ABONO', 10]]), s.contador);
+      const vista = await s.dc(id_inscripcion);
+      expect(vista.en_banco).toBe(false);
+      expect(vista.acciones).not.toContain('CONFIRMAR');
+      expect(error(await s.confirmar(vista))).toEqual([409, 'QR_NO_ESTA_EN_EL_BANCO']);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('usa el saldo a favor, y lo apartado no se ofrece dos veces', async () => {

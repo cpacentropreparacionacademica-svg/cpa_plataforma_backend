@@ -4,6 +4,7 @@ import { sinTildes } from '../../../common/utils/sql.util';
 import { parametro } from '../../agenda/agenda.errores';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { comprobantes, enBanco } from '../por-revisar/en-banco';
 import { accionesDePaquete, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
 
 export interface PaqueteFila {
@@ -118,7 +119,7 @@ export class PaquetesLectura {
       ),
     ])) as [Array<{ total: number; minutos_disponibles: number; por_usar: string }>, PaqueteFila[]];
     const { total, ...totales } = resumen;
-    return { total, totales, paquetes: paquetes.map((fila) => this.vista(sesion, fila)) };
+    return { total, totales, paquetes: await this.vistas(db, sesion, paquetes) };
   }
 
   async uno(db: Db, id: string): Promise<PaqueteFila> {
@@ -150,11 +151,18 @@ export class PaquetesLectura {
         WHERE k.id_paquete_alumno = $1 ORDER BY k.id_movimiento`,
       [id],
     )) as Fila[];
-    return { ...this.vista(sesion, fila), kardex };
+    const [vista] = await this.vistas(db, sesion, [fila]);
+    return { ...vista, kardex };
   }
 
-  private vista(sesion: SesionPaquetes, fila: PaqueteFila) {
-    const { vendedores: _reservado, ...paquete } = fila;
-    return { ...paquete, acciones: accionesDePaquete(sesion, fila) };
+  private async vistas(db: Db, sesion: SesionPaquetes, filas: PaqueteFila[]) {
+    const banco = await enBanco(
+      db,
+      filas.map((fila) => ({ fecha: fila.fecha_venta, referencias: comprobantes([fila]) })),
+    );
+    return filas.map((fila, i) => {
+      const { vendedores: _reservado, ...paquete } = fila;
+      return { ...paquete, en_banco: banco[i], acciones: accionesDePaquete(sesion, fila, banco[i]) };
+    });
   }
 }

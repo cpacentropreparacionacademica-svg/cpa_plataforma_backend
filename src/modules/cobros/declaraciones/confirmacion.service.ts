@@ -19,6 +19,7 @@ import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
+import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { alumnosDe, citaDe, fechaConAnticipo, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
@@ -213,6 +214,7 @@ export class ConfirmacionService {
         `Se declararon Bs ${aImporte(qr)} por QR y en el banco hay Bs ${aImporte(aCentavos(contado.qr))}. Obsérvala para que ${fila.origen === 'MATRICULA' ? 'coordinación' : 'el tutor'} la corrija.`,
       );
     }
+    await exigirEnBanco(manager, fila.numero, { fecha: fila.fecha, referencias: comprobantes(fila.alumnos) });
     const motivo = motivoDeDiferencia(fila, contado.efectivo, cuerpo.motivo_diferencia);
     await bloquearAlumnos(
       manager,
