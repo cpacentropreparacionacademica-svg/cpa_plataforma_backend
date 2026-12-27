@@ -68,12 +68,12 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - `debe` vale para paquetes, productos y cargos, siempre con alumno. Cada renglón es su propia deuda; si solo se debe una parte, primero lo anterior, después otros cargos, paquetes y productos (`repartirDebe`). Un paquete que se queda debiendo da las mismas horas.
 - **Cargo** (`caja/cargo.ts`, `CAJA.CARGO.CREAR`): `OTRO` va a `INGRESO_OTROS_COBROS`. `ANTERIOR`, lo que ya debía antes del sistema, no es ingreso: sale de `SALDO_ANTERIOR_CXC`, por defecto la cuenta general de clientes, y el total por cobrar no cambia. Las dos cuentas nacen con `por_confirmar`.
 - Los días se cuentan desde `fecha_origen`; el asiento lleva la fecha del cobro y un mes cerrado no se toca. `fecha` es desde cuándo se debe y `fecha_contable`, la de los libros: un pago no puede ser anterior a esta.
-- Puede no entrar dinero (`solo_deuda`). Hasta el check la deuda está en `v_deuda_por_revisar`: se ve en `debe_por_revisar`, fuera del saldo y de los tramos, y no se cobra ni se castiga.
+- Puede no entrar dinero (`solo_deuda`). Hasta el check la deuda está en `v_deuda_por_revisar`: se ve en `debe_por_revisar`, fuera del saldo y de los tramos, y no se cobra ni se castiga. Vale también para un paquete vendido aparte que espera confirmación (sin `id_cobro`).
 - `v_deuda_de_cobro` une cada partida con su renglón. Si no dicen lo mismo, `v_incidencias_cobros` lo muestra (`COBRO_Y_SU_DEUDA`).
 
 ## Cobranza
 
-- `GET contabilidad/deudas` trae `libros`: lo que deben todos los alumnos contra el mayor (`por_cobrar + por_revisar - a_favor_en_cuenta = de_alumnos`) y, aparte, `sin_alumno`: lo que la cuenta general tiene sin titular. Se reparte con cargos `ANTERIOR`; negativo es que se repartió de más.
+- `GET contabilidad/deudas` trae `libros`: lo que deben todos los alumnos contra el mayor (`por_cobrar + por_revisar - a_favor_en_cuenta = de_alumnos`) y, aparte, `sin_alumno`: lo que la cuenta general tiene sin titular. Se reparte con cargos `ANTERIOR`; negativo es que se repartió de más. Con un tramo elegido, `totales` es de los alumnos de ese tramo y `totales_sin_tramo`, de todos.
 - `POST` y `GET contabilidad/deudas/:id/gestiones` (`CONTABILIDAD.COBRANZA.GESTIONAR`). Vale la última promesa de cada alumno (`v_promesa_de_pago`). La cumplen los pagos de su deuda posteriores, con check o sin él: un anticipo, una compra, una rebaja o un castigo no. Desde el día siguiente está `VENCIDA`.
 - `llamar` (`cobranza/gestiones.sql.ts`): llegó el día prometido sin pagar, llegó `volver_el`, o debe hace más de 30 días sin gestión en los últimos 7. Al que ya se llamó hoy, no.
 - `deudas/exportar`: una fila por documento de los alumnos elegidos, con todas sus deudas aunque se filtre por tramo; el resumen suma esas filas y después compara a todos con el mayor. Todo sale de una sola foto de la base.
@@ -86,7 +86,7 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 
 ## La bandeja única
 
-`GET contabilidad/por-revisar` junta cobros, clases, matrículas, paquetes, rebajas, castigos y cierres de caja (`por-revisar/`). Con `estado=REVISADO`, lo que ya tiene el check, quién lo dio y cuándo. `POST …/check` revisa hasta 100: cada documento en su propia transacción, por su mismo servicio y con su propio permiso. Un cierre de caja que no cuadra se revisa solo (`CIERRE_CON_DIFERENCIA`).
+`GET contabilidad/por-revisar` junta cobros, clases, matrículas, paquetes, rebajas, castigos y cierres de caja (`por-revisar/`). Con `estado=REVISADO`, lo que ya tiene el check, quién lo dio y cuándo; con `estado=ANULADO`, lo anulado, retirado, rechazado o reabierto, con `anulado: {por, en, motivo}`. `POST …/check` revisa hasta 100: cada documento en su propia transacción, por su mismo servicio y con su propio permiso. Un cierre de caja que no cuadra se revisa solo (`CIERRE_CON_DIFERENCIA`).
 
 ## Las horas de curso en el pago al tutor
 

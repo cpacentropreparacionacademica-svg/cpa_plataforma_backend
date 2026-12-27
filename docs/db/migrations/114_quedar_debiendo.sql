@@ -66,15 +66,18 @@ END $fn$;
 -- Lo que quedó debiendo en cada renglón vigente de un cobro.
 CREATE OR REPLACE VIEW contabilidad.v_renglon_que_debe AS
 SELECT r.id_renglon, c.id_cobro, c.numero, c.estado, c.id_estudiante, c.id_transaccion, r.orden, r.tipo, r.clase_cargo, r.concepto,
-       COALESCE(r.fecha_origen, c.fecha) AS desde, r.importe AS total, COALESCE(p.debe, r.debe) AS debe
+       COALESCE(r.fecha_origen, c.fecha) AS desde, r.importe AS total, COALESCE(p.debe, r.debe) AS debe, r.id_paquete_alumno
   FROM contabilidad.cobro_caja c JOIN contabilidad.cobro_caja_renglon r USING (id_cobro, version)
   LEFT JOIN contabilidad.paquete_alumno p USING (id_paquete_alumno)
  WHERE COALESCE(p.debe, r.debe) > 0;
 
--- La que todavía no está en los libros: su cobro espera el check.
+-- La que todavía no está en los libros: su cobro, o el paquete que contabilidad vendió aparte, espera el check.
 CREATE OR REPLACE VIEW contabilidad.v_deuda_por_revisar AS
-SELECT id_renglon, id_cobro, numero, estado, id_estudiante, tipo, clase_cargo, concepto, desde, total, debe
-  FROM contabilidad.v_renglon_que_debe WHERE estado IN ('POR_REVISAR', 'OBSERVADO');
+SELECT id_renglon, id_cobro, numero, estado, id_estudiante, tipo, clase_cargo, concepto, desde, total, debe, id_paquete_alumno
+  FROM contabilidad.v_renglon_que_debe WHERE estado IN ('POR_REVISAR', 'OBSERVADO')
+UNION ALL
+SELECT NULL, NULL, numero, estado, id_estudiante, 'PAQUETE', NULL, nombre, fecha_venta, precio, debe, id_paquete_alumno
+  FROM contabilidad.paquete_alumno WHERE id_cobro IS NULL AND estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND debe > 0;
 
 -- La que ya está: el asiento del cobro carga una línea por renglón, en el mismo orden.
 CREATE OR REPLACE VIEW contabilidad.v_deuda_de_cobro AS

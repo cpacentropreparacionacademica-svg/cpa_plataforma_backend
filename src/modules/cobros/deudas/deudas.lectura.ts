@@ -59,7 +59,10 @@ export const DESDE = `COALESCE(k.desde, p.fecha)`;
 
 /** Lo que quedó debiendo en cobros sin check. No está en los libros ni en sus partidas. */
 export interface DeudaPorRevisar {
-  id_cobro: string;
+  /** Vacío si es un paquete vendido aparte. */
+  id_cobro: string | null;
+  id_paquete_alumno: string | null;
+  tipo: 'PAQUETE' | 'PRODUCTO' | 'CARGO';
   documento: string;
   concepto: string;
   fecha: string;
@@ -69,8 +72,8 @@ export interface DeudaPorRevisar {
 }
 export const porRevisarDe = (db: Db, idEstudiante: string) =>
   db.query(
-    `SELECT d.id_cobro::text, d.numero AS documento, d.concepto, d.desde::text AS fecha, ${HOY} - d.desde AS dias, d.total::text, d.debe::text
-       FROM contabilidad.v_deuda_por_revisar d WHERE d.id_estudiante = $1 ORDER BY d.desde, d.id_renglon`,
+    `SELECT d.id_cobro::text, d.id_paquete_alumno::text, d.tipo, d.numero AS documento, d.concepto, d.desde::text AS fecha, ${HOY} - d.desde AS dias, d.total::text, d.debe::text
+       FROM contabilidad.v_deuda_por_revisar d WHERE d.id_estudiante = $1 ORDER BY d.desde, d.numero, d.id_renglon`,
     [idEstudiante],
   ) as Promise<DeudaPorRevisar[]>;
 

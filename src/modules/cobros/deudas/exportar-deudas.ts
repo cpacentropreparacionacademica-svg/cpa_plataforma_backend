@@ -60,7 +60,7 @@ const DOCUMENTOS = `SELECT x.id_estudiante::text, x.documento, x.concepto, x.fec
          CROSS JOIN LATERAL (SELECT ${HOY} - ${DESDE} AS dias) d CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado) a
          WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0
         UNION ALL
-        SELECT r.id_estudiante, r.numero, r.concepto, r.desde, ${HOY} - r.desde, r.total, r.total - r.debe, 0, 0, r.debe, 'POR_REVISAR', 1, r.id_renglon
+        SELECT r.id_estudiante, r.numero, r.concepto, r.desde, ${HOY} - r.desde, r.total, r.total - r.debe, 0, 0, r.debe, 'POR_REVISAR', 1, COALESCE(r.id_renglon, r.id_paquete_alumno)
           FROM contabilidad.v_deuda_por_revisar r) x
  WHERE x.id_estudiante = ANY ($1::bigint[]) ORDER BY array_position($1::bigint[], x.id_estudiante::bigint), x.orden, x.fecha, x.id LIMIT ${MAXIMO + 1}`;
 

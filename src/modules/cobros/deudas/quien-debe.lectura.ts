@@ -74,21 +74,29 @@ export class QuienDebeLectura {
     const { limit, offset } = leerPaginacion(query);
     const { base, enTramo, orden, valores } = this.filtros(query);
     const donde = `${base} AND ${enTramo}`;
-    // Los tramos se suman enteros: elegir uno no deja en cero a los demás.
+    // Con un tramo elegido, `totales` es de los alumnos de ese tramo y `totales_sin_tramo`, de todos. Los importes de
+    // cada tramo van enteros en los dos: elegir uno no deja en cero a los demás.
     const columnas = IMPORTES.map((uno) => {
       const cuales = uno in TRAMOS ? 'true' : enTramo;
-      return `COALESCE(SUM(t.${uno}) FILTER (WHERE ${cuales}), 0)::numeric(14,2)::text AS ${uno}`;
+      return `COALESCE(SUM(t.${uno}) FILTER (WHERE ${cuales}), 0)::numeric(14,2)::text AS ${uno}, COALESCE(SUM(t.${uno}), 0)::numeric(14,2)::text AS todos_${uno}`;
     });
     const [[totales], alumnos, libros] = (await Promise.all([
       db.query(
-        `${BASE} SELECT COUNT(*) FILTER (WHERE ${enTramo})::int AS total, COUNT(*) FILTER (WHERE ${enTramo} AND ${LLAMAR})::int AS por_llamar, ${columnas.join(', ')} FROM tramos t ${SEGUIMIENTO} WHERE ${base}`,
+        `${BASE} SELECT COUNT(*) FILTER (WHERE ${enTramo})::int AS total, COUNT(*) FILTER (WHERE ${enTramo} AND ${LLAMAR})::int AS por_llamar, COUNT(*)::int AS todos_total,
+                COUNT(*) FILTER (WHERE ${LLAMAR})::int AS todos_por_llamar, ${columnas.join(', ')} FROM tramos t ${SEGUIMIENTO} WHERE ${base}`,
         valores,
       ),
       this.filas(db, donde, orden, valores, `LIMIT ${limit} OFFSET ${offset}`),
       enLibros(db),
     ])) as [Fila[], Fila[], Fila];
     const { total, ...sumas } = totales;
-    return { total, totales: sumas, libros, alumnos };
+    const de = (sinTramo: boolean) =>
+      Object.fromEntries(
+        Object.entries(sumas)
+          .filter(([campo]) => campo.startsWith('todos_') === sinTramo)
+          .map(([campo, valor]) => [campo.replace(/^todos_/, ''), valor]),
+      );
+    return { total, totales: de(false), totales_sin_tramo: de(true), libros, alumnos };
   }
 
   async filas(db: Db, donde: string, orden: string, valores: unknown[], resto: string): Promise<Fila[]> {
