@@ -59,6 +59,7 @@ export class CambiarCitasService {
       const alcance = tocada.id_serie ? (cuerpo.alcance ?? 'ESTA') : 'ESTA';
       const citas = await this.alcanzadas(turno, tocada, alcance);
       const pasos = this.pasos(turno, tocada, citas, cambios);
+      this.inicio.exigirPorDelante(turno, tocada, cuerpo.version, pasos[0].plan);
       const nuevas = await this.repetidas(turno, tocada, pasos[0], cambios);
       const motivo = cambios.motivo === undefined ? undefined : this.pedidos.motivo(cambios.motivo);
 

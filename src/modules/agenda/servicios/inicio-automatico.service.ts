@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { conflicto, sinTransicion } from '../agenda.errores';
+import { conflicto, regla, sinTransicion } from '../agenda.errores';
+import { aMomento } from '../dominio/fechas';
+import type { Plan } from '../dominio/tipos';
 import { CIERRE_DEL_TUTOR } from './citas.lectura';
 import type { CitaFila } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -31,6 +33,21 @@ export class InicioAutomaticoService {
       throw conflicto('CIERRE_EMPEZADO', 'El tutor ya empezó a cerrar esta clase. Termina el cierre.');
     }
     return this.anular(turno, cita);
+  }
+
+  /**
+   * Quitar el inicio dejando la clase en una hora que ya pasó la perdería: el reloj no la iniciaría
+   * otra vez y el tutor que sí la dio no podría cerrarla. `version`, la que tenía antes de `tomar`.
+   */
+  exigirPorDelante({ ahora }: Turno, tocada: CitaFila, version: number, { fecha, fin }: Plan): void {
+    const laInicioElReloj = tocada.version !== version;
+    if (laInicioElReloj && aMomento(fecha, fin) <= ahora) {
+      throw regla(
+        'HORA_YA_PASO',
+        'hora_fin',
+        'Esta clase ya empezó y esa hora ya pasó. Pásala a más tarde, reprográmala o cancélala.',
+      );
+    }
   }
 
   /** ¿Lo único que pasó desde esa versión es que el reloj la inició? Entonces todavía se puede deshacer. */

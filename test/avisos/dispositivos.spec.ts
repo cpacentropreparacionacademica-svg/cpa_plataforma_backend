@@ -120,6 +120,23 @@ it('un equipo es de la última persona que lo registró, y lo pendiente de la an
   expect(await equipos()).toEqual([]);
 });
 
+it('varios registros a la vez del mismo equipo: todos responden bien, también al cambiar de sesión', async () => {
+  for (let ronda = 0; ronda < 15; ronda++) {
+    const { alta } = navegador();
+    for (let sesion = 0; sesion < 2; sesion++) {
+      const id = await s.sesion(s.ana);
+      const respuestas = await Promise.all(Array.from({ length: 6 }, () => s.registrar(s.ana, alta)));
+      expect(respuestas.map(({ status }) => status)).toEqual(Array(6).fill(201));
+      expect(new Set(respuestas.map(({ body }) => body.data.id)).size).toBe(1);
+      const guardado = await s.e.sql(
+        `SELECT id_sesion::text AS sesion FROM servicios_educativos.aviso_dispositivo WHERE direccion = $1`,
+        [alta.endpoint],
+      );
+      expect(guardado).toEqual([{ sesion: id }]);
+    }
+  }
+});
+
 describe('Deja de recibir', () => {
   const alta = async (usuario: number, equipo?: string) => {
     const id = await s.sesion(usuario, equipo);

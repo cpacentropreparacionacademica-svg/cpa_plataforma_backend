@@ -34,7 +34,7 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 
 A su hora, el reloj inicia la cita con la hora programada, `iniciada_sola` y sin autor. Si el tutor salió después de su clase anterior, empieza a esa salida: no cobra dos veces el mismo rato. No la inicia si el tutor tiene otra abierta o el mes está cerrado. `NADIE_VINO` vale también para la que inició sola, con el mismo cargo.
 
-Que la iniciara el reloj no dice que se esté dando. Mientras el tutor no abra el cierre, que prueba que estuvo, coordinación puede cancelarla, editarla o reprogramarla (`InicioAutomaticoService`): la clase abierta queda anulada, sin pago, y la cita vuelve a programada con su número. Un cierre que coordinación abrió por mirar no lo impide: se descarta. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la inicia otra vez. El tutor no puede.
+Que la iniciara el reloj no dice que se esté dando. Mientras el tutor no abra el cierre, que prueba que estuvo, coordinación puede cancelarla, editarla o reprogramarla (`InicioAutomaticoService`): la clase abierta queda anulada, sin pago, y la cita vuelve a programada con su número. Un cierre que coordinación abrió por mirar no lo impide: se descarta. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la inicia otra vez. Editarla no puede dejarla en una hora que ya pasó (`HORA_YA_PASO`): nadie la iniciaría y el tutor que sí la dio no podría cerrarla. El tutor no puede.
 
 ## Hora de fin
 

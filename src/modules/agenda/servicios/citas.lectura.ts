@@ -182,6 +182,7 @@ export function accionesDe(
   const programada = estado === 'PROGRAMADA' && deSuDia;
   const empezoSola = estado === 'EN_CURSO' && cita.iniciada_sola && deSuDia;
   // Que la iniciara el reloj no dice que se esté dando: coordinación todavía puede cambiarla.
+  // EDITAR sigue después de su fin, pero solo para pasarla a más tarde (`exigirPorDelante`).
   const cambiable = programada || (empezoSola && !sesion.soloLoMio && !cita.cierre_empezado);
   return (
     [
