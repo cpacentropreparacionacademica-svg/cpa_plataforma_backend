@@ -117,3 +117,20 @@ describe('Un alumno dado de baja', () => {
     expect((await s.cobrar({ ...anticipo('5.00'), id_estudiante: s.b })).status).toBe(404);
   });
 });
+
+it('el mismo comprobante con ceros, espacios o minúsculas es un solo pago', async () => {
+  const producto = await s.producto(9);
+  const cobrar = (referencia_qr: string, qr_total?: string) =>
+    s.cobrar({
+      renglones: [{ tipo: 'PRODUCTO', id_bien: producto, cantidad: '1' }],
+      qr: '12.00',
+      referencia_qr,
+      qr_total,
+    });
+  expect((await cobrar('00-48 213a', '24.00')).status).toBe(201);
+  expect((await cobrar('48213A')).status).toBe(201);
+  expect(error(await cobrar('00048213A'))).toEqual([409, 'REFERENCIA_QR_REPETIDA']);
+  // Dentro no es a la izquierda: es otro.
+  expect((await cobrar('408213A')).status).toBe(201);
+  expect(error(await cobrar('000-00'))).toEqual([400, 'DATO_INVALIDO']);
+});

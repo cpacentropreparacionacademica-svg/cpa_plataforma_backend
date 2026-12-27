@@ -3,7 +3,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
 import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
-import { normalizarReferencia } from '../dominio/cuadre';
+import { llaveDelPago } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
 import { comprobantes, enBanco } from '../por-revisar/en-banco';
 import { conLoPagado } from './pagado-en-caja';
@@ -236,7 +236,7 @@ export class DeclaracionesLectura {
       alumnos: fila.alumnos.map(({ saldo_en_deuda: _interno, ...alumno }) => ({
         ...alumno,
         // El pago entero y con quién se comparte: quien confirma lo busca una sola vez en el banco.
-        pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
+        pago_qr: (alumno.referencia_qr && pagos.get(llaveDelPago(alumno.referencia_qr))) || null,
       })),
       id_asiento: id_transaccion,
       en_banco,
