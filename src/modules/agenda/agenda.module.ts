@@ -35,6 +35,7 @@ import { OcupacionService } from './servicios/ocupacion.service';
 import { OperacionesService } from './servicios/operaciones.service';
 import { PedidoService } from './servicios/pedido.service';
 import { PreciosService } from './servicios/precios.service';
+import { ReabrirCitaService } from './servicios/reabrir-cita.service';
 import { RebajasService } from './servicios/rebajas.service';
 import { ReglasService } from './servicios/reglas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
@@ -76,6 +77,7 @@ import { UnionCobro } from './union-cobro';
     OperacionesService,
     PedidoService,
     PreciosService,
+    ReabrirCitaService,
     RebajasService,
     ReglasService,
     RepetirCursoService,

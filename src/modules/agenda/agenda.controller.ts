@@ -19,6 +19,7 @@ import {
   IniciarAgendaDto,
   NadieVinoAgendaDto,
   RegistrarDictadaDto,
+  VolverAProgramadaDto,
 } from './dto/dictado.dto';
 import { DescuentoDto, ResolverRebajaDto } from './dto/rebajas.dto';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
@@ -28,6 +29,7 @@ import { CierreService } from './servicios/cierre.service';
 import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { OperacionesService } from './servicios/operaciones.service';
+import { ReabrirCitaService } from './servicios/reabrir-cita.service';
 import { RebajasService } from './servicios/rebajas.service';
 import { RevisarCitaService } from './servicios/revisar-cita.service';
 import { SesionAgendaService } from './servicios/sesion-agenda.service';
@@ -50,6 +52,7 @@ export class AgendaController {
     private readonly dictado: DictadoService,
     private readonly rebajas: RebajasService,
     private readonly cierres: CierreService,
+    private readonly reaperturas: ReabrirCitaService,
   ) {}
 
   @Get('configuracion')
@@ -223,6 +226,19 @@ export class AgendaController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.cierres.registrarDictada(await this.sesiones.deAgenda(user), id, datos, solicitud);
+  }
+
+  /** Se cerró por error: queda como si no se hubiera cerrado. */
+  @Post('citas/:id/volver-a-programada')
+  @HttpCode(200)
+  @RequirePermission('SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA')
+  async volverAProgramada(
+    @Req() { user }: Request,
+    @Param('id') id: string,
+    @Body(cuerpo(VolverAProgramadaDto)) datos: Readonly<VolverAProgramadaDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.reaperturas.volver(await this.sesiones.deAgenda(user), id, datos, solicitud);
   }
 
   /** El precio que se acuerda al agendar. */

@@ -105,6 +105,11 @@ export class NadieVinoAgendaDto extends IniciarAgendaDto {
   atraso_motivo?: string | null;
 }
 
+export class VolverAProgramadaDto extends IniciarTutorDto {
+  @EsMotivo('Escribe por qué la clase vuelve a programarse (de 3 a 200 letras).')
+  motivo!: string;
+}
+
 export class BorradorCierreDto extends ConAlumnosDto {
   @EsId('Vuelve a abrir el cierre de la clase.')
   id_cierre!: string;

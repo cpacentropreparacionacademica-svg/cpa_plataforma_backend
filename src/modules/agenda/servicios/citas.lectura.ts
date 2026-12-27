@@ -46,6 +46,7 @@ export interface Fila {
   atraso: object | null;
   inicio_por: object | null;
   cierre_por: object | null;
+  reapertura: object | null;
   reprogramacion: object | null;
   ya_termino: boolean;
   de_otro_dia: boolean;
@@ -129,6 +130,8 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo,
          'por', ${nombre('pa')}, 'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        ${enLugar('pi', 'c.iniciada_motivo')} AS inicio_por, ${enLugar('pc', 'c.cerrada_motivo')} AS cierre_por,
+       CASE WHEN c.reabierta_motivo IS NOT NULL THEN json_build_object('motivo', c.reabierta_motivo, 'por', ${nombre('pr')},
+         'en', ${instante('c.reabierta_en')}) END AS reapertura,
        c.observacion, c.fin_sin_confirmar, c.iniciada_sola, c.pago_tutor_cargo::text,
        CASE WHEN c.fin_anotado IS NOT NULL THEN json_build_object(
          'hora_anotada', ${hora('c.fin_anotado')}, 'motivo', c.fin_correccion_motivo) END AS correccion_fin,
@@ -153,6 +156,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
   LEFT JOIN persona.persona pa ON pa.id_persona = c.atraso_por
   LEFT JOIN persona.persona pi ON pi.id_persona = c.iniciada_por
   LEFT JOIN persona.persona pc ON pc.id_persona = c.cerrada_por
+  LEFT JOIN persona.persona pr ON pr.id_persona = c.reabierta_por
  ORDER BY c.inicio, c.fin, c.id_cita`;
 
 const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
@@ -190,6 +194,10 @@ export function accionesDe(
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta && (!sesion.soloLoMio || !cita.por_regularizar || cita.fin_anotado)],
       ['CORREGIR', (estado === 'OBSERVADA' || (estado === 'CANCELADA' && cita.cargo_observado)) && dicta],
+      [
+        'VOLVER_A_PROGRAMADA',
+        ['POR_CONFIRMAR', 'OBSERVADA', 'NO_ASISTIO'].includes(estado) && !sesion.soloLoMio && registraPasada,
+      ],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
     ] as Array<[string, boolean]>
   )
