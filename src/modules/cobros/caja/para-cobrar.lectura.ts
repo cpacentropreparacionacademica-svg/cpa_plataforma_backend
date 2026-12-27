@@ -6,7 +6,7 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
-import { DOCUMENTO } from '../deudas/deudas.lectura';
+import { DOCUMENTO, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
 import { coberturaDeClases } from '../paquetes/cobertura';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 
@@ -25,6 +25,8 @@ interface Pendiente {
   total: string;
   saldo: string;
   por_revisar: string;
+  por_revisar_pagado: string;
+  por_revisar_rebajado: string;
 }
 
 /** Lo que hay que ver de un alumno para cobrarle, y nada más: es lo único de contabilidad que ve un cajero. */
@@ -65,7 +67,9 @@ export class ParaCobrarLectura {
       this.db.query(
         `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(t.glosa, '') AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
                 p.importe::numeric(12,2)::text AS total, ${LIBRE}::numeric(12,2)::text AS saldo,
-                contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar
+                contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
+                (contabilidad.fn_apartado_partida(p.id_partida) - ${REBAJA_POR_REVISAR('p.id_partida')})::numeric(12,2)::text AS por_revisar_pagado,
+                ${REBAJA_POR_REVISAR('p.id_partida')}::numeric(12,2)::text AS por_revisar_rebajado
            FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
           WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = $1 AND p.saldo > 0 ORDER BY p.fecha, p.id_partida`,
         [id],

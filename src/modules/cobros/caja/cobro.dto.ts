@@ -124,6 +124,11 @@ export class CobroCajaDto {
   @EsImporte('Lo que queda a favor debe ser un importe con hasta dos decimales.')
   queda_a_favor?: string;
 
+  /** Lo que la pantalla decía que se iba a cobrar. Si un precio cambió mientras tanto, no se registra. */
+  @IsOptional()
+  @EsImporte('El total que viste debe ser un importe con hasta dos decimales.')
+  total_visto?: string | null;
+
   @IsOptional()
   @IsString({ message: 'La observación debe ser un texto.' })
   @MaxLength(200, { message: 'La observación es demasiado larga.' })

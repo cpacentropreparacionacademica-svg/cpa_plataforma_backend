@@ -33,6 +33,9 @@ interface Documento {
   espera: string | null;
   /** Quién dio el check y cuándo. */
   revisado: { por: string; en: string } | null;
+  /** De un cierre de caja: lo que sobró o faltó, y cómo lo explicó quien cerró. */
+  diferencia: string | null;
+  motivo: string | null;
 }
 
 const COBROS = (
@@ -140,9 +143,11 @@ export class PorRevisarLectura {
       ),
       this.db.query(
         `${base} SELECT tipo, id::text, numero, fecha::text, NULLIF(quien, '') AS quien, NULLIF(alumno, '') AS alumno, concepto, importe::numeric(12,2)::text,
-                efectivo::numeric(12,2)::text, qr::numeric(12,2)::text, referencias, estado, version_fila, excluidos, espera,
+                efectivo::numeric(12,2)::text, qr::numeric(12,2)::text, referencias, estado, version_fila, excluidos, espera, cierre.*,
                 CASE WHEN revisado_en IS NOT NULL THEN json_build_object('por', revisado_por, 'en', ${instante('revisado_en')}) END AS revisado
-           FROM elegidos WHERE tipo = ANY ($4::text[]) ORDER BY ${ORDEN[cuando]} LIMIT ${limite} OFFSET ${salto}`,
+           FROM elegidos LEFT JOIN LATERAL (SELECT z.diferencia::text, z.motivo_diferencia AS motivo FROM contabilidad.cierre_caja z
+                                              WHERE tipo = 'CIERRE_CAJA' AND z.id_cierre = elegidos.id) cierre ON true
+          WHERE tipo = ANY ($4::text[]) ORDER BY ${ORDEN[cuando]} LIMIT ${limite} OFFSET ${salto}`,
         [...valores, tipos],
       ),
     ])) as [Array<{ tipo: TipoPorRevisar; cantidad: number; importe: string }>, Documento[]];

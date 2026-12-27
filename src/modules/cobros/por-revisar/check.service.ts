@@ -8,7 +8,7 @@ import { RevisionCierresService } from '../../caja/revision-cierres.service';
 import { RevisionCobrosService } from '../caja/revision-cobros.service';
 import type { SesionCobros } from '../caja/sesion-cobros';
 import { CastigosService } from '../castigos/castigos.service';
-import { exigirClave, regla, separacion } from '../cobros.comun';
+import { conflicto, exigirClave, regla, separacion } from '../cobros.comun';
 import { ConfirmacionService } from '../declaraciones/confirmacion.service';
 import { DeclaracionesLectura } from '../declaraciones/declaraciones.lectura';
 import { PaquetesLectura } from '../paquetes/paquetes.lectura';
@@ -90,6 +90,14 @@ export class CheckService {
     }
     if (tipo === 'CIERRE_CAJA') {
       this.exigir(sesion.revisaCajas, 'No tienes permiso para revisar cierres de caja.');
+      // La diferencia no cambia: un cierre no se edita.
+      const { numero, diferencia } = await this.cierres.obtener(id);
+      if (Number(diferencia)) {
+        throw conflicto(
+          'CIERRE_CON_DIFERENCIA',
+          `El cierre ${String(numero)} no cuadra por Bs ${String(diferencia)}. Ábrelo y revísalo solo.`,
+        );
+      }
       return this.cierres.revisar(id, { posteriores: version_fila }, idPersona, solicitud);
     }
     if (tipo === 'REBAJA') {

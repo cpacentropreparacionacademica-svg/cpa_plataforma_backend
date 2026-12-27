@@ -54,6 +54,8 @@ export interface CobroFila {
   vuelto: string;
   qr: string;
   referencia_qr: string | null;
+  /** De cuánto fue ese pago entero, si alguien lo escribió porque se reparte. */
+  qr_total: string | null;
   saldo_a_favor: string;
   debe: string;
   queda_a_favor: string;
@@ -76,6 +78,8 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   CASE WHEN t.id_tienda IS NOT NULL THEN json_build_object('id', t.id_tienda::text, 'nombre', t.nombre) END AS tienda,
   CASE WHEN c.id_estudiante IS NOT NULL THEN json_build_object('id', c.id_estudiante::text, 'nombre', ${nombreDe('a')}) END AS alumno,
   c.estado, c.version, c.version_registro AS version_fila, c.total::text, c.efectivo::text, c.vuelto::text, c.qr::text, c.referencia_qr,
+  (SELECT g.monto::text FROM contabilidad.pago_qr_parte h JOIN contabilidad.pago_qr g USING (referencia)
+    WHERE h.documento = c.numero AND g.monto_escrito) AS qr_total,
   c.saldo_a_favor::text, c.debe::text, c.queda_a_favor::text, c.observacion, c.motivo_correccion, c.motivo_observado, c.motivo_anulacion,
   CASE WHEN c.revisado_por IS NOT NULL THEN json_build_object('por', ${nombreDe('v')}, 'en', ${instante('c.revisado_en')},
     'efectivo_recibido', c.efectivo_recibido::text, 'motivo_diferencia', c.motivo_diferencia) END AS revisado,
@@ -174,11 +178,11 @@ export class CobroLectura {
 
   /** Lo que ve la persona: el pago junto, cada renglón con su rebaja y lo que puede hacer. */
   vista(sesion: SesionCobros, fila: CobroFila) {
-    const { cobradores: _, efectivo, vuelto, qr, referencia_qr, saldo_a_favor, debe, queda_a_favor, ...resto } = fila;
-    const { rebajas, renglones, ...cobro } = resto;
+    const { cobradores: _, efectivo, vuelto, qr, referencia_qr, qr_total, saldo_a_favor, ...resto } = fila;
+    const { rebajas, renglones, debe, queda_a_favor, ...cobro } = resto;
     return {
       ...cobro,
-      pago: { efectivo, vuelto, qr, referencia_qr, saldo_a_favor, debe, queda_a_favor },
+      pago: { efectivo, vuelto, qr, referencia_qr, qr_total, saldo_a_favor, debe, queda_a_favor },
       renglones: renglones.map((renglon) => ({
         ...renglon,
         rebaja: rebajas.find(({ id_partida }) => renglon.tipo === 'DEUDA' && id_partida === renglon.id_partida) ?? null,
