@@ -92,6 +92,8 @@ it('sobre una base en uso con la versión anterior, los datos que había no camb
       });
       if (status !== 0) throw new Error(`${stdout}${stderr}`);
       await cliente.query(OLVIDAR);
+      // La misma zona horaria que usa el servidor: si no, el mismo instante se escribe distinto.
+      await cliente.query(`SET TIME ZONE 'America/La_Paz'`);
       antes = await foto(async (consulta) => (await cliente.query(consulta)).rows, VIEJAS);
     },
   });
