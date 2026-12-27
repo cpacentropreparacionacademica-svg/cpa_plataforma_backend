@@ -147,7 +147,7 @@ describe('Cambiar', () => {
       expect(fallo(await s.mover(id, { alcance: 'ESTA', cambios: { id_tutor: s.tutorBeto } }))).toEqual([
         ...[409, 'TRANSICION_NO_PERMITIDA'],
       ]);
-      expect((await s.cancelar(id)).status).toBe(409);
+      expect((await s.cancelar(id, { alcance: 'SIGUIENTES' })).status).toBe(409);
       expect((await s.ficha(id)).acciones).not.toContain('EDITAR');
     }
     // Pagada: ni con «todas» se toca.
@@ -286,6 +286,93 @@ describe('Cancelar', () => {
       cobro: { efectivo: '400' },
     });
     expect(body.error.code).toBe('CURSO_TERMINADO');
+  });
+});
+
+describe('La clase que no se dio', () => {
+  const pagos = (id: string) =>
+    s.e.sql(`SELECT 1 FROM contabilidad.v_pendientes_pago_tutor WHERE id_clase_curso = $1`, [id]);
+  const sinAsistencia = async (id: string) =>
+    (await s.e.sql(`SELECT sin_asistencia FROM servicios_educativos.v_sesion_curso WHERE id_clase_curso = $1`, [id]))[0]
+      .sin_asistencia;
+  const poner = (id: string, estado: string) =>
+    s.e.sql(`UPDATE servicios_educativos.clase_curso SET estado = $2 WHERE id_clase_curso = $1`, [id, estado]);
+
+  it('coordinación la cancela en curso o ya pasada, solo esa y con motivo', async () => {
+    const curso = await s.curso();
+    const [primera, segunda, tercera] = await ids(curso);
+    await s.reloj('2027-03-09T08:30:00');
+    await poner(segunda, 'En curso');
+    expect(await sinAsistencia(primera)).toBe(true);
+    for (const id of [primera, segunda]) {
+      expect((await s.ficha(id)).acciones).toEqual(['CANCELAR']);
+      for (const alcance of ['SIGUIENTES', 'TODAS']) {
+        expect(fallo(await s.cancelar(id, { alcance }))).toEqual([409, 'TRANSICION_NO_PERMITIDA']);
+      }
+      expect((await s.mover(id, { cambios: { fecha: '2027-03-10' } })).status).toBe(409);
+      expect((await s.cancelar(id, { motivo: '' })).status).toBe(400);
+      expect((await s.cancelar(id, {}, s.ana)).status).toBe(403);
+      const { canceladas, sesion } = hecho(await s.cancelar(id, { motivo: 'El tutor no llegó' }));
+      expect([canceladas, sesion.momento, sesion.acciones]).toEqual([1, 'CANCELADA', []]);
+      expect([await pagos(id), await sinAsistencia(id)]).toEqual([[], false]);
+      await s.estable(curso);
+    }
+    expect(await s.fechas(curso)).toEqual(DE_MARZO.slice(2));
+    expect((await s.ficha(tercera)).acciones).toEqual(['EDITAR', 'CANCELAR']);
+  });
+
+  it('con asistencia, dictada o pagada no; y el tutor no ve la acción', async () => {
+    const curso = await s.curso();
+    await s.matricular(curso, s.alumnos[3]);
+    const [primera, segunda, tercera] = await ids(curso);
+    await s.reloj('2027-03-16T12:00:00');
+    expect((await s.ficha(tercera)).acciones).toEqual(['ASISTENCIA', 'CANCELAR']);
+    const delTutor = await s.e.ok('get', `tutor/cursos/sesiones/${tercera}`, undefined, { usuario: s.ana });
+    expect(delTutor.acciones).toEqual(['ASISTENCIA']);
+    await s.e.sql(
+      `INSERT INTO servicios_educativos.asistencia_clase_curso (id_clase_curso, id_estudiante, estado_asistencia) VALUES ($1, $2, 'Falta')`,
+      [primera, s.alumnos[3]],
+    );
+    await poner(segunda, 'Dictada');
+    await s.e.sql(
+      `INSERT INTO contabilidad.clase_curso_pagada_aparte (id_clase_curso, motivo, id_usuario_creador) VALUES ($1, 'Pagada con un ajuste', $2)`,
+      [tercera, s.contador],
+    );
+    for (const id of [primera, segunda, tercera]) {
+      expect((await s.ficha(id)).acciones).not.toContain('CANCELAR');
+      expect(fallo(await s.cancelar(id))).toEqual([409, 'TRANSICION_NO_PERMITIDA']);
+    }
+    await poner(segunda, 'Cancelada');
+  });
+
+  it('cancelar y anotar a la vez: vale uno solo', async () => {
+    const curso = await s.curso();
+    await s.matricular(curso, s.alumnos[0]);
+    await s.reloj('2027-03-30T12:00:00');
+    for (const id of await ids(curso)) {
+      const version = (await s.ficha(id)).version;
+      const marca = { asistencias: [{ id_estudiante: s.alumnos[0], estado_asistencia: 'Asistió' }] };
+      const dos = await Promise.all([
+        s.cancelar(id, { version }),
+        s.e.llamar('put', `agenda/cursos/sesiones/${id}/asistencia`, marca, { usuario: s.coordinacion }),
+      ]);
+      expect(dos.map(({ status }) => status).sort()).toEqual([200, 409]);
+    }
+  });
+
+  it('una que quedó «En curso» y se movió a más adelante no rompe nada', async () => {
+    const curso = await s.curso();
+    const [primera, segunda] = await ids(curso);
+    await s.reloj('2027-03-02T08:30:00');
+    await poner(primera, 'En curso');
+    hecho(await s.pantalla('patch', { fecha: '2027-03-11' }, primera));
+    expect(await s.ficha(primera)).toMatchObject({ momento: 'PROGRAMADA', estado: 'En curso', acciones: ['CANCELAR'] });
+    await s.estable(curso);
+    hecho(await s.mover(segunda, { alcance: 'TODAS', cambios: { fecha: '2027-03-10' } }));
+    await s.estable(curso);
+    expect(await s.fechas(curso)).toContain('2027-03-11');
+    hecho(await s.cancelar(primera));
+    await s.estable(curso);
   });
 });
 

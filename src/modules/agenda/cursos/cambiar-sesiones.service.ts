@@ -21,6 +21,7 @@ import {
   guardarSesiones,
   leerSesiones,
   seCambia,
+  seCancela,
   SesionFila,
 } from './sesiones.repository';
 
@@ -81,7 +82,15 @@ export class CambiarSesionesService {
     return this.motor.ejecutar(sesion, 'curso.cancelar', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager } = turno;
       const alcance = cuerpo.alcance ?? 'ESTA';
-      const tomada = await this.tomar(manager, sesion, id, cuerpo.version, alcance, true);
+      const tomada = await this.tomar(
+        manager,
+        sesion,
+        id,
+        cuerpo.version,
+        alcance,
+        true,
+        alcance === 'ESTA' ? seCancela : seCambia,
+      );
       const { curso, tocada, alcanzadas, todas } = tomada;
       const ids = alcanzadas.map((una) => una.id);
       await cancelarSesiones(manager, sesion.idPersona, ids, cuerpo.motivo);
@@ -145,6 +154,7 @@ export class CambiarSesionesService {
     version: number,
     alcance: 'ESTA' | 'SIGUIENTES' | 'TODAS',
     bloquear: boolean,
+    sePuede = seCambia,
   ): Promise<Tomada> {
     const idCurso = await cursoDeSesion(db, id);
     if (!idCurso) throw noEncontrado(NO_ESTA);
@@ -154,7 +164,7 @@ export class CambiarSesionesService {
     const tocada = todas[posicion];
     if (!curso || !tocada) throw noEncontrado(NO_ESTA);
     if (tocada.version !== version) throw versionVieja(await this.lectura.una(db, sesion, id));
-    if (!seCambia(tocada)) throw sinTransicion(porQueNo(tocada));
+    if (!sePuede(tocada)) throw sinTransicion(porQueNo(tocada));
     const alcanzadas = todas.filter(
       (una, i) => una === tocada || (alcance !== 'ESTA' && seCambia(una) && (alcance === 'TODAS' || i > posicion)),
     );
@@ -258,10 +268,11 @@ const ocupaDistinto = (a: SesionFila, b: SesionFila) =>
   a.fecha !== b.fecha || a.desde !== b.desde || a.hasta !== b.hasta || a.idTutor !== b.idTutor || a.idAula !== b.idAula;
 const distinta = (a: SesionFila, b: SesionFila) => ocupaDistinto(a, b) || a.modalidad !== b.modalidad;
 
-function porQueNo({ viva, empezo, anotada, pagada }: SesionFila): string {
+function porQueNo({ viva, estado, empezo, anotada, pagada }: SesionFila): string {
   if (!viva) return 'Esta clase está cancelada.';
   if (pagada) return 'Esta clase ya está en un pago al tutor: no se cambia.';
   if (anotada) return 'Esta clase ya tiene asistencia: no se cambia.';
+  if (estado === 'Dictada') return 'Esta clase ya se dio: no se cambia.';
   if (empezo) return 'Esta clase ya empezó: solo se cambian las que faltan.';
   return 'Solo se cambia una clase programada.';
 }

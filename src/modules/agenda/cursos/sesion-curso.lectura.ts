@@ -9,7 +9,7 @@ import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
 import { leerCurso } from './curso-regla';
 import { deudaDelCurso } from './deuda-del-curso';
 import { sinClases } from './reparto';
-import { leerSesiones, SE_CAMBIA, VIVA } from './sesiones.repository';
+import { leerSesiones, SE_CAMBIA, SE_CANCELA, VIVA } from './sesiones.repository';
 
 export const NO_ESTA = 'Esa clase ya no está en tu calendario.';
 
@@ -35,6 +35,7 @@ interface Permitido {
   hoy: string;
   momento_asistencia: 'FUTURA' | 'ABIERTA' | 'PASADA';
   se_cambia: boolean;
+  se_cancela: boolean;
 }
 
 /** El momento sale de la hora y no de un proceso: aunque nadie la inicie, la pantalla dice la verdad. */
@@ -46,7 +47,7 @@ const LEER = (condicion: string) => `
          CASE WHEN NOT ${VIVA('cc')} THEN 'CANCELADA' WHEN h.ahora < cc.fecha + cc.hora_inicio_real THEN 'PROGRAMADA'
               WHEN h.ahora < cc.fecha + cc.hora_fin_real THEN 'EN_CURSO' ELSE 'TERMINADA' END AS momento,
          a.inscritos, a.vinieron, a.no_vinieron, a.sin_marcar,
-         ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia
+         ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia, ${SE_CANCELA('cc')} AS se_cancela
     FROM servicios_educativos.clase_curso cc JOIN servicios_educativos.curso_version cv USING (id_curso_version)
    CROSS JOIN (SELECT ${AHORA} AS ahora) h
    CROSS JOIN LATERAL (
@@ -126,15 +127,16 @@ export class SesionCursoLectura {
 /** Una ayuda para la pantalla: cada acción se vuelve a comprobar al hacerla. */
 function presentar(
   sesion: SesionAgenda,
-  { hoy: _hoy, momento_asistencia: cuando, se_cambia, ...fila }: SesionLeida & Permitido,
+  { hoy: _hoy, momento_asistencia: cuando, se_cambia, se_cancela, ...fila }: SesionLeida & Permitido,
 ) {
   const anota = sesion.soloLoMio
     ? cuando === 'ABIERTA' && sesion.puede('TUTORIA.ASISTENCIA.REGISTRAR')
     : cuando !== 'FUTURA' && sesion.puede('SERVICIOS_EDUCATIVOS.ASISTENCIA_CLASE_CURSO.UPDATE');
-  const cambia = !sesion.soloLoMio && se_cambia && sesion.puede('SERVICIOS_EDUCATIVOS.CLASE_CURSO.UPDATE');
+  const cambia = !sesion.soloLoMio && sesion.puede('SERVICIOS_EDUCATIVOS.CLASE_CURSO.UPDATE');
   const acciones = [
     ...(anota && fila.momento !== 'CANCELADA' && fila.inscritos ? ['ASISTENCIA'] : []),
-    ...(cambia ? ['EDITAR', 'CANCELAR'] : []),
+    ...(cambia && se_cambia ? ['EDITAR'] : []),
+    ...(cambia && se_cancela ? ['CANCELAR'] : []),
   ];
   return { ...fila, acciones };
 }
