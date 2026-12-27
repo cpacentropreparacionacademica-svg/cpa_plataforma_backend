@@ -2,25 +2,29 @@ import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { parametro, regla } from '../agenda.errores';
 import { aCentavos } from '../dominio/dinero';
-import { aMinutos, correrDias, diasEntre, sumarDias } from '../dominio/fechas';
+import { DIAS, siguenJuntos } from '../../registros/dominio/sesiones';
+import { correrDias, diasEntre, sumarDias } from '../dominio/fechas';
 import type { AlcanceSerie, Plan, Reglas } from '../dominio/tipos';
 import type { CambiarCitaAgendaDto, CambiosCitaAgendaDto } from '../dto/citas.dto';
+import { AcuerdosService } from './acuerdos.service';
+import { AvisosTutorService } from './avisos-tutor.service';
 import {
   alumnoNuevo,
   cambiaPago,
   cambiaPrecio,
   columnasDe,
-  conSuDia,
   empiezaAntes,
   lugaresPorComprobar,
-  Movimiento,
+  ladoDe,
+  Paso,
+  pasosDe,
   permitePasado,
-  planDe,
   rebajaDe,
   seMueve,
+  serieNueva,
   SIN_NOVEDAD,
 } from './cita-plan';
-import { AlumnoFila, CitaFila, CitaNueva, CitasRepository, SerieFila } from './citas.repository';
+import { AlumnoFila, CitaFila, CitaNueva, CitasRepository, SerieFila, SerieNueva } from './citas.repository';
 import { CrearCitasService } from './crear-citas.service';
 import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -29,11 +33,9 @@ import { OperacionesService } from './operaciones.service';
 import { PedidoService } from './pedido.service';
 import { PreciosService } from './precios.service';
 import { ReglasService } from './reglas.service';
-import type { SesionAgenda } from './sesion-agenda.service';
+import type { Db, SesionAgenda } from './sesion-agenda.service';
 
-interface Cambio extends Movimiento {
-  antes: CitaFila;
-}
+const turnoDe = (dia: number) => ({ dia: DIAS[dia - 1], desde: '', hasta: '' });
 
 /** Mover, estirar y editar una cita, las siguientes o todas las que faltan. Todo o nada. */
 @Injectable()
@@ -48,6 +50,8 @@ export class CambiarCitasService {
     private readonly operaciones: OperacionesService,
     private readonly altas: CrearCitasService,
     private readonly inicio: InicioAutomaticoService,
+    private readonly acuerdos: AcuerdosService,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   cambiar(sesion: SesionAgenda, id: string, cuerpo: CambiarCitaAgendaDto, solicitud: SolicitudIdempotente) {
@@ -57,10 +61,13 @@ export class CambiarCitasService {
       const mensaje = 'Solo se cambia una clase programada.';
       const tocada = await this.inicio.tomar(turno, id, cuerpo.version, mensaje);
       const alcance = tocada.id_serie ? (cuerpo.alcance ?? 'ESTA') : 'ESTA';
-      const citas = await this.alcanzadas(turno, tocada, alcance);
-      const pasos = this.pasos(turno, tocada, citas, cambios);
-      this.inicio.exigirPorDelante(turno, tocada, cuerpo.version, pasos[0].plan);
-      const nuevas = await this.repetidas(turno, tocada, pasos[0], cambios);
+      const alcanzadas = await this.alcanzadas(turno, tocada, alcance);
+      const fecha = cambios.fecha && this.pedidos.fechaReal(cambios.fecha, 'fecha', turno.hoy);
+      const todos = pasosDe(tocada, alcanzadas, cambios, fecha);
+      this.inicio.exigirPorDelante(turno, tocada, cuerpo.version, todos[0].plan);
+      const pasos = this.cambian(tocada, todos, cuerpo);
+      const citas = pasos.map(({ antes }) => antes);
+      const nuevas = await this.repetidas(turno, tocada, todos[0], cambios);
       const motivo = cambios.motivo === undefined ? undefined : this.pedidos.motivo(cambios.motivo);
 
       const fechas = [...pasos.map(({ plan }) => plan.fecha), ...nuevas.map(({ fecha }) => fecha)];
@@ -72,7 +79,7 @@ export class CambiarCitasService {
       await this.exigirLibre(turno, pasos, nuevas, reglas);
       const atraso =
         pasos.length === 1 && empiezaAntes(pasos[0])
-          ? await this.altas.atraso(turno, pasos[0].plan, cambios.motivo_atraso, tocada.atraso_registrado)
+          ? await this.altas.atraso(turno, pasos[0].plan, cambios.motivo_atraso, pasos[0].antes.atraso_registrado)
           : null;
 
       const { series, idSerie } = await this.serieDe(
@@ -80,10 +87,12 @@ export class CambiarCitasService {
         tocada,
         alcance,
         citas,
-        pasos[0],
-        nuevas.length ? cambios.repeticion : null,
+        todos[0],
+        nuevas.length && cambios.repeticion
+          ? serieNueva(cambios.repeticion, [todos[0].plan.fecha, ...nuevas.map((nueva) => nueva.fecha)])
+          : null,
       );
-      const alumnos = await this.alumnos(turno, pasos, nuevas, reglas);
+      const alumnos = await this.alumnos(turno, pasos, nuevas, reglas, cambios.acuerdos);
       const pago = await this.precios.pagos(manager, [...pasos.map(({ plan }) => plan), ...nuevas]);
       const despues = pasos.map(
         ({ antes, previo, plan }, i): CitaFila => ({
@@ -91,6 +100,7 @@ export class CambiarCitasService {
           ...columnasDe(plan),
           ...atraso,
           motivo: motivo ?? antes.motivo,
+          nota: cambios.nota === undefined ? antes.nota : cambios.nota,
           id_serie: idSerie,
           tarifa_tutor_hora: cambiaPago({ previo, plan }) ? pago(plan) : antes.tarifa_tutor_hora,
           alumnos: alumnos[i],
@@ -104,11 +114,17 @@ export class CambiarCitasService {
           ...columnasDe(plan),
           id_serie: idSerie,
           motivo: motivo ?? tocada.motivo,
+          nota: cambios.nota === undefined ? tocada.nota : cambios.nota,
           tarifa_tutor_hora: pago(plan),
           alumnos: alumnos[pasos.length + i],
         }),
       );
       const creadas = altas.length ? await this.repositorio.crear(manager, sesion.idPersona, altas) : [];
+      await this.avisos.avisar(
+        turno,
+        'CITA',
+        citas.map((antes, i) => ({ antes: ladoDe(antes), despues: ladoDe(despues[i]) })),
+      );
       const operacion = await this.operaciones.anotar(
         turno,
         'CAMBIAR',
@@ -125,7 +141,7 @@ export class CambiarCitasService {
 
   /** La tocada primero. De su serie, solo lo que falta por dictar. */
   async alcanzadas(
-    { manager, ahora, sesion }: Turno,
+    { manager, ahora, sesion }: { manager: Db } & Pick<Turno, 'ahora' | 'sesion'>,
     tocada: CitaFila,
     alcance: AlcanceSerie = 'ESTA',
   ): Promise<CitaFila[]> {
@@ -146,33 +162,20 @@ export class CambiarCitasService {
     return [tocada, ...otras];
   }
 
-  private pasos({ hoy }: Turno, tocada: CitaFila, citas: CitaFila[], cambios: CambiosCitaAgendaDto): Cambio[] {
-    const fecha = cambios.fecha && this.pedidos.fechaReal(cambios.fecha, 'fecha', hoy);
-    const corre = fecha ? diasEntre(tocada.inicio.slice(0, 10), fecha) : 0;
-    // La hora se corre lo mismo en todas: una que ya se había movido conserva su diferencia.
-    const { inicio, fin } = planDe(tocada);
-    const correInicio = cambios.hora_inicio ? aMinutos(cambios.hora_inicio) - inicio : 0;
-    const correFin = cambios.hora_fin ? aMinutos(cambios.hora_fin) - fin : 0;
-    return citas.map((antes) => {
-      const previo = planDe(antes);
-      return {
-        antes,
-        previo,
-        plan: {
-          fecha: sumarDias(previo.fecha, corre),
-          inicio: previo.inicio + correInicio,
-          fin: previo.fin + correFin,
-          idTutor: cambios.id_tutor ?? previo.idTutor,
-          idAula: cambios.id_aula ?? previo.idAula,
-          idMateria: cambios.id_materia ?? previo.idMateria,
-          alumnos: cambios.alumnos ?? previo.alumnos,
-        },
-      };
-    });
+  /** Las que cambian de verdad: sin las que se saltan, que quedan como estaban. */
+  cambian(tocada: CitaFila, pasos: Paso[], { saltar, version }: { saltar?: string[]; version: number }): Paso[] {
+    const quedan = new Set(saltar ?? []);
+    const cambian = pasos.filter(({ plan }) => !quedan.has(plan.fecha));
+    if (!cambian.length) throw regla('REGLA_NO_CUMPLIDA', 'saltar', 'No queda ninguna clase por cambiar.');
+    // Ya se le quitó el inicio que hizo el reloj: tiene que cambiar.
+    if (tocada.version !== version && quedan.has(pasos[0].plan.fecha)) {
+      throw regla('REGLA_NO_CUMPLIDA', 'saltar', 'Esa clase ya había empezado: cámbiala a ella sola.');
+    }
+    return cambian;
   }
 
   /** Convertir una cita suelta en serie: las clases que se suman a ella. */
-  private async repetidas({ manager, hoy }: Turno, tocada: CitaFila, { plan }: Cambio, cambios: CambiosCitaAgendaDto) {
+  private async repetidas({ manager, hoy }: Turno, tocada: CitaFila, { plan }: Paso, cambios: CambiosCitaAgendaDto) {
     if (!cambios.repeticion) return [];
     if (tocada.id_serie) throw parametro('repeticion', 'Esta clase ya se repite. Cambia sus días moviéndola.');
     const reglas = await this.reglas.vigente(manager, plan.fecha);
@@ -180,19 +183,20 @@ export class CambiarCitasService {
     return resto.map((fecha): Plan => ({ ...plan, fecha }));
   }
 
-  private referencias({ manager, sesion }: Turno, pasos: Cambio[], cambios: CambiosCitaAgendaDto) {
+  private referencias({ manager, sesion }: Turno, pasos: Paso[], cambios: CambiosCitaAgendaDto) {
     const estaban = new Set(pasos.flatMap(({ previo }) => previo.alumnos));
     const cambiaTutor =
       cambios.id_tutor !== undefined && pasos.some(({ previo }) => previo.idTutor !== cambios.id_tutor);
     return this.pedidos.referencias(manager, sesion, {
       tutores: cambiaTutor ? [cambios.id_tutor as string] : [],
       aula: cambios.id_aula,
-      materia: cambios.id_materia,
+      // La que ya tiene se conserva aunque hoy esté de baja.
+      materia: pasos.some(({ previo }) => previo.idMateria !== cambios.id_materia) ? cambios.id_materia : undefined,
       alumnos: (cambios.alumnos ?? []).filter((id) => !estaban.has(id)),
     });
   }
 
-  private async exigirLibre(turno: Turno, pasos: Cambio[], nuevas: Plan[], reglas: Map<string, Reglas>): Promise<void> {
+  private async exigirLibre(turno: Turno, pasos: Paso[], nuevas: Plan[], reglas: Map<string, Reglas>): Promise<void> {
     const { manager, sesion, ahora } = turno;
     const permitido = permitePasado(sesion, pasos.length + nuevas.length);
     const contexto = {
@@ -205,30 +209,39 @@ export class CambiarCitasService {
     }
   }
 
-  private async alumnos({ manager }: Turno, pasos: Cambio[], nuevas: Plan[], reglas: Map<string, Reglas>) {
+  private async alumnos(
+    turno: Turno,
+    pasos: Paso[],
+    nuevas: Plan[],
+    reglas: Map<string, Reglas>,
+    acuerdos: CambiosCitaAgendaDto['acuerdos'],
+  ): Promise<AlumnoFila[][]> {
+    const { manager } = turno;
+    const misma = await this.precios.mismaMateria(manager, pasos);
     const precio = await this.precios.calcular(manager, [...pasos.map(({ plan }) => plan), ...nuevas], reglas);
     const nuevo = (plan: Plan, id: string) => alumnoNuevo(id, this.precios.exigir(precio(plan, id), plan));
-    const deCambio = (paso: Cambio): AlumnoFila[] => {
+    const deCambio = (paso: Paso): AlumnoFila[] => {
       const { antes, plan } = paso;
-      const recalcula = cambiaPrecio(paso);
+      const recalcula = cambiaPrecio(paso, misma);
       const quedan = plan.alumnos.map((id): AlumnoFila => {
         const actual = antes.alumnos.find((alumno) => alumno.id_estudiante === id && alumno.estado !== 'RETIRADO');
         if (!actual) return nuevo(plan, id);
         if (!recalcula) return actual;
-        const alumno = { ...nuevo(plan, id), ...rebajaDe(actual) };
-        if (aCentavos(alumno.descuento_monto) > aCentavos(alumno.precio)) {
-          throw regla(
-            'DESCUENTO_MAYOR_AL_PRECIO',
-            'hora_fin',
-            'El descuento autorizado sería mayor que el nuevo precio. Quita o baja el descuento antes de cambiar la clase.',
-          );
-        }
-        return alumno;
+        return { ...nuevo(plan, id), ...rebajaDe(actual) };
       });
       const salen = antes.alumnos.filter(({ id_estudiante }) => !plan.alumnos.includes(id_estudiante));
       return [...quedan, ...salen.map((alumno) => ({ ...alumno, estado: 'RETIRADO' as const }))];
     };
-    return [...pasos.map(deCambio), ...nuevas.map((plan) => plan.alumnos.map((id) => nuevo(plan, id)))];
+    const quedan = [...pasos.map(deCambio), ...nuevas.map((plan) => plan.alumnos.map((id) => nuevo(plan, id)))];
+    const acordados = await this.acuerdos.aplicar(turno, quedan, acuerdos);
+    const excede = ({ estado, descuento_monto, precio }: AlumnoFila) =>
+      estado !== 'RETIRADO' && aCentavos(descuento_monto) > aCentavos(precio);
+    if (!acordados.some((clase) => clase.some(excede))) return acordados;
+    throw regla(
+      'DESCUENTO_MAYOR_AL_PRECIO',
+      'hora_fin',
+      'El descuento autorizado sería mayor que el nuevo precio. Quita o baja el descuento antes de cambiar la clase.',
+    );
   }
 
   /**
@@ -240,18 +253,18 @@ export class CambiarCitasService {
     tocada: CitaFila,
     alcance: AlcanceSerie,
     citas: CitaFila[],
-    { previo, plan }: Cambio,
-    repeticion: CambiosCitaAgendaDto['repeticion'],
+    { previo, plan }: Paso,
+    nueva: SerieNueva | null,
   ): Promise<{ series: SerieFila[]; idSerie: string | null }> {
-    if (repeticion) {
-      const dias = conSuDia(repeticion.dias, plan);
-      const idSerie = await this.repositorio.crearSerie(manager, sesion.idPersona, dias, repeticion.hasta);
-      return { series: [], idSerie };
-    }
+    if (nueva) return { series: [], idSerie: await this.repositorio.crearSerie(manager, sesion.idPersona, nueva) };
     if (!tocada.id_serie || alcance === 'ESTA') return { series: [], idSerie: tocada.id_serie };
 
     const serie = await this.repositorio.leerSerie(manager, tocada.id_serie);
     const corre = diasEntre(previo.fecha, plan.fecha);
+    if (corre && serie.cada_semanas > 1 && !siguenJuntos(serie.dias.map(turnoDe), corre)) {
+      const mensaje = `Esta clase va cada ${serie.cada_semanas} semanas en varios días, y al correrlos quedarían en semanas distintas. Muévela dentro de la misma semana.`;
+      throw regla('REGLA_NO_CUMPLIDA', 'fecha', mensaje);
+    }
     const movida = { dias: correrDias(serie.dias, corre), hasta: sumarDias(serie.hasta, corre) };
     const [{ ultima }] = (await manager.query(
       `SELECT MAX(inicio)::date::text AS ultima FROM servicios_educativos.cita
@@ -262,9 +275,10 @@ export class CambiarCitasService {
       if (corre) await this.repositorio.guardarSerie(manager, { ...serie, ...movida });
       return { series: [serie], idSerie: serie.id_serie };
     }
-    await this.repositorio.guardarSerie(manager, { ...serie, hasta: ultima });
-    const { dias, hasta } = movida;
-    const idSerie = await this.repositorio.crearSerie(manager, sesion.idPersona, dias, hasta, serie.id_serie);
+    await this.repositorio.guardarSerie(manager, { ...serie, hasta: ultima, termina_tras: null });
+    // Lo que se eligió por número de clases sigue contándose: ahora son las que pasan a la nueva.
+    const suya = { ...serie, ...movida, termina_tras: serie.termina_tras && citas.length };
+    const idSerie = await this.repositorio.crearSerie(manager, sesion.idPersona, suya, serie.id_serie);
     return { series: [serie], idSerie };
   }
 }

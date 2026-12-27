@@ -6,3 +6,5 @@
 5dd00cedb113faf7c56b80cba7c807fc1e18b220:test/avisos/dispositivos.spec.ts:generic-api-key:147
 # Ejemplo publicado en la norma RFC 8291, sección 5, con el que se comprueba el cifrado. No es de nadie.
 5dd00cedb113faf7c56b80cba7c807fc1e18b220:test/avisos/envio.spec.ts:generic-api-key:44
+# Igual que las anteriores: clave inventada de una prueba, que ahora se genera al azar.
+aa52bc2faeb17a96c3617307e5b448981b16ae34:test/ingreso-equipo.spec.ts:generic-api-key:270

@@ -15,7 +15,9 @@ import { GrupoSiguienteService } from './cursos/grupo-siguiente.service';
 import { RepetirCursoService } from './cursos/repetir-curso.service';
 import { SesionCursoLectura } from './cursos/sesion-curso.lectura';
 import { MiCalendarioController } from './mi-calendario.controller';
+import { AcuerdosService } from './servicios/acuerdos.service';
 import { AgendaConsultaService } from './servicios/agenda-consulta.service';
+import { AvisosTutorService } from './servicios/avisos-tutor.service';
 import { AvisosService } from './servicios/avisos.service';
 import { CambiarCitasService } from './servicios/cambiar-citas.service';
 import { CancelarCitasService } from './servicios/cancelar-citas.service';
@@ -50,9 +52,11 @@ import { UnionCobro } from './union-cobro';
   providers: [
     { provide: UnionCobro, useExisting: DeclaracionesService },
     { provide: APP_INTERCEPTOR, useClass: CitaDelChoqueInterceptor },
+    AcuerdosService,
     AgendaConsultaService,
     AsistenciaDeSesionService,
     AvisosService,
+    AvisosTutorService,
     CambiarCitasService,
     CambiarSesionesService,
     CancelarCitasService,

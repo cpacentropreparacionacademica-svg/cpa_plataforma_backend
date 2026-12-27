@@ -77,9 +77,11 @@ SELECT u.id_gestion, u.id_estudiante, u.promesa_fecha AS fecha, u.promesa_import
 
 -- ── El aviso ─────────────────────────────────────────────────────────────────────────────
 
+-- Con todos los de antes, también los de la 113: esta lista reemplaza a la suya.
 ALTER TABLE servicios_educativos.aviso DROP CONSTRAINT IF EXISTS aviso_tipo_check;
 ALTER TABLE servicios_educativos.aviso ADD CONSTRAINT aviso_tipo_check CHECK (tipo = ANY (ARRAY['CLASE_PRONTO', 'CLASE_EMPIEZA',
-  'CLASE_NO_INICIO', 'FALTA_ASISTENCIA', 'FALTA_CERRAR', 'CURSO_TERMINA', 'PROMESA_VENCE', 'PRUEBA']::text[]));
+  'CLASE_NO_INICIO', 'FALTA_ASISTENCIA', 'FALTA_CERRAR', 'CURSO_TERMINA', 'CLASE_ASIGNADA', 'CLASE_QUITADA',
+  'PROMESA_VENCE', 'PRUEBA']::text[]));
 
 CREATE TABLE IF NOT EXISTS servicios_educativos.aviso_promesa (
   id_persona bigint NOT NULL,

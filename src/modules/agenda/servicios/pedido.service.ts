@@ -4,7 +4,7 @@ import { esFechaValida } from '../../../common/utils/fecha-negocio.util';
 import { normalizarMotivoClase } from '../../../common/utils/motivo-clase.util';
 import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { falta, regla } from '../agenda.errores';
-import { aMinutos, diasEntre, fechasDeSerie } from '../dominio/fechas';
+import { aMinutos, diasEntre, fechasDeSerie, sumarDias, terminaDe } from '../dominio/fechas';
 import type { Plan, Reglas, Repeticion } from '../dominio/tipos';
 import type { CambiosCitaAgendaDto } from '../dto/citas.dto';
 import type { Db, SesionAgenda } from './sesion-agenda.service';
@@ -28,15 +28,29 @@ export class PedidoService {
 
   fechas(primera: string, repeticion: Repeticion | null | undefined, reglas: Reglas, hoy: string): string[] {
     if (!repeticion) return [primera];
-    this.fechaReal(repeticion.hasta, 'hasta', hoy);
-    if (repeticion.hasta < primera)
-      throw regla('REGLA_NO_CUMPLIDA', 'hasta', 'La repetición termina antes de empezar.');
-    if (diasEntre(primera, repeticion.hasta) > reglas.serie_max_dias) {
-      throw regla('SERIE_MUY_LARGA', 'hasta', `La repetición no puede pasar de ${reglas.serie_max_dias} días.`);
+    const { serie_max_dias: maximoDias, serie_max_clases: maximoClases } = reglas;
+    const { fin, tras } = terminaDe(repeticion);
+    if (!fin && !tras) throw falta('hasta', 'Elige cuándo termina.');
+    if (fin && tras) {
+      const mensaje = 'Elige una fecha o un número de clases, no las dos.';
+      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, mensaje, { code: 'DATO_INVALIDO', field: 'termina' });
     }
-    const fechas = fechasDeSerie(primera, repeticion);
-    if (fechas.length > reglas.serie_max_clases) {
-      throw regla('SERIE_MUY_LARGA', 'hasta', `Son ${fechas.length} clases y el máximo es ${reglas.serie_max_clases}.`);
+    if (fin) {
+      this.fechaReal(fin, 'hasta', hoy);
+      if (fin < primera) throw regla('REGLA_NO_CUMPLIDA', 'hasta', 'La repetición termina antes de empezar.');
+      if (diasEntre(primera, fin) > maximoDias) {
+        throw regla('SERIE_MUY_LARGA', 'hasta', `La repetición no puede pasar de ${maximoDias} días.`);
+      }
+    }
+    const field = tras ? 'tras' : 'hasta';
+    const muchas = (clases: number) =>
+      regla('SERIE_MUY_LARGA', field, `Son ${clases} clases y el máximo es ${maximoClases}.`);
+    if (tras && tras > maximoClases) throw muchas(tras);
+    const fechas = fechasDeSerie(primera, repeticion, sumarDias(primera, maximoDias));
+    if (fechas.length > maximoClases) throw muchas(fechas.length);
+    if (tras && fechas.length < tras) {
+      const mensaje = `Con esos días, la repetición pasaría de ${maximoDias} días. Baja el número de clases.`;
+      throw regla('SERIE_MUY_LARGA', field, mensaje);
     }
     return fechas;
   }

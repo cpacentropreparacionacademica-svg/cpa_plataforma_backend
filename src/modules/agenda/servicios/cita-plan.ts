@@ -1,6 +1,7 @@
-import { aMinutos, aMomento, diaDeSemana } from '../dominio/fechas';
-import type { Plan } from '../dominio/tipos';
-import type { AlumnoFila, CitaFila } from './citas.repository';
+import { aMinutos, aMomento, diaDeSemana, diasEntre, sumarDias, terminaDe } from '../dominio/fechas';
+import type { Plan, Repeticion } from '../dominio/tipos';
+import type { CambiosCitaAgendaDto } from '../dto/citas.dto';
+import type { AlumnoFila, CitaFila, SerieNueva } from './citas.repository';
 import type { PrecioAlumno } from './precios.service';
 import type { SesionAgenda } from './sesion-agenda.service';
 
@@ -16,6 +17,14 @@ export const planDe = (cita: CitaFila): Plan => ({
   idAula: cita.id_aula,
   idMateria: cita.id_materia_tree,
   alumnos: presentes(cita),
+});
+
+/** Para avisar a quien la tenía y a quien la recibe. */
+export const ladoDe = ({ id_cita, id_tutor, inicio, fin }: CitaFila) => ({
+  id: id_cita,
+  tutor: id_tutor,
+  inicio,
+  fin,
 });
 
 export type Rebaja = Pick<AlumnoFila, Extract<keyof AlumnoFila, `descuento_${string}`>>;
@@ -68,6 +77,17 @@ export const columnasDe = (plan: Plan) => ({
 export const conSuDia = (dias: number[], plan: Pick<Plan, 'fecha'>) =>
   [...new Set([...dias, diaDeSemana(plan.fecha)])].sort((a, b) => a - b);
 
+/** La serie que se guarda para una repetición con esas fechas. */
+export function serieNueva(repeticion: Repeticion, fechas: string[]): SerieNueva {
+  const { fin, tras } = terminaDe(repeticion);
+  return {
+    dias: conSuDia(repeticion.dias, { fecha: fechas[0] }),
+    hasta: fin ?? fechas[fechas.length - 1],
+    cada_semanas: repeticion.cada_semanas ?? 1,
+    termina_tras: tras,
+  };
+}
+
 export const REGISTRAR_PASADA = 'SERVICIOS_EDUCATIVOS.CITA.REGISTRAR_PASADA';
 
 /** Solo coordinación registra una clase que ya pasó, y de una en una. */
@@ -80,6 +100,40 @@ export interface Movimiento {
   plan: Plan;
 }
 
+export interface Paso extends Movimiento {
+  antes: CitaFila;
+}
+
+/** Cómo quedaría cada cita alcanzada. `fecha`: la nueva de la tocada, ya comprobada. */
+export function pasosDe(
+  tocada: CitaFila,
+  citas: CitaFila[],
+  cambios: CambiosCitaAgendaDto,
+  fecha: string | undefined,
+): Paso[] {
+  const corre = fecha ? diasEntre(tocada.inicio.slice(0, 10), fecha) : 0;
+  // La hora se corre lo mismo en todas: una que ya se había movido conserva su diferencia.
+  const { inicio, fin } = planDe(tocada);
+  const correInicio = cambios.hora_inicio ? aMinutos(cambios.hora_inicio) - inicio : 0;
+  const correFin = cambios.hora_fin ? aMinutos(cambios.hora_fin) - fin : 0;
+  return citas.map((antes) => {
+    const previo = planDe(antes);
+    return {
+      antes,
+      previo,
+      plan: {
+        fecha: sumarDias(previo.fecha, corre),
+        inicio: previo.inicio + correInicio,
+        fin: previo.fin + correFin,
+        idTutor: cambios.id_tutor ?? previo.idTutor,
+        idAula: cambios.id_aula ?? previo.idAula,
+        idMateria: cambios.id_materia ?? previo.idMateria,
+        alumnos: cambios.alumnos ?? previo.alumnos,
+      },
+    };
+  });
+}
+
 const mismo = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 export const seMueve = ({ previo, plan }: Movimiento) =>
   previo.fecha !== plan.fecha || previo.inicio !== plan.inicio || previo.fin !== plan.fin;
@@ -88,11 +142,14 @@ export const empiezaAntes = ({ previo, plan }: Movimiento) =>
 const cambiaRecurso = ({ previo, plan }: Movimiento) =>
   previo.idTutor !== plan.idTutor || previo.idAula !== plan.idAula;
 
+/** ¿Son la misma materia, aunque sea otro tema? */
+export type MismaMateria = (a: string, b: string) => boolean;
+
 /** Precio nuevo si cambia fecha, duración, materia o tutor. Si no, cada quien conserva el suyo. */
-export const cambiaPrecio = ({ previo, plan }: Movimiento) =>
+export const cambiaPrecio = ({ previo, plan }: Movimiento, misma: MismaMateria) =>
   previo.fecha !== plan.fecha ||
   previo.fin - previo.inicio !== plan.fin - plan.inicio ||
-  previo.idMateria !== plan.idMateria ||
+  !misma(previo.idMateria, plan.idMateria) ||
   previo.idTutor !== plan.idTutor;
 
 /** El pago por hora del tutor queda congelado mientras no cambien el tutor ni la fecha. */

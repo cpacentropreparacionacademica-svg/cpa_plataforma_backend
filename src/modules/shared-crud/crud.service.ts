@@ -9,6 +9,7 @@ import { PersonaVisibleService } from '../../common/services/persona-visible.ser
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
 import { assertAltaSinAsiento } from './alta-sin-asiento.util';
+import { CambioDeTutor } from './cambio-de-tutor';
 import { assertDocumentoEditable, assertSinCamposDelSistema } from './documentos-protegidos.util';
 import { assertImportPermission } from './import-permission.util';
 
@@ -21,6 +22,7 @@ export class CrudService {
     private readonly permissions: PermissionService,
     private readonly grants: GrantPolicyService,
     private readonly personas: PersonaVisibleService,
+    private readonly tutores: CambioDeTutor,
   ) {}
 
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
@@ -78,7 +80,8 @@ export class CrudService {
     this.assertWriteAllowedForSmoke('UPDATE', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId, idValues);
     assertSinCamposDelSistema(resource, payload, 'actualizar');
-    const fila = await this.repository.update(resource, idValues, payload, authUserId);
+    const rodear = this.tutores.alEditar(resource, [idValues], authUserId);
+    const fila = await this.repository.update(resource, idValues, payload, authUserId, rodear);
     const [data] = await this.personas.recortarEdicion(
       this.dataSource,
       resource,
@@ -97,7 +100,9 @@ export class CrudService {
       await this.assertSecurityWriteAllowed(resource, item.data, authUserId, item.ids);
       assertSinCamposDelSistema(resource, item.data, 'actualizar');
     }
-    const filas = await this.repository.updateMany(resource, items, authUserId);
+    const ids = items.map((item) => item.ids);
+    const rodear = this.tutores.alEditar(resource, ids, authUserId);
+    const filas = await this.repository.updateMany(resource, items, authUserId, rodear);
     const ediciones = filas.map((fila, i) => ({ fila, enviado: items[i].data }));
     const data = await this.personas.recortarEdicion(this.dataSource, resource, ediciones, authUserId);
     return {

@@ -99,6 +99,11 @@ destinos AS (
            WHEN 'CLASE_PRONTO' THEN p.clase_pronto AND m.inicio - p.minutos_antes * interval '1 minute' <= t
            -- Quien ya la inició sabe que empezó.
            WHEN 'CLASE_EMPIEZA' THEN p.clase_empieza AND NOT (m.a_mano AND COALESCE(p.id_tutor = m.id_tutor, false))
+             -- A quien la recibió ya empezada se lo dijo ese aviso.
+             AND NOT EXISTS (SELECT 1 FROM servicios_educativos.aviso g
+                              WHERE g.id_persona = p.id_persona AND g.tipo = 'CLASE_ASIGNADA'
+                                AND g.creado >= m.hora AT TIME ZONE 'America/La_Paz'
+                                AND g.enlace = CASE m.origen WHEN 'CITA' THEN '/calendario?cita=' ELSE '/tutor/cursos/' END || m.id)
            WHEN 'CLASE_NO_INICIO' THEN p.pendientes AND p.coordina
            -- Pasado el día, al tutor ya no le toca: lo resuelve coordinación.
            ELSE p.pendientes AND (p.coordina OR t <= m.limite) END
