@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { AuthRepository } from '../../src/modules/auth/auth.repository';
 import { EnvioService } from '../../src/modules/avisos/envio/envio.service';
 import { crearPersona } from '../etapa1/datos';
@@ -144,7 +145,7 @@ describe('Deja de recibir', () => {
     await alta(s.ana);
     const actual = await alta(s.ana);
     await s.e.app.get(AuthRepository).setPassword({
-      ...{ idPersona: String(s.ana), newPassword: 'Una-clave-de-prueba-9', mustChange: false, keepSessionId: actual },
+      ...{ idPersona: String(s.ana), newPassword: randomUUID(), mustChange: false, keepSessionId: actual },
     } as never);
     expect(await equipos()).toHaveLength(1);
     const [{ id_sesion }] = await s.e.sql(`SELECT id_sesion::text FROM servicios_educativos.aviso_dispositivo`);
