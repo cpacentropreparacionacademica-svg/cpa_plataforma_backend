@@ -80,6 +80,11 @@ export class MotorAgendaService {
     return cita;
   }
 
+  /** Como está ahora, sin exigir versión ni estado. */
+  leer({ manager, sesion }: Turno, id: string): Promise<CitaFila | undefined> {
+    return this.repositorio.una(manager, sesion, id);
+  }
+
   vista({ manager, sesion }: Turno, id: string) {
     return this.lectura.una(manager, sesion, id);
   }

@@ -117,7 +117,7 @@ const deOtroDia = () =>
   conflicto('FECHA_PASADA', 'Esta clase quedó abierta de otro día. Pide a coordinación que la cierre.');
 
 /** Iniciar y cerrar en el mismo segundo todavía es una clase: dura uno. */
-function finValido(inicio: string, fin: string): string {
+export function finValido(inicio: string, fin: string): string {
   if (fin > inicio) return fin;
   return new Date(Date.parse(`${inicio}Z`) + 1000).toISOString().slice(0, 19);
 }

@@ -10,9 +10,10 @@ import { pagoPorCargo } from './cancelar-citas.service';
 import { presentes } from './cita-plan';
 import { AHORA } from './citas.lectura';
 import type { CitaFila } from './citas.repository';
+import { finValido } from './hora-fin.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { ReglasService } from './reglas.service';
-import type { SesionAgenda } from './sesion-agenda.service';
+import { autorDe, SesionAgenda, SISTEMA } from './sesion-agenda.service';
 
 /** `motivo_en_lugar` solo llega por la puerta de coordinación. */
 export type EnLugar<T> = Omit<T, 'motivo_en_lugar'> & { motivo_en_lugar?: string };
@@ -32,6 +33,11 @@ export class DictadoService {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'iniciar', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, ahora, hoy } = turno;
+      const actual = await this.motor.leer(turno, id);
+      // El reloj la inició mientras se tocaba el botón: lo que se pedía ya está hecho.
+      if (actual?.estado === 'EN_CURSO' && actual.iniciada_sola && actual.version === cuerpo.version + 1) {
+        return this.motor.vista(turno, id);
+      }
       const mensaje = 'Esta clase ya se inició o ya no está programada.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
       const { minutos_antes_iniciar: antes } = await this.reglas.vigente(manager, cita.inicio.slice(0, 10));
@@ -47,28 +53,29 @@ export class DictadoService {
       }
       // El día en que empieza de verdad: puede ser el anterior si la clase es a medianoche.
       await this.exigirPeriodoAbierto(turno, hoy);
-      const abiertas = (await manager.query(
-        // La que nadie cerró otro día queda por regularizar: no deja sin trabajar al tutor.
-        `SELECT 1 FROM servicios_educativos.clase_por_hora
-          WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA'
-            AND ${AHORA} <= servicios_educativos.fn_limite_de_la_clase(hora_llegada) LIMIT 1`,
-        [cita.id_tutor],
-      )) as unknown[];
-      if (abiertas.length) {
+      if (await this.tieneOtraAbierta(turno, cita.id_tutor)) {
         throw conflicto(
           'OTRA_CLASE_EN_CURSO',
           'Hay otra clase en curso con este tutor. Ciérrala antes de iniciar esta.',
         );
       }
-      const idClase = await this.crearClase(turno, cita, ahora, null);
-      await manager.query(
-        `UPDATE servicios_educativos.cita
-            SET estado = 'EN_CURSO', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', $3::timestamp::date),
-                iniciada_por = $4, iniciada_motivo = $5, id_usuario_modificacion = $4
-          WHERE id_cita = $1`,
-        [id, idClase, ahora, sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
-      );
+      await this.ponerEnCurso(turno, cita, ahora, cuerpo.motivo_en_lugar ?? null);
       return this.motor.vista(turno, id);
+    });
+  }
+
+  /**
+   * La inicia el reloj, a su hora programada y sin atribuirla a nadie. Todo se vuelve a comprobar con
+   * el turno tomado: si el tutor la inició, se movió o se canceló en este instante, no hace nada.
+   */
+  iniciarSola(id: string): Promise<boolean> {
+    return this.motor.ejecutar(SISTEMA, 'iniciar-sola', {}, { id }, async (turno) => {
+      const cita = await this.motor.leer(turno, id);
+      if (cita?.estado !== 'PROGRAMADA' || turno.ahora < cita.inicio || turno.ahora >= cita.fin) return false;
+      if (!presentes(cita).length || (await this.tieneOtraAbierta(turno, cita.id_tutor))) return false;
+      await this.exigirPeriodoAbierto(turno, cita.inicio.slice(0, 10));
+      await this.ponerEnCurso(turno, cita, await this.desdeCuando(turno, cita), null);
+      return true;
     });
   }
 
@@ -76,8 +83,9 @@ export class DictadoService {
     this.motor.exigirClave(solicitud);
     return this.motor.ejecutar(sesion, 'nadie-vino', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, ahora, hoy } = turno;
-      const mensaje = 'Solo se marca en una clase programada que no se inició.';
-      const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
+      const mensaje = 'Solo se marca en una clase que nadie inició.';
+      const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA', 'EN_CURSO'], mensaje);
+      if (cita.estado === 'EN_CURSO' && !cita.iniciada_sola) throw sinTransicion(mensaje);
       const fecha = cita.inicio.slice(0, 10);
       const reglas = await this.reglas.vigente(manager, fecha);
       this.exigirEspera(ahora, cita, reglas);
@@ -93,13 +101,19 @@ export class DictadoService {
             SET estado = 'FALTO', cargo = precio_si_falta, id_usuario_modificacion = $2 WHERE id_cita = $1 AND estado <> 'RETIRADO'`,
         [id, sesion.idPersona],
       );
-      await manager.query(
-        `UPDATE servicios_educativos.cita
-            SET estado = 'NO_ASISTIO', numero = infraestructura.fn_siguiente_numero('CL', inicio::date), pago_tutor_cargo = $2,
-                cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3
-          WHERE id_cita = $1`,
-        [id, pagoPorCargo(cita, reglas), sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
-      );
+      if (cita.id_clase) {
+        const llegada = await this.horaDeLlegada(turno, cita.id_clase);
+        const fin = finValido(llegada, ahora < cita.fin ? ahora : cita.fin);
+        await this.dejarSinClase(turno, cita, fin, cuerpo.motivo_en_lugar);
+      } else {
+        await manager.query(
+          `UPDATE servicios_educativos.cita
+              SET estado = 'NO_ASISTIO', numero = infraestructura.fn_siguiente_numero('CL', inicio::date), pago_tutor_cargo = $2,
+                  cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3
+            WHERE id_cita = $1`,
+          [id, pagoPorCargo(cita, reglas), sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
+        );
+      }
       if (hoy !== fecha) await this.marcarAtraso(turno, id, cuerpo.atraso_motivo as string);
       await this.union.registrar(manager, {
         origen: 'FALTA',
@@ -128,11 +142,53 @@ export class DictadoService {
         cita.motivo,
         desde,
         hasta,
-        sesion.idPersona,
+        autorDe(sesion),
       ],
     )) as Array<{ id_clase: string }>;
     await manager.query(`SELECT set_config('cpa.agenda_motor', '', true)`);
     return id_clase;
+  }
+
+  private async ponerEnCurso(turno: Turno, cita: CitaFila, desde: string, motivo: string | null): Promise<void> {
+    const idClase = await this.crearClase(turno, cita, desde, null);
+    const autor = autorDe(turno.sesion);
+    await turno.manager.query(
+      `UPDATE servicios_educativos.cita
+          SET estado = 'EN_CURSO', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', $3::timestamp::date),
+              iniciada_por = $4, iniciada_motivo = $5, iniciada_sola = $6, id_usuario_modificacion = $4
+        WHERE id_cita = $1`,
+      [cita.id_cita, idClase, desde, autor, motivo, autor === null],
+    );
+  }
+
+  private async tieneOtraAbierta({ manager }: Turno, idTutor: string): Promise<boolean> {
+    const abiertas = (await manager.query(
+      // La que nadie cerró otro día queda por regularizar: no deja sin trabajar al tutor.
+      `SELECT 1 FROM servicios_educativos.clase_por_hora
+        WHERE id_tutor = $1 AND estado_operativo = 'ABIERTA'
+          AND ${AHORA} <= servicios_educativos.fn_limite_de_la_clase(hora_llegada) LIMIT 1`,
+      [idTutor],
+    )) as unknown[];
+    return abiertas.length > 0;
+  }
+
+  /** Su hora programada o, si el tutor salió después de su clase anterior, cuando salió: no cobra dos veces ese rato. */
+  private async desdeCuando({ manager, ahora }: Turno, cita: CitaFila): Promise<string> {
+    const [{ salida }] = (await manager.query(
+      `SELECT to_char(MAX(hora_salida), 'YYYY-MM-DD"T"HH24:MI:SS') AS salida FROM servicios_educativos.clase_por_hora
+        WHERE id_tutor = $1 AND hora_llegada >= $2::timestamp::date - 1 AND hora_salida > $2::timestamp AND hora_salida <= $3::timestamp
+          AND estado_operativo <> 'ANULADA' AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo'`,
+      [cita.id_tutor, cita.inicio, ahora],
+    )) as Array<{ salida: string | null }>;
+    return salida ?? cita.inicio;
+  }
+
+  private async horaDeLlegada({ manager }: Turno, idClase: string): Promise<string> {
+    const [{ llegada }] = (await manager.query(
+      `SELECT to_char(hora_llegada, 'YYYY-MM-DD"T"HH24:MI:SS') AS llegada FROM servicios_educativos.clase_por_hora WHERE id_clase = $1`,
+      [idClase],
+    )) as Array<{ llegada: string }>;
+    return llegada;
   }
 
   /** ATRASADA: se registró cuando ya había pasado. Si ya tenía la marca, queda la primera. */

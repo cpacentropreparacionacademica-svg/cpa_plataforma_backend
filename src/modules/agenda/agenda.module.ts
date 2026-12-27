@@ -57,5 +57,6 @@ import { UnionCobro } from './union-cobro';
     RevisarCitaService,
     SesionAgendaService,
   ],
+  exports: [DictadoService],
 })
 export class AgendaModule {}

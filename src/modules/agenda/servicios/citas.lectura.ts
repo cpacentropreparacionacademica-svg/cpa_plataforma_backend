@@ -34,6 +34,7 @@ export interface Fila {
   numero_clase: string | null;
   observacion: string | null;
   fin_sin_confirmar: boolean;
+  iniciada_sola: boolean;
   correccion_fin: object | null;
   pago_tutor_cargo: string | null;
   serie: object | null;
@@ -120,7 +121,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo,
          'por', ${nombre('pa')}, 'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        ${enLugar('pi', 'c.iniciada_motivo')} AS inicio_por, ${enLugar('pc', 'c.cerrada_motivo')} AS cierre_por,
-       c.observacion, c.fin_sin_confirmar, c.pago_tutor_cargo::text,
+       c.observacion, c.fin_sin_confirmar, c.iniciada_sola, c.pago_tutor_cargo::text,
        CASE WHEN c.fin_anotado IS NOT NULL THEN json_build_object(
          'hora_anotada', ${hora('c.fin_anotado')}, 'motivo', c.fin_correccion_motivo) END AS correccion_fin,
        CASE WHEN c.id_cita_anterior IS NOT NULL OR c.reprogramacion_motivo IS NOT NULL THEN json_build_object(
@@ -151,9 +152,10 @@ const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
 /** Lo que esta sesión puede hacer con la cita. Los servicios lo vuelven a exigir. */
 export function accionesDe(
   sesion: SesionAgenda,
-  cita: Pick<Fila, 'id_tutor' | 'estado' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'> & {
-    cargo_observado: boolean;
-  },
+  cita: Pick<
+    Fila,
+    'id_tutor' | 'estado' | 'iniciada_sola' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'
+  > & { cargo_observado: boolean },
 ): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
   const puede = (propio: string, amplio: string) => (mia && sesion.puede(propio)) || sesion.puede(amplio);
@@ -164,14 +166,16 @@ export function accionesDe(
   const descuenta = sesion.puede('SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR');
   const { estado } = cita;
   // Lo que no se registró en su día lo resuelve coordinación.
-  const programada = estado === 'PROGRAMADA' && !(sesion.soloLoMio && cita.de_otro_dia);
+  const deSuDia = !(sesion.soloLoMio && cita.de_otro_dia);
+  const programada = estado === 'PROGRAMADA' && deSuDia;
+  const empezoSola = estado === 'EN_CURSO' && cita.iniciada_sola && deSuDia;
   return (
     [
       ['EDITAR', programada && edita],
       ['REPROGRAMAR', programada && edita],
       ['CANCELAR', programada && cancela],
       ['INICIAR', programada && dicta && !cita.ya_termino],
-      ['NADIE_VINO', programada && dicta],
+      ['NADIE_VINO', (programada || empezoSola) && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta && (!sesion.soloLoMio || !cita.por_regularizar || cita.fin_anotado)],
       ['CORREGIR', (estado === 'OBSERVADA' || (estado === 'CANCELADA' && cita.cargo_observado)) && dicta],
