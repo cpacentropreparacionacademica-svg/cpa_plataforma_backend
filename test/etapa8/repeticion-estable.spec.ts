@@ -335,7 +335,11 @@ describe('La asistencia de una clase pagada', () => {
   });
 
   it('ni al revés, si se pagó como dictada', async () => {
-    await s.e.sql(`UPDATE servicios_educativos.clase_curso SET estado = 'Dictada' WHERE id_clase_curso = $1`, [clase]);
+    for (const estado of ['Programada', 'Dictada'])
+      await s.e.sql(`UPDATE servicios_educativos.clase_curso SET estado = $2 WHERE id_clase_curso = $1`, [
+        clase,
+        estado,
+      ]);
     await s.reloj('2027-03-02T12:00:00');
     await s.contaOk('liquidaciones', { id_tutor: s.tutorAna, desde: '2027-03-01', hasta: '2027-03-02' });
     exigePago(await coordina(marcas('Asistió')));
