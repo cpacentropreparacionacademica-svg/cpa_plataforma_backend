@@ -80,6 +80,12 @@ const PROCESOS: Proceso[] = [
       feriados: 'SERVICIOS_EDUCATIVOS.FERIADO.UPDATE',
     },
   ],
+  [
+    'inventario',
+    'caja/cobrar',
+    'Cobrar',
+    { cobrar: 'CAJA.COBRO.REGISTRAR', ver: 'CAJA.COBRO.VER', vender: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' },
+  ],
   ['inventario', 'caja', 'Caja de tienda', { ver: 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR' }],
   ['inventario', 'caja/cierre', 'Cierre de caja', { ver: 'CAJA.MIS_VENTAS.VER', cerrar: 'CAJA.MI_CIERRE.CERRAR' }],
   ['inventario', 'caja/ventas', 'Mis ventas', { ver: 'CAJA.MIS_VENTAS.VER' }],
@@ -88,6 +94,19 @@ const PROCESOS: Proceso[] = [
     'caja/paquetes',
     'Vender paquetes de horas',
     { vender: 'CONTABILIDAD.PAQUETE.VENDER', ver: 'CAJA.MIS_VENTAS.VER' },
+  ],
+  [
+    'contabilidad',
+    'contabilidad/por-revisar',
+    'Por revisar',
+    {
+      ver: 'CONTABILIDAD.DECLARACION.READ',
+      revisar: 'CONTABILIDAD.DECLARACION.CONFIRMAR',
+      anular: 'CONTABILIDAD.TRANSACCION.REVERT',
+      autorizar_rebaja: 'SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR',
+      aprobar_castigo: 'CONTABILIDAD.CASTIGO.APROBAR',
+      revisar_cierre: 'CAJA.CIERRES.REVISAR',
+    },
   ],
   [
     'contabilidad',
@@ -124,6 +143,9 @@ const PROCESOS: Proceso[] = [
     {
       ver: 'CONTABILIDAD.DEUDA_ALUMNO.READ',
       cobrar: 'CONTABILIDAD.DEUDA_ALUMNO.COBRAR',
+      rebajar: 'CAJA.COBRO.REGISTRAR',
+      castigar: 'CONTABILIDAD.CASTIGO.PROPONER',
+      aprobar_castigo: 'CONTABILIDAD.CASTIGO.APROBAR',
       devolver: 'CONTABILIDAD.TRANSACCION.REVERT',
       anular: 'CONTABILIDAD.TRANSACCION.REVERT',
     },

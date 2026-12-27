@@ -32,8 +32,12 @@ const ESPECIFICOS: Array<[codigo: string, descripcion: string, propioDe?: string
   ['CAJA.CIERRES.REABRIR', 'Autorizar la reapertura de un cierre de caja (solo dirección)'],
   ['CAJA.CIERRES.REVISAR', 'Marcar como revisado un cierre de caja'],
   ['CAJA.CIERRES.VER', 'Ver los cierres de caja de todos'],
+  ['CAJA.COBRO.REGISTRAR', 'Cobrar en caja y corregir o anular mis cobros antes de su revisión'],
+  ['CAJA.COBRO.VER', 'Ver los cobros que registré', 'CONTABILIDAD.DECLARACION.READ'],
   ['CAJA.MI_CIERRE.CERRAR', 'Cerrar mi caja y declarar lo contado', 'CONTABILIDAD.VENTA_PRODUCTO.REGISTRAR'],
   ['CAJA.MIS_VENTAS.VER', 'Ver mis ventas y los cobros de mi caja', 'CONTABILIDAD.TRANSACCION_VENTA.READ'],
+  ['CONTABILIDAD.CASTIGO.APROBAR', 'Aprobar que una deuda se dé por perdida (solo dirección)'],
+  ['CONTABILIDAD.CASTIGO.PROPONER', 'Proponer que una deuda se dé por perdida'],
   ['CONTABILIDAD.BALANCE_COMPROBACION.READ', 'Ver el balance de comprobación'],
   ['CONTABILIDAD.BALANCE_GENERAL.READ', 'Ver el balance general'],
   [
