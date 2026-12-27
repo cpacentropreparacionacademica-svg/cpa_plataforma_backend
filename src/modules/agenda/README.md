@@ -45,6 +45,9 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - Alumno: `fn_tarifa_clase`. Tutor: `fn_pago_hora_tutor`, que da su pago propio o, si está vacío, el general (`pago_tutor_general`) de la fecha de la clase. Cero es cero a propósito.
 - La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
 - Se puede elegir solo el tema: cada uno tiene su fila con subtema `General`. La 112 se la dio a los que había; la 111 se la da a los que se crean, se reactivan o cambian de nombre.
+  - Al renombrar un tema o una materia, la fila general cambia con ellos y conserva su `id_tree`, también de a una fila.
+  - Si el nombre nuevo ya tiene la suya en uso, queda esa y la anterior pasa a baja con sus clases, que se siguen pudiendo editar; sus tarifas activas pasan a la que queda.
+  - Una fila general dada de baja no vuelve sola. Si se dio de baja el tema entero y se reactiva un subtema, la general sigue de baja: hay que reactivarla para volver a elegir el tema sin subtema.
 - La tarifa es de la materia, no del tema: elegir otro tema ni busca otra tarifa ni vuelve a calcular el precio guardado.
 - Los montos son datos con vigencia. El código no tiene ninguno.
 

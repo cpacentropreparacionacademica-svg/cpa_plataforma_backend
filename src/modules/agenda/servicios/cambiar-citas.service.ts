@@ -190,7 +190,8 @@ export class CambiarCitasService {
     return this.pedidos.referencias(manager, sesion, {
       tutores: cambiaTutor ? [cambios.id_tutor as string] : [],
       aula: cambios.id_aula,
-      materia: cambios.id_materia,
+      // La que ya tiene se conserva aunque hoy esté de baja.
+      materia: pasos.some(({ previo }) => previo.idMateria !== cambios.id_materia) ? cambios.id_materia : undefined,
       alumnos: (cambios.alumnos ?? []).filter((id) => !estaban.has(id)),
     });
   }
