@@ -843,6 +843,10 @@ Rutas bajo `/api/contabilidad/conciliacion`. Las marcadas con 🔑 exigen `Idemp
 | `GET /cuentas/:id/meses`, `/cuentas/:id/resumen?mes=2026-06`, 🔑 `POST /cuentas/:id/cerrar` | `READ` / `GESTIONAR` | Cuadre y cierre del mes |
 | 🔑 `POST /cierres/:id/reabrir` | `REABRIR` | Con `motivo`. Dirección, y nunca quien lo cerró |
 
+## Avisos
+
+Bandeja, preferencias y equipos de la propia sesión (`/api/avisos`): `docs/endpoints/avisos.md`.
+
 ## Agenda
 
 Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda` (todos, según permiso).

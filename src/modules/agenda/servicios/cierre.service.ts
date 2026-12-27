@@ -189,7 +189,7 @@ export class CierreService {
       await this.rebajas.alCerrar(turno, cita, cuerpo.alumnos);
       await manager.query(
         `UPDATE servicios_educativos.cita
-            SET estado = 'POR_CONFIRMAR', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', inicio::date),
+            SET estado = 'POR_CONFIRMAR', id_clase = $2, numero = COALESCE(numero, infraestructura.fn_siguiente_numero('CL', inicio::date)),
                 iniciada_por = $3, iniciada_motivo = $4, cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3
           WHERE id_cita = $1`,
         [id, idClase, sesion.idPersona, cuerpo.motivo_en_lugar],

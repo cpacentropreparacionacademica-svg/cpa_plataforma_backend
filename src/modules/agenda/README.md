@@ -20,7 +20,7 @@ Todo pasa por `MotorAgendaService.ejecutar`: una transacción con idempotencia q
 
 La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemplazan para fijar el reloj.
 
-`UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar.
+`UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar. El reloj (`modules/avisos`) usa además `DictadoService.iniciarSola`.
 
 ## La unión con los cobros
 
@@ -29,6 +29,12 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 - `registrar` llega con `origen`: `CLASE` al cerrar, corregir o registrar dictada; `FALTA` cuando nadie vino; `CANCELACION_TARDIA` al cancelar fuera de plazo.
 - `retirar` se llama al deshacer una cancelación.
 - Confirmar, observar y devolver mueven la cita con `EstadoCitaService`, dentro de la transacción del asiento. Una cita `CANCELADA` no cambia de estado: se confirma su declaración.
+
+## Inicio automático
+
+A su hora, el reloj inicia la cita con la hora programada, `iniciada_sola` y sin autor. Si el tutor salió después de su clase anterior, empieza a esa salida: no cobra dos veces el mismo rato. No la inicia si el tutor tiene otra abierta o el mes está cerrado. `NADIE_VINO` vale también para la que inició sola, con el mismo cargo.
+
+Que la iniciara el reloj no dice que se esté dando. Mientras nadie empiece el cierre, coordinación puede cancelarla, editarla o reprogramarla (`InicioAutomaticoService`): la clase abierta queda anulada, sin pago, y la cita vuelve a programada con su número. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la inicia otra vez. El tutor no puede.
 
 ## Hora de fin
 

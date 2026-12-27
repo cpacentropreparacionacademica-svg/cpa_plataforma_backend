@@ -17,6 +17,9 @@ const SOLO_SESION = [
   'delete onboarding/tutoriales/progreso/:tutorialId',
   'get auth/privateAuth/me',
   'get auth/privateAuth/menu',
+  'get avisos',
+  'get avisos/llave',
+  'get avisos/preferencias',
   'get catalogos/opciones',
   'get onboarding/tutoriales/progreso',
   'post auth/privateAuth/change-password',
@@ -24,6 +27,11 @@ const SOLO_SESION = [
   'post auth/privateAuth/me',
   'post auth/privateAuth/refresh-session',
   'post auth/privateAuth/refreshSession',
+  'post avisos/dispositivos',
+  'post avisos/dispositivos/quitar',
+  'post avisos/leer',
+  'post avisos/prueba',
+  'put avisos/preferencias',
   'put onboarding/tutoriales/progreso/:tutorialId',
 ];
 

@@ -26,6 +26,7 @@ import { CrearCitasService } from './servicios/crear-citas.service';
 import { DictadoService } from './servicios/dictado.service';
 import { DisponibilidadService } from './servicios/disponibilidad.service';
 import { HoraFinService } from './servicios/hora-fin.service';
+import { InicioAutomaticoService } from './servicios/inicio-automatico.service';
 import { MotorAgendaService } from './servicios/motor-agenda.service';
 import { OcupacionService } from './servicios/ocupacion.service';
 import { OperacionesService } from './servicios/operaciones.service';
@@ -64,6 +65,7 @@ import { UnionCobro } from './union-cobro';
     DisponibilidadService,
     GrupoSiguienteService,
     HoraFinService,
+    InicioAutomaticoService,
     MotorAgendaService,
     OcupacionService,
     OperacionesService,
@@ -76,5 +78,6 @@ import { UnionCobro } from './union-cobro';
     SesionAgendaService,
     SesionCursoLectura,
   ],
+  exports: [DictadoService],
 })
 export class AgendaModule {}

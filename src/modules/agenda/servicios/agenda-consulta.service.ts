@@ -179,7 +179,8 @@ export class AgendaConsultaService {
     await this.citas.una(this.dataSource, sesion, id);
     return this.dataSource.query(
       `SELECT v.id_evento::text AS id, to_char(v.fecha AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha,
-              v.tipo, v.estado_anterior, v.estado, v.version, ${PERSONA('p')} AS por, v.motivo, v.en_lugar_del_tutor, v.datos
+              v.tipo, v.estado_anterior, v.estado, v.version,
+              CASE WHEN v.datos->>'iniciada_sola' = 'true' THEN 'Inicio automático' ELSE ${PERSONA('p')} END AS por, v.motivo, v.en_lugar_del_tutor, v.datos
          FROM servicios_educativos.cita_evento v LEFT JOIN persona.persona p ON p.id_persona = v.id_usuario
         WHERE v.id_cita = $1 AND ($2::text IS NULL OR v.datos->>'id_tutor' = $2) ORDER BY v.id_evento`,
       // Antes de pasar a este tutor la clase era de otro, con sus alumnos.

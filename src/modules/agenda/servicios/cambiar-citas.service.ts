@@ -22,6 +22,7 @@ import {
 } from './cita-plan';
 import { AlumnoFila, CitaFila, CitaNueva, CitasRepository, SerieFila } from './citas.repository';
 import { CrearCitasService } from './crear-citas.service';
+import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { OcupacionService } from './ocupacion.service';
 import { OperacionesService } from './operaciones.service';
@@ -46,6 +47,7 @@ export class CambiarCitasService {
     private readonly reglas: ReglasService,
     private readonly operaciones: OperacionesService,
     private readonly altas: CrearCitasService,
+    private readonly inicio: InicioAutomaticoService,
   ) {}
 
   cambiar(sesion: SesionAgenda, id: string, cuerpo: CambiarCitaAgendaDto, solicitud: SolicitudIdempotente) {
@@ -53,7 +55,7 @@ export class CambiarCitasService {
       const { manager } = turno;
       const { cambios } = cuerpo;
       const mensaje = 'Solo se cambia una clase programada.';
-      const tocada = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
+      const tocada = await this.inicio.tomar(turno, id, cuerpo.version, mensaje);
       const alcance = tocada.id_serie ? (cuerpo.alcance ?? 'ESTA') : 'ESTA';
       const citas = await this.alcanzadas(turno, tocada, alcance);
       const pasos = this.pasos(turno, tocada, citas, cambios);

@@ -43,7 +43,7 @@ const DATOS = `
     SELECT r.id_rol, p.id_permiso FROM seguridad.rol r, seguridad.permiso p
      WHERE r.codigo = 'PROPIO_MIG' AND p.codigo = 'SERVICIOS_EDUCATIVOS.CITA.READ'`;
 
-const LEER = `SELECT 'curso' AS t, to_jsonb(c) - 'fecha_regla' AS fila FROM servicios_educativos.clase_curso c
+const LEER = `SELECT 'curso' AS t, to_jsonb(c) - 'fecha_regla' - 'iniciada_en' AS fila FROM servicios_educativos.clase_curso c
   UNION ALL SELECT 'hora', to_jsonb(h) - 'atraso_motivo' - 'atraso_por' - 'atraso_registrado' FROM servicios_educativos.clase_por_hora h
   ORDER BY 1, 2`;
 
