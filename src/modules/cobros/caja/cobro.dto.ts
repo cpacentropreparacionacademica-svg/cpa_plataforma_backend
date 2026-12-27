@@ -14,7 +14,15 @@ import {
 } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
-export const TIPOS_RENGLON = ['DEUDA', 'CLASE', 'ANTICIPO', 'PAQUETE', 'PRODUCTO', 'CASTIGADA'] as const;
+export const TIPOS_RENGLON = [
+  'DEUDA',
+  'POR_CONFIRMAR',
+  'CLASE',
+  'ANTICIPO',
+  'PAQUETE',
+  'PRODUCTO',
+  'CASTIGADA',
+] as const;
 export type TipoRenglon = (typeof TIPOS_RENGLON)[number];
 
 const IMPORTE = 'El importe debe tener hasta dos decimales.';
@@ -49,6 +57,11 @@ export class RenglonDto {
   @IsOptional()
   @EsId('Esa clase no es válida.')
   id_cita?: string;
+
+  /** De lo que quedó debiendo y contabilidad todavía no confirmó. */
+  @IsOptional()
+  @EsId('Eso que se paga no es válido.')
+  id_declaracion?: string;
 
   @IsOptional()
   @EsId('Ese paquete no es válido.')

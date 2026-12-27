@@ -32,7 +32,7 @@ export const REGLAS: Record<string, string> = {
     SELECT * FROM (SELECT e.id_persona,
         (SELECT COALESCE(SUM(disponible), 0) FROM contabilidad.fn_partidas_a_favor(e.id_persona)) AS hay,
         (SELECT COALESCE(SUM(v.importe), 0) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = e.id_persona AND NOT v.revisado) AS entra,
-        (SELECT COALESCE(SUM(a.saldo_a_favor), 0) FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+        (SELECT COALESCE(SUM(a.saldo_a_favor + contabilidad.fn_pagado_en_caja(d.id_declaracion, a.id_estudiante)), 0) FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
           WHERE a.id_estudiante = e.id_persona AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')) AS declarado,
         (SELECT COALESCE(SUM(c.saldo_a_favor), 0) FROM contabilidad.cobro_caja c WHERE c.id_estudiante = e.id_persona AND c.${ABIERTO}) AS cobrado
       FROM persona.persona_estudiante e) x WHERE declarado + cobrado > hay + entra`,

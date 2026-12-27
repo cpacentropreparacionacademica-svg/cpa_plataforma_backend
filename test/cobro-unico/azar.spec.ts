@@ -102,6 +102,14 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         renglones.push({ tipo: 'CLASE', id_cita, importe: bs(entero(0, 1) ? falta : entero(1, falta)) });
       }
     }
+    for (const { id, por_pagar, debe } of vista.por_confirmar) {
+      const falta = cts(por_pagar);
+      expect(falta >= 0 && falta <= cts(debe)).toBe(true);
+      if (falta && entero(0, 1)) {
+        const importe = bs(entero(0, 1) ? falta : entero(1, falta));
+        renglones.push({ tipo: 'POR_CONFIRMAR', id_declaracion: id, importe });
+      }
+    }
     for (const { id, saldo } of vista.castigadas) {
       if (entero(0, 1)) renglones.push({ tipo: 'CASTIGADA', id_castigo: id, importe: bs(entero(1, cts(saldo))) });
     }
@@ -303,7 +311,12 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       4,
       async () => {
         const clase = await alguno(`${DECLARACION} WHERE estado = 'POR_CONFIRMAR'`);
-        if (clase) anotar('confirmar clase', await s.confirmar(await s.leer(`declaraciones/${clase.id}`)));
+        if (!clase) return;
+        const antes = await s.leer(`declaraciones/${clase.id}`);
+        const hecha = anotar('confirmar clase', await s.confirmar(antes));
+        // Solo queda como deuda lo que nadie había pagado en caja.
+        const falta = (filas: Fila[]) => filas.map((a) => cts(a.debe) - cts(a.pagado_en_caja));
+        if (hecha) expect(falta(hecha.alumnos)).toEqual(falta(antes.alumnos));
       },
     ],
     [

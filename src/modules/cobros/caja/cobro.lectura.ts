@@ -24,6 +24,8 @@ export interface RenglonFila {
   importe: string;
   id_partida: string | null;
   id_cita: string | null;
+  /** De lo que se pagó antes de que contabilidad lo confirmara. */
+  id_declaracion: string | null;
   id_paquete: string | null;
   id_paquete_alumno: string | null;
   /** De un paquete: las horas que compró y hasta cuándo sirven. */
@@ -86,8 +88,8 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   CASE WHEN c.revisado_por IS NOT NULL THEN json_build_object('por', ${nombreDe('v')}, 'en', ${instante('c.revisado_en')},
     'efectivo_recibido', c.efectivo_recibido::text, 'motivo_diferencia', c.motivo_diferencia) END AS revisado,
   c.fecha_contable::text, c.id_transaccion::text AS id_asiento, n.numero AS numero_asiento,
-  (SELECT json_agg(json_build_object('tipo', r.tipo, 'concepto', r.concepto, 'importe', r.importe::text, 'id_partida', r.id_partida::text,
-            'id_cita', r.id_cita::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', q.debe::text,
+  (SELECT json_agg(json_build_object('tipo', CASE WHEN r.id_declaracion IS NULL THEN r.tipo ELSE 'POR_CONFIRMAR' END, 'concepto', r.concepto, 'importe', r.importe::text, 'id_partida', r.id_partida::text,
+            'id_cita', r.id_cita::text, 'id_declaracion', r.id_declaracion::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', q.debe::text,
             'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'precio_lista', r.precio_lista::text, 'id_castigo', r.id_castigo::text)
             ORDER BY r.orden)
      FROM contabilidad.cobro_caja_renglon r LEFT JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)

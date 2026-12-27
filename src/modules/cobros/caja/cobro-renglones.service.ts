@@ -11,6 +11,7 @@ import { ProductoPaquete, VentaPaquetesService } from '../paquetes/venta-paquete
 import type { RenglonDto, TipoRenglon } from './cobro.dto';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 import { exigirPorPagar, renglonDeClase } from './renglon-clase';
+import { renglonPorConfirmar } from './renglon-por-confirmar';
 
 /** Un renglón ya comprobado contra la base. Importes en centavos. */
 export interface Renglon {
@@ -20,6 +21,7 @@ export interface Renglon {
   id_partida?: string;
   rebaja?: { importe: number; motivo: string; sobreElLimite: boolean };
   id_cita?: string;
+  id_declaracion?: string;
   paquete?: ProductoPaquete & { vence: string | null };
   /** El que este cobro ya había vendido: al corregir se conserva. */
   id_paquete_alumno?: string;
@@ -54,13 +56,15 @@ export interface PaqueteDelCobro {
   numero: string;
 }
 
-const UNICO: Partial<Record<TipoRenglon, 'id_partida' | 'id_cita' | 'id_castigo'>> = {
+const UNICO: Partial<Record<TipoRenglon, 'id_partida' | 'id_declaracion' | 'id_cita' | 'id_castigo'>> = {
   DEUDA: 'id_partida',
+  POR_CONFIRMAR: 'id_declaracion',
   CLASE: 'id_cita',
   CASTIGADA: 'id_castigo',
 };
 const CAMPOS: Record<TipoRenglon, string[]> = {
   DEUDA: ['id_partida', 'importe', 'rebaja'],
+  POR_CONFIRMAR: ['id_declaracion', 'importe'],
   CLASE: ['id_cita', 'importe'],
   ANTICIPO: ['importe'],
   PAQUETE: ['id_paquete'],
@@ -139,6 +143,7 @@ export class CobroRenglonesService {
     if (pedido.tipo === 'ANTICIPO') return { tipo: 'ANTICIPO', concepto: 'Anticipo a cuenta', importe };
     if (pedido.tipo === 'DEUDA') return this.deuda(db, pedido, importe, contexto, index);
     if (pedido.tipo === 'CLASE') return renglonDeClase(db, pedido, importe, contexto.alumno, index);
+    if (pedido.tipo === 'POR_CONFIRMAR') return renglonPorConfirmar(db, pedido, importe, contexto.alumno ?? '', index);
     return this.castigada(db, pedido, importe, contexto, index);
   }
 

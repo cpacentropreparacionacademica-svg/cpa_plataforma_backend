@@ -10,6 +10,7 @@ import { APLICADO, DE_APLICADO, CONCEPTO_EN_CAJA, DOCUMENTO, REBAJA_POR_REVISAR 
 import { coberturaDeClases } from '../paquetes/cobertura';
 import { COMPRADO } from '../paquetes/reservas.service';
 import { LimiteDeRebaja } from './limite-de-rebaja';
+import { DEBE_SIN_CONFIRMAR, porConfirmar } from './renglon-por-confirmar';
 
 const HOY = `${AHORA}::date`;
 /** Lo que falta de una deuda sin lo que ya se cobró y espera el check. */
@@ -24,7 +25,8 @@ const DEBE = (alumno: string) => `COALESCE((SELECT SUM(${LIBRE}) FROM contabilid
 export const EN_CAJA = (alumno: string) => `(${alumno}.estado_registro IS NOT FALSE
   OR EXISTS (SELECT 1 FROM contabilidad.partida_abierta x WHERE x.id_estudiante = ${alumno}.id_persona AND x.saldo <> 0)
   OR EXISTS (SELECT 1 FROM contabilidad.castigo_deuda x WHERE x.id_estudiante = ${alumno}.id_persona AND x.estado = 'APROBADO')
-  OR EXISTS (SELECT 1 FROM contabilidad.cobro_caja x WHERE x.id_estudiante = ${alumno}.id_persona AND x.estado IN ('POR_REVISAR', 'OBSERVADO')))`;
+  OR EXISTS (SELECT 1 FROM contabilidad.cobro_caja x WHERE x.id_estudiante = ${alumno}.id_persona AND x.estado IN ('POR_REVISAR', 'OBSERVADO'))
+  OR EXISTS (${DEBE_SIN_CONFIRMAR(`${alumno}.id_persona`)}))`;
 
 /**
  * Lo que ya entregó por adelantado, espera el check y no se ve en ninguna de sus clases: un anticipo suelto, o
@@ -75,6 +77,7 @@ export class ParaCobrarLectura {
     // Primero se eligen los veinte: la deuda se calcula solo de esos.
     return this.db.query(
       `SELECT x.id::text, x.nombre, x.codigo, x.activo, ${DEBE('x.id')}::numeric(12,2)::text AS debe,
+              COALESCE((SELECT SUM(s.debe - contabilidad.fn_pagado_en_caja(s.id_declaracion, x.id)) FROM (${DEBE_SIN_CONFIRMAR('x.id')}) s), 0)::numeric(12,2)::text AS por_confirmar,
               contabilidad.fn_saldo_a_favor(x.id, ${HOY})::text AS a_favor
          FROM (SELECT e.id_persona AS id, ${nombreDe('a')} AS nombre, e.codigo_estudiante AS codigo, e.estado_registro IS NOT FALSE AS activo
                  FROM persona.persona_estudiante e JOIN persona.persona a USING (id_persona)
@@ -83,7 +86,7 @@ export class ParaCobrarLectura {
                 ORDER BY strpos(${sinTildes(nombreDe('a'))}, ${sinTildes('$1')}) = 1 DESC, 2, 1 LIMIT 20) x
         ORDER BY strpos(${sinTildes('x.nombre')}, ${sinTildes('$1')}) = 1 DESC, x.nombre, x.id`,
       [buscado],
-    ) as Promise<Array<AlumnoEnCaja & { debe: string; a_favor: string }>>;
+    ) as Promise<Array<AlumnoEnCaja & { debe: string; por_confirmar: string; a_favor: string }>>;
   }
 
   async alumno(id: string) {
@@ -95,7 +98,7 @@ export class ParaCobrarLectura {
       [exigirId(id, que)],
     )) as AlumnoEnCaja[];
     if (!alumno) throw noEncontrado(que);
-    const [filas, castigadas, [aFavor], clases, paquetes, cobertura, cobrado] = await Promise.all([
+    const [filas, castigadas, [aFavor], clases, paquetes, cobertura, cobrado, sinConfirmar] = await Promise.all([
       this.db.query(
         `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, ${CONCEPTO_EN_CAJA} AS concepto, p.fecha::text, ${HOY} - p.fecha AS dias,
                 p.importe::numeric(12,2)::text AS total, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO}, ${LIBRE}::numeric(12,2)::text AS saldo,
@@ -141,6 +144,7 @@ export class ParaCobrarLectura {
       // Mira todas sus clases pendientes, no solo las que se muestran.
       coberturaDeClases(this.db, id),
       this.db.query(COBRADO_POR_REVISAR, [id]) as Promise<unknown[]>,
+      porConfirmar(this.db, id),
     ]);
     const hoy = await hoyDe(this.db);
     const pendientes = [];
@@ -152,6 +156,7 @@ export class ParaCobrarLectura {
       alumno,
       debe: aImporte(filas.reduce((suma, { saldo }) => suma + aCentavos(saldo), 0)),
       pendientes,
+      por_confirmar: sinConfirmar,
       castigadas,
       saldo_a_favor: aFavor,
       cobrado_por_revisar: cobrado,

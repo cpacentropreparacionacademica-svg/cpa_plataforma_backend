@@ -21,7 +21,7 @@ export async function deudaDelCurso(db: Db, idCurso: string): Promise<Map<string
               CASE WHEN d.estado = 'CONFIRMADA' THEN ${SALDO_DE(
                 `SELECT e.id_transaccion FROM contabilidad.declaracion_evento e WHERE e.id_declaracion = d.id_declaracion`,
               )}
-                   WHEN d.estado IS NOT NULL THEN a.debe
+                   WHEN d.estado IS NOT NULL THEN a.debe - contabilidad.fn_pagado_en_caja(d.id_declaracion, i.id_estudiante)
                    WHEN i.sin_cobro_en IS NOT NULL THEN 0
                    WHEN EXISTS (${VENTAS_ANTERIORES}) THEN ${SALDO_DE(VENTAS_ANTERIORES)}
                    ELSE COALESCE(i.precio - COALESCE(i.descuento_monto, 0), cv.precio_version, pe.precio_base) END AS debe

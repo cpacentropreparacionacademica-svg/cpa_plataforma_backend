@@ -86,6 +86,8 @@ export class CobroEscritura {
   async renglones(manager: EntityManager, cobro: Documento & { version: number }, renglones: Renglon[]): Promise<void> {
     for (const [orden, renglon] of renglones.entries()) {
       const { paquete } = renglon;
+      // Lo que espera confirmación se guarda como lo que es: un anticipo, de su clase si la tiene.
+      const tipo = renglon.tipo !== 'POR_CONFIRMAR' ? renglon.tipo : renglon.id_cita ? 'CLASE' : 'ANTICIPO';
       const idPaquete =
         paquete && cobro.alumno
           ? await this.ventaDePaquetes.venderEnCobro(manager, paquete, {
@@ -95,12 +97,16 @@ export class CobroEscritura {
           : (renglon.id_paquete_alumno ?? null);
       await manager.query(
         `INSERT INTO contabilidad.cobro_caja_renglon (id_cobro, version, orden, tipo, concepto, importe, id_partida, id_cita, id_paquete_alumno,
-           id_bien, cantidad, precio_unitario, id_castigo, precio_lista) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+           id_bien, cantidad, precio_unitario, id_castigo, precio_lista, id_declaracion, saldo_declarado) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+           (SELECT a.saldo_a_favor FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+             WHERE a.id_declaracion = $15 AND a.id_estudiante = $16))`,
         [
-          ...[cobro.id, cobro.version, orden, renglon.tipo, renglon.concepto, aImporte(renglon.importe)],
+          ...[cobro.id, cobro.version, orden, tipo, renglon.concepto, aImporte(renglon.importe)],
           ...[renglon.id_partida ?? null, renglon.id_cita ?? null, idPaquete, renglon.bien?.idBien ?? null],
           ...[renglon.cantidad ?? null, renglon.precio ? aImporte(renglon.precio) : null, renglon.id_castigo ?? null],
           renglon.precioLista ? aImporte(renglon.precioLista) : null,
+          renglon.id_declaracion ?? null,
+          cobro.alumno,
         ],
       );
     }

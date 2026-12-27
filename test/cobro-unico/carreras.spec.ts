@@ -194,14 +194,42 @@ describe('Carreras por lo mismo', () => {
         antes[0].id,
       ]);
       const clase = await s.declaracion(id_cita);
-      await correr(
+      const [confirmada] = await correr(
         s.confirmar(clase),
         ...cobros.map(({ id }) => s.revisar(id)),
         ...cobros.map(({ id }) => s.conta(`cobros/${id}/anular`, { motivo }, s.contador2)),
       );
+      // Si llegó antes que el check de lo que ya pagó, espera a que lo tenga.
+      expect(['ok', 'COBRO_POR_REVISAR']).toContain(confirmada);
+      if (confirmada !== 'ok') {
+        await correr(...cobros.map(({ id }) => s.revisar(id)));
+        expect(await correr(s.confirmar(await s.leer(`declaraciones/${clase.id}`)))).toEqual(['ok']);
+      }
       expect((await s.leer(`declaraciones/${clase.id}`)).estado).toBe('CONFIRMADA');
     },
   );
+
+  it.each(rondas)('lo que nadie confirmó: dos cajas, el check, la anulación y la confirmación (%i)', async (i) => {
+    const dia = Date.UTC(2027, 6, 5) + DIA * 7 * i;
+    const clase = await s.dictar([{ id: s.a, debe: '105.00' }], { fecha: iso(dia), ...HORAS[0] });
+    const pago = (importe: string) => ({
+      ...{ id_estudiante: s.a, renglones: [{ tipo: 'POR_CONFIRMAR', id_declaracion: clase.id, importe }] },
+      ...{ efectivo: importe, es_otra: true },
+    });
+    const cobro = await s.cobrarOk(pago('40.00'));
+    await correr(
+      s.cobrar(pago('65.00')),
+      s.cobrar(pago('65.00'), s.cajero2),
+      s.revisar(cobro.id),
+      s.conta(`cobros/${cobro.id}/anular`, { motivo }, s.contador2),
+      s.confirmar(clase),
+    );
+    const suyos = `SELECT c.id_cobro::text AS id FROM contabilidad.cobro_caja c JOIN contabilidad.cobro_caja_renglon r USING (id_cobro, version)
+                    WHERE r.id_declaracion = $1 AND c.estado = 'POR_REVISAR'`;
+    await correr(...(await s.e.sql(suyos, [clase.id])).map(({ id }) => s.revisar(id)));
+    const ahora = await s.leer(`declaraciones/${clase.id}`);
+    if (ahora.estado !== 'CONFIRMADA') expect(await correr(s.confirmar(ahora))).toEqual(['ok']);
+  });
 
   it.each(rondas)('una clase por cobrar que cambia, se revisa y se cancela a la vez (%i)', async (ronda) => {
     const fecha = iso(Date.UTC(2027, 4, 3) + DIA * 7 * ronda);

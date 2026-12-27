@@ -247,9 +247,9 @@ export class CobroCajaService {
     );
   }
 
-  /** Una clase puede reprogramarse o cancelarse mientras se cobra su anticipo. */
+  /** Una clase puede reprogramarse, cancelarse o confirmarse mientras se cobra. */
   private async tomarTurno(manager: EntityManager, { renglones }: CobroCajaDto): Promise<void> {
-    if (renglones.some(({ tipo }) => tipo === 'CLASE')) {
+    if (renglones.some(({ tipo }) => tipo === 'CLASE' || tipo === 'POR_CONFIRMAR')) {
       await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
     }
   }

@@ -21,6 +21,7 @@ import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../d
 import { ReservasService } from '../paquetes/reservas.service';
 import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { alumnosDe, citaDe, fechaConAnticipo, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
+import { claveDeAnticipo, cubrirConLoPagado } from './pagado-en-caja';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
   cuentaDeIngreso,
@@ -184,9 +185,14 @@ export class ConfirmacionService {
   private async confirmarUna(
     manager: EntityManager,
     sesion: SesionContable,
-    fila: DeclaracionFila,
+    tomada: DeclaracionFila,
     cuerpo: ConfirmarDto,
   ): Promise<void> {
+    await bloquearAlumnos(
+      manager,
+      tomada.alumnos.map(({ id }) => id),
+    );
+    const fila = await cubrirConLoPagado(manager, this.lectura, tomada.id, sesion.idPersona);
     const rebaja = rebajaPendiente(fila);
     if (rebaja) {
       throw conflicto(
@@ -216,10 +222,6 @@ export class ConfirmacionService {
     }
     await exigirEnBanco(manager, fila.numero, { fecha: fila.fecha, referencias: comprobantes(fila.alumnos) });
     const motivo = motivoDeDiferencia(fila, contado.efectivo, cuerpo.motivo_diferencia);
-    await bloquearAlumnos(
-      manager,
-      fila.alumnos.map(({ id }) => id),
-    );
     const fecha = await fechaConAnticipo(manager, fila, cuerpo.fecha_contable);
     const consumos = await this.reservas.tomados(manager, fila.id);
     const venta = consumos.reduce((ultima, { fecha_contable: una }) => (una && una > ultima ? una : ultima), '');
@@ -237,7 +239,10 @@ export class ConfirmacionService {
     // Con el dinero que ya existía el día de la clase, aunque se asiente otro: es el que se apartó.
     const elegidos = new Map<string, SaldoElegido>();
     for (const { id, saldo_a_favor } of fila.alumnos) {
-      elegidos.set(id, await elegirSaldoAFavor(manager, id, fila.fecha, aCentavos(saldo_a_favor), fila.id_cita));
+      elegidos.set(
+        id,
+        await elegirSaldoAFavor(manager, id, fila.fecha, aCentavos(saldo_a_favor), claveDeAnticipo(fila)),
+      );
     }
     const lineas = lineasDeDeclaracion(
       fila.alumnos.map((alumno) => ({
