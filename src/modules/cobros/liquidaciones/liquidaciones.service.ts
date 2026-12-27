@@ -112,7 +112,7 @@ export class LiquidacionesService {
       )) as Array<{ id: string }>;
       await manager.query(
         `INSERT INTO contabilidad.pago_tutor_detalle (id_pago_tutor, id_cita, id_clase, id_clase_curso, concepto, segundos, horas_pasadas, tarifa_hora_aplicada, importe)
-         SELECT $1, x.id_cita, x.id_clase, x.id_clase_curso, x.concepto, x.segundos, CASE WHEN x.concepto = 'CLASE' THEN round(x.segundos / 3600.0, 2) END,
+         SELECT $1, x.id_cita, x.id_clase, x.id_clase_curso, x.concepto, x.segundos, CASE WHEN x.concepto = 'CLASE' THEN NULLIF(round(x.segundos / 3600.0), 0) END,
                 x.tarifa_hora, x.importe
            FROM jsonb_to_recordset($2::jsonb) AS x(id_cita bigint, id_clase bigint, id_clase_curso bigint, concepto text, segundos int, tarifa_hora numeric, importe numeric)`,
         [id, JSON.stringify(clases)],

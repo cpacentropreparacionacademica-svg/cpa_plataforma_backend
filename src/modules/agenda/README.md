@@ -34,11 +34,13 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 
 A su hora, el reloj inicia la cita con la hora programada, `iniciada_sola` y sin autor. Si el tutor salió después de su clase anterior, empieza a esa salida: no cobra dos veces el mismo rato. No la inicia si el tutor tiene otra abierta o el mes está cerrado. `NADIE_VINO` vale también para la que inició sola, con el mismo cargo.
 
-Que la iniciara el reloj no dice que se esté dando. Mientras el tutor no abra el cierre, que prueba que estuvo, coordinación puede cancelarla, editarla o reprogramarla (`InicioAutomaticoService`): la clase abierta queda anulada, sin pago, y la cita vuelve a programada con su número. Un cierre que coordinación abrió por mirar no lo impide: se descarta. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la inicia otra vez. Editarla no puede dejarla en una hora que ya pasó (`HORA_YA_PASO`): nadie la iniciaría y el tutor que sí la dio no podría cerrarla. El tutor no puede.
+Una clase en curso la puede cancelar, editar, reprogramar o marcar «nadie vino» coordinación (`InicioAutomaticoService`), la iniciara el reloj o una persona, y aunque el tutor ya tuviera el cierre abierto: se enfermó a media clase, cambian de aula, llega otro alumno. La clase abierta queda anulada, sin pago, los cierres sin enviar se descartan y la cita vuelve a programada con su número. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la reanuda. Con el mismo tutor y a la misma hora programada sigue contando desde que se había iniciado (`cita.inicio_quitado`): el cambio no borra desde cuándo la daba. Editarla no puede dejarla en una hora que ya pasó (`HORA_YA_PASO`): nadie la iniciaría y el tutor que sí la dio no podría cerrarla. El tutor no puede.
 
 ## Hora de fin
 
-De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó terminar (`cita_cierre.hora_fin`); abrir el cierre otra vez no la cambia. Otra hora exige una corrección con motivo, que queda en `cita.fin_anotado`, en `correccion_fin` y en el historial (`HoraFinService`).
+La hora real de fin queda como constancia: al tutor se le paga el tiempo programado, se cierre cuando se cierre. Vale la primera vez que alguien tocó terminar (`cita_cierre.hora_fin`); abrir el cierre otra vez no la cambia. Otra hora exige una corrección con motivo, que queda en `cita.fin_anotado`, en `correccion_fin` y en el historial (`HoraFinService`).
+
+Si al tocar terminar ya debía haber empezado otra clase del mismo tutor, esta se olvidó cerrar: se propone su fin programado (`propone_fin_programado`). Con la hora de ese momento, la siguiente no se podía registrar. En los demás casos vale la hora en que se tocó terminar. Una clase observada también corrige su hora de fin, con motivo, sin pisar otra clase dada.
 
 ## Precio y pago por hora
 
@@ -55,7 +57,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 
 `cita_serie` guarda los días, cada cuántas semanas y hasta cuándo. Se crea con una fecha o con un número de clases (`termina_tras`); `hasta` es siempre el día en que termina, y es lo único que manda una web anterior. Las fechas salen del mismo dominio que las de los cursos (`registros/dominio/sesiones`).
 
-Cambiar varias (`SIGUIENTES`, `TODAS`) es todo o nada: un choque en un solo día no guarda ninguna. `revisar` con el mismo `alcance` dice antes a cuáles llega y cuáles chocan, y `saltar` deja esos días como están, en su serie. Las clases ya empezadas o dadas no cambian.
+Cambiar varias (`SIGUIENTES`, `TODAS`) es todo o nada: un choque en un solo día no guarda ninguna. `revisar` con el mismo `alcance` dice antes a cuáles llega y cuáles chocan, y `saltar` deja esos días como están, en su serie. Cambiar los alumnos lleva a las demás solo quién entra y quién sale de la tocada, sin reemplazar su lista; si una se quedaría sin nadie, se dice cuál. Las clases ya empezadas o dadas no cambian.
 
 Si cambia el tutor, `AvisosTutorService` avisa en la misma transacción a quien recibe la clase y a quien la deja, también en los cursos, al reprogramar y al deshacer.
 
@@ -68,6 +70,7 @@ Qué clase responde a cada día, y qué días quedaron sin clase, se deduce de l
 - Solo se cambian las clases por venir, programadas, sin asistencia ni pago (`SE_CAMBIA`). Las demás quedan como están, también con «todas».
 - Una que ya empezó o pasó sin darse la cancela coordinación, de a una (`SE_CANCELA`): no se paga y deja de pedir asistencia.
 - El orden de los candados es: turno de la agenda, curso, clases. Un choque en una sola fecha no guarda ninguna.
+- Un curso con clases por dar no se da de baja (`trg_curso_sin_clases_por_dar`): seguirían ocupando al tutor y el aula. Las de uno que ya lo estaba se abren y se cancelan igual.
 - `momento` se deduce de la hora. No depende de que alguien, o un proceso, inicie la clase.
 - La asistencia se compara con lo que la persona tenía a la vista (`antes`), y la de una clase pagada no cambia entre «con presentes» y «sin presentes» (`trg_exigir_mismos_presentes`).
 - `v_curso_por_terminar` da los cursos sin grupo siguiente, desde 7 días antes de su última clase hasta 14 después.

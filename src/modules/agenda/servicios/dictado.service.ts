@@ -59,7 +59,7 @@ export class DictadoService {
           'Hay otra clase en curso con este tutor. Ciérrala antes de iniciar esta.',
         );
       }
-      await this.ponerEnCurso(turno, cita, ahora, cuerpo.motivo_en_lugar ?? null);
+      await this.ponerEnCurso(turno, cita, (await this.retomada(turno, id)) ?? ahora, cuerpo.motivo_en_lugar ?? null);
       return this.motor.vista(turno, id);
     });
   }
@@ -85,7 +85,7 @@ export class DictadoService {
       const { manager, ahora, hoy } = turno;
       const mensaje = 'Solo se marca en una clase que nadie inició.';
       const cita = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA', 'EN_CURSO'], mensaje);
-      if (cita.estado === 'EN_CURSO' && !cita.iniciada_sola) throw sinTransicion(mensaje);
+      if (cita.estado === 'EN_CURSO' && !cita.iniciada_sola && sesion.soloLoMio) throw sinTransicion(mensaje);
       const fecha = cita.inicio.slice(0, 10);
       const reglas = await this.reglas.vigente(manager, fecha);
       this.exigirEspera(ahora, cita, reglas);
@@ -172,15 +172,27 @@ export class DictadoService {
     return abiertas.length > 0;
   }
 
+  /** Coordinación la cambió ya empezada: su tutor la daba, a esta misma hora programada, desde antes. */
+  private async retomada({ manager }: Turno, id: string): Promise<string | null> {
+    const [fila] = (await manager.query(
+      `SELECT x ->> 'llegada' AS llegada FROM servicios_educativos.cita, LATERAL (SELECT inicio_quitado -> id_tutor::text) q (x)
+        WHERE id_cita = $1 AND (x ->> 'inicio')::timestamp = inicio`,
+      [id],
+    )) as Array<{ llegada: string }>;
+    return fila?.llegada ?? null;
+  }
+
   /** Su hora programada o, si el tutor salió después de su clase anterior, cuando salió: no cobra dos veces ese rato. */
-  private async desdeCuando({ manager, ahora }: Turno, cita: CitaFila): Promise<string> {
+  private async desdeCuando(turno: Turno, cita: CitaFila): Promise<string> {
+    const { manager, ahora } = turno;
+    const desde = (await this.retomada(turno, cita.id_cita)) ?? cita.inicio;
     const [{ salida }] = (await manager.query(
       `SELECT to_char(MAX(hora_salida), 'YYYY-MM-DD"T"HH24:MI:SS') AS salida FROM servicios_educativos.clase_por_hora
         WHERE id_tutor = $1 AND hora_llegada >= $2::timestamp::date - 1 AND hora_salida > $2::timestamp AND hora_salida <= $3::timestamp
           AND estado_operativo <> 'ANULADA' AND LOWER(COALESCE(estado_registro, 'activo')) = 'activo'`,
-      [cita.id_tutor, cita.inicio, ahora],
+      [cita.id_tutor, desde, ahora],
     )) as Array<{ salida: string | null }>;
-    return salida ?? cita.inicio;
+    return salida ?? desde;
   }
 
   private async horaDeLlegada({ manager }: Turno, idClase: string): Promise<string> {

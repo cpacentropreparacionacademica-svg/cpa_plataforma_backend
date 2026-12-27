@@ -18,7 +18,7 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 | POST | `/api/registros/matricula` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | `DESCUENTO.ACORDAR` si el total es menor que el precio |
 | GET | `/api/registros/matricula/opciones` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | |
 | GET | `/api/registros/matriculas` y `/:id` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.READ` | |
-| POST | `/api/registros/matriculas/:id/cobro`, `corregir-cobro`, `anular`, `baja` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | anular con el cobro ya confirmado: `CONTABILIDAD.TRANSACCION.REVERT` |
+| POST | `/api/registros/matriculas/:id/cobro`, `corregir-cobro`, `cambiar-grupo`, `anular`, `baja` | `SERVICIOS_EDUCATIVOS.INSCRIPCION_CURSO.CREATE` | anular con el cobro ya confirmado: `CONTABILIDAD.TRANSACCION.REVERT` |
 | POST | `/api/registros/matriculas/:id/rebaja`, `sin-cobro` | `SERVICIOS_EDUCATIVOS.DESCUENTO.AUTORIZAR` | |
 | GET    | `/api/registros/existencias`        | `INVENTARIO.BIEN_LOTE.CREATE`                       | |
 | POST   | `/api/registros/compra`             | `INVENTARIO.BIEN_LOTE.CREATE`                       | `BIEN.CREATE`, `PROVEEDOR.CREATE`, `MOVIMIENTO_DETALLE.CREATE` (productos que no usan lote) |
@@ -43,6 +43,9 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
   `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
   `repeticion: {cada_semanas: 1..8, termina: {fecha} | {tras: 1..300}}` reemplaza a `fecha_fin`: la semana empieza en lunes y se cuenta desde la de `fecha_inicio`, y `tras` son
   clases reales, sin contar las fechas de `sin_clases`. Sin ella, cada semana hasta `fecha_fin`. `repite_a` dice de qué grupo es el siguiente; cada grupo tiene uno solo.
+- **Matrícula en proporción.** Si el curso ya empezó, o se canceló antes de terminar, `opciones?id_estudiante&id_curso_version` y
+  `matriculas/:id` traen `proporcional` con lo que le corresponde. Rige solo si el cobro lleva `proporcional: true`.
+- **Cambiar de grupo.** Mismo curso y mismo precio: es la misma matrícula, con su mismo cobro. Si no, `422 OTRO_CURSO_O_PRECIO`.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
   Exige `cobro`: el total acordado y con qué se paga (`efectivo`, `qr` con `referencia_qr`, `saldo_a_favor`, `debe`), que deben sumar el total. Nace una declaración `DC-` de origen
   `MATRICULA` que confirma contabilidad. Un curso sin precio responde `422 CURSO_SIN_PRECIO`; con precio 0 no hay cobro. Las matrículas anteriores quedan «sin cobro registrado».

@@ -30,6 +30,8 @@ export interface LiquidacionFila {
   hasta: string | null;
   subtotal: string;
   ajuste: string;
+  /** Por qué se anuló, si lo hizo el sistema. */
+  motivo_anulacion: string | null;
   total: string;
   descuento_faltantes: string;
   id_transaccion_devengo: string | null;
@@ -54,7 +56,7 @@ const PENDIENTES = `
 const COLUMNAS = `p.id_pago_tutor::text AS id, p.numero, p.version_registro AS version_fila,
   json_build_object('id', p.id_tutor::text, 'nombre', ${nombreDe('per')}) AS tutor, p.estado_pago AS estado,
   p.periodo_inicio::date::text AS desde, p.periodo_fin::date::text AS hasta, p.subtotal::numeric(12,2)::text, p.ajustes::numeric(12,2)::text AS ajuste,
-  p.motivo_ajuste, p.total::numeric(12,2)::text, p.descuento_faltantes::text, (p.total - p.descuento_faltantes)::numeric(12,2)::text AS a_entregar,
+  p.motivo_ajuste, CASE p.estado_pago WHEN 'ANULADO' THEN p.observacion END AS motivo_anulacion, p.total::numeric(12,2)::text, p.descuento_faltantes::text, (p.total - p.descuento_faltantes)::numeric(12,2)::text AS a_entregar,
   p.medio_pago, p.referencia_pago AS referencia, p.fecha_aprobacion::date::text, p.fecha_pago::date::text,
   p.id_transaccion_devengo::text, p.id_transaccion_pago::text,
   (SELECT n.numero FROM contabilidad.asiento_numero n WHERE n.id_transaccion = p.id_transaccion_devengo) AS asiento_devengo,
@@ -167,7 +169,7 @@ export class LiquidacionesLectura {
   private historial(db: Db, id: string): Promise<Fila[]> {
     const local = (columna: string) => instante(`${columna} AT TIME ZONE 'America/La_Paz'`);
     return db.query(
-      `SELECT x.paso, x.momento, x.fecha, ${nombreDe('per')} AS por FROM contabilidad.pago_tutor p
+      `SELECT x.paso, x.momento, x.fecha, NULLIF(${nombreDe('per')}, '') AS por FROM contabilidad.pago_tutor p
         CROSS JOIN LATERAL (
           SELECT 1 AS orden, NULL::bigint AS asiento, 'PREPARADA' AS paso, ${local('p.fecha_registro')} AS momento,
                  p.fecha_registro::date::text AS fecha, p.id_usuario_creador AS persona
@@ -182,7 +184,7 @@ export class LiquidacionesLectura {
           -- Un pago anterior a las liquidaciones no tiene asiento, y un borrador se descarta sin él.
           UNION ALL SELECT 4, NULL, 'PAGADA', ${local('p.fecha_pago')}, p.fecha_pago::date::text, p.id_usuario_pago WHERE p.id_transaccion_pago IS NULL
           UNION ALL SELECT 5, NULL, 'ANULADA', ${local('p.fecha_modificacion')}, p.fecha_modificacion::date::text, p.id_usuario_modificacion
-           WHERE p.estado_pago = 'ANULADO' AND p.id_transaccion_devengo IS NULL AND p.id_usuario_modificacion IS NOT NULL) x
+           WHERE p.estado_pago = 'ANULADO' AND p.id_transaccion_devengo IS NULL AND COALESCE(p.id_usuario_modificacion::text, p.observacion) IS NOT NULL) x
         LEFT JOIN persona.persona per ON per.id_persona = x.persona
         WHERE p.id_pago_tutor = $1 AND x.momento IS NOT NULL ORDER BY x.orden, x.asiento`,
       [id],

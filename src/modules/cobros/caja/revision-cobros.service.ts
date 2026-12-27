@@ -111,7 +111,7 @@ export class RevisionCobrosService {
       if (fila.version_fila !== cuerpo.version_fila) {
         throw versionDeFila(await this.lectura.recibo(manager, sesion, id));
       }
-      await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo);
+      await this.anularSinCheck(manager, sesion, fila, cuerpo.motivo);
       return this.lectura.recibo(manager, sesion, id);
     });
   }
@@ -121,7 +121,7 @@ export class RevisionCobrosService {
     return this.ejecutar('anular', solicitud, { id, ...cuerpo }, async (manager) => {
       const fila = await this.escritura.bloquear(manager, id);
       if (fila.alumno) exigirNoSerAlumno(sesion.idPersona, [fila.alumno.id]);
-      if (fila.estado !== 'REVISADO') await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo);
+      if (fila.estado !== 'REVISADO') await this.anularSinCheck(manager, sesion, fila, cuerpo.motivo);
       else {
         if (!sesion.revierte)
           throw separacion('Ese cobro ya está en los libros: lo anula quien puede revertir asientos.');
@@ -137,13 +137,18 @@ export class RevisionCobrosService {
     });
   }
 
-  private async anularSinCheck(manager: EntityManager, idPersona: string, fila: CobroFila, motivo: string) {
+  private async anularSinCheck(
+    manager: EntityManager,
+    { idPersona, revisa }: SesionCobros,
+    fila: CobroFila,
+    motivo: string,
+  ) {
     if (fila.estado !== 'POR_REVISAR' && fila.estado !== 'OBSERVADO') {
       const como = fila.estado === 'REVISADO' ? 'ya tiene el check de contabilidad' : 'ya está anulado';
       throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${fila.numero} ${como}.`);
     }
     const fecha = await hoyDe(manager);
-    await conRespaldo(manager, fila.alumno?.id ?? null, () =>
+    await conRespaldo(manager, fila.alumno?.id ?? null, revisa, () =>
       this.deshacer(manager, fila, { idReversion: null, fecha, motivo, idPersona }),
     );
   }

@@ -107,7 +107,8 @@ it('un día completo con dos tutores, seis alumnos, un grupo y un curso: nada le
     const { id_cierre } = await tutor(beto1, 'cierre', {}, s.beto);
     await s.reloj(`${LUNES}T09:31:00`);
     const cerrada = await tutor(beto1, 'cerrar', { version: 2, id_cierre, alumnos: [pago(f, UNA_HORA)] }, s.beto);
-    expect(cerrada.hora_fin_real).toBe(`${LUNES}T09:20:00`);
+    // Su siguiente era a las 09:15: se propone la hora programada.
+    expect(cerrada.hora_fin_real).toBe(`${LUNES}T09:15:00`);
     await tutor(ausente, 'nadie-vino', { version: 1 }, s.beto);
     // El grupo termina antes, faltó uno, y la siguiente empieza antes de su hora.
     await s.reloj(`${LUNES}T10:35:00`);

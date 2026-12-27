@@ -30,7 +30,7 @@ const DATOS = `
   SELECT id_tree, 90, '2026-01-01' FROM servicios_educativos.materia_tree WHERE nombre = 'Dibujo' AND subtema = 'Sombras';
   INSERT INTO seguridad.sesion (id_persona, tipo_login, esta_activa) VALUES (990001, 'PASSWORD', true)`;
 
-const LEER = `SELECT 'cita' AS t, to_jsonb(x) - 'nota' AS fila FROM servicios_educativos.cita x
+const LEER = `SELECT 'cita' AS t, to_jsonb(x) - ARRAY['nota', 'inicio_quitado', 'reabierta_motivo', 'reabierta_por', 'reabierta_en'] AS fila FROM servicios_educativos.cita x
   UNION ALL SELECT 'serie', to_jsonb(x) - 'cada_semanas' - 'termina_tras' FROM servicios_educativos.cita_serie x
   UNION ALL SELECT 'aviso', to_jsonb(x) FROM servicios_educativos.aviso x
   UNION ALL SELECT 'sesion', to_jsonb(x) FROM seguridad.sesion x
@@ -104,9 +104,13 @@ describe('Migraciones 110 a 113', () => {
     const filas = await e.sql(ARBOL);
     const segunda = migrar();
     expect([segunda.status, /^RUN/m.test(segunda.stdout)]).toEqual([0, false]);
-    await e.sql(`DELETE FROM infraestructura.schema_migrations WHERE filename ~ '^11[0-3]_'`);
+    // Con las que vinieron después: la 115 amplía la lista de avisos de la 113.
+    const DESDE_110 = `FROM infraestructura.schema_migrations WHERE filename >= '110'`;
+    const [{ cuantas }] = await e.sql(`SELECT COUNT(*)::int AS cuantas ${DESDE_110}`);
+    expect(cuantas).toBeGreaterThanOrEqual(4);
+    await e.sql(`DELETE ${DESDE_110}`);
     const otra = migrar();
-    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, 4]);
+    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, cuantas]);
     expect(await e.sql(FORMA)).toEqual(forma);
     expect(await e.sql(ARBOL)).toEqual(filas);
   });

@@ -149,15 +149,14 @@ describe('Deshacer', () => {
   });
 });
 
-it('la que inició el tutor no se cancela, y la base tampoco lo deja', async () => {
+it('la que inició el tutor también la cancela coordinación; cancelada, la base no la reabre', async () => {
   const cita = await s.crear({ fecha: f.dia });
   await s.reloj(`${f.dia}T15:00:00`);
   await s.actuar('tutor', cita, 'iniciar', { version: 1 });
-  expect((await cancelar(cita)).status).toBe(409);
+  expect((await cancelar(cita)).status).toBe(200);
+  expect((await s.estado(cita)).estado).toBe('CANCELADA');
   await expect(
-    s.e.sql(`UPDATE servicios_educativos.cita SET estado = 'PROGRAMADA', id_clase = NULL WHERE id_cita = $1`, [
-      cita.id_cita,
-    ]),
+    s.e.sql(`UPDATE servicios_educativos.cita SET estado = 'EN_CURSO' WHERE id_cita = $1`, [cita.id_cita]),
   ).rejects.toThrow(/no puede pasar/);
 });
 

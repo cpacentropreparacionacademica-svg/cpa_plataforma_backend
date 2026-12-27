@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { conflicto, noEncontrado } from '../agenda.errores';
+import { CursoAntes, revivirSesiones } from '../cursos/deshacer-sesiones';
 import { UnionCobro } from '../union-cobro';
 import { AvisosTutorService } from './avisos-tutor.service';
 import { ladoDe, planDe } from './cita-plan';
@@ -17,6 +18,8 @@ interface Antes {
   /** `antes` nulo: la operación la creó. `version`: en la que quedó al terminar. */
   citas: Array<{ id: string; version: number; antes: CitaFila | null }>;
   series: SerieFila[];
+  /** Los cursos a los que se les canceló alguna clase. */
+  cursos?: CursoAntes[];
 }
 
 type Tipo = 'CREAR' | 'CAMBIAR' | 'CANCELAR' | 'REPROGRAMAR';
@@ -41,6 +44,7 @@ export class OperacionesService {
     tipo: Tipo,
     citas: Array<{ id: string; antes: CitaFila | null }>,
     series: SerieFila[] = [],
+    cursos: CursoAntes[] = [],
   ): Promise<Operacion> {
     const { minutos_para_deshacer: minutos } = await this.reglas.vigente(manager, hoy);
     const versiones = await this.versiones(
@@ -50,6 +54,7 @@ export class OperacionesService {
     const antes: Antes = {
       citas: citas.map((cita) => ({ ...cita, version: versiones.get(cita.id) as number })),
       series,
+      ...(cursos.length && { cursos }),
     };
     const [operacion] = (await manager.query(
       `INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes, deshacer_hasta)
@@ -64,7 +69,7 @@ export class OperacionesService {
   deshacer(sesion: SesionAgenda, id: string, solicitud: SolicitudIdempotente) {
     return this.motor.ejecutar(sesion, 'deshacer', solicitud, { id }, async (turno) => {
       const { manager } = turno;
-      const { citas, series } = await this.exigirDeshacible(turno, id);
+      const { citas, series, cursos } = await this.exigirDeshacible(turno, id);
       const ids = citas.map((cita) => cita.id);
 
       const actuales = await this.repositorio.leer(manager, 'c.id_cita = ANY ($1::bigint[])', [ids]);
@@ -110,6 +115,8 @@ export class OperacionesService {
         if (choques.length) throw no('No se puede deshacer: ese horario ya se ocupó.', { choques });
       }
 
+      // Antes de que la clase vuelva: lo que su cargo tomó del anticipo tiene que estar libre para reengancharse.
+      await this.union.retirar(manager, ids, sesion.idPersona);
       try {
         await manager.query(`SELECT set_config('cpa.agenda_deshacer', 'si', true)`);
         await this.repositorio.guardar(manager, sesion.idPersona, volver);
@@ -119,9 +126,9 @@ export class OperacionesService {
         const conocido = toHttpDatabaseException(error);
         throw conocido ? no(`No se puede deshacer: ${conocido.message}`) : error;
       }
+      await revivirSesiones(turno, this.ocupacion, cursos ?? []);
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
       await this.avisarTutores(turno, [...deId.values()], volver);
-      await this.union.retirar(manager, ids, sesion.idPersona);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
                         VALUES ('DESHACER', $2, $3) RETURNING id_operacion)

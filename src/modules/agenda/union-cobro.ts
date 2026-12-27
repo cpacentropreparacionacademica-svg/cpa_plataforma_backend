@@ -13,6 +13,11 @@ export interface HechoAgenda {
   motivoEnLugar: string | null;
   /** Lo declarado al cerrar. En una falta o cancelación tardía el cargo está en `cita_estudiante`. */
   alumnos: AlumnoCierreDto[] | null;
+  /**
+   * Lo que cada alumno tenía pagado en caja para esa clase antes de cancelarla, con la llave `llaveDeSaldo`: una
+   * cancelada ya lo soltó. En una falta sigue siendo suyo y no hace falta.
+   */
+  anticipos?: Map<string, string>;
 }
 
 export interface DeclaracionDeCita {

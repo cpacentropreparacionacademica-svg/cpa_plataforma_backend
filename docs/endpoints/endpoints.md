@@ -859,15 +859,22 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | `POST citas/revisar`, `POST citas`, `PATCH citas/:id` | Vista previa, crear y cambiar (`alcance`: `ESTA`, `SIGUIENTES`, `TODAS`) |
 | `POST citas/:id/reprogramar`, `/cancelar`, `POST operaciones/:id/deshacer` | Con motivo; deshacer dentro del plazo |
 | `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
+| Solo `/api/agenda`: `POST citas/:id/volver-a-programada` | Una clase cerrada por error, sin confirmar ni liquidar, queda como si no se hubiera cerrado. Con motivo y `Idempotency-Key` |
+| Solo `/api/agenda`: `POST suspensiones/revisar`, `POST suspensiones` | Paro o feriado: las clases y sesiones de un rango, y cancelarlas juntas sin cargo. La segunda exige `Idempotency-Key` y la `revision` de la primera; se deshace como cualquier operación |
 | `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
 | Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
 | `GET cursos/sesiones/:id` | Ficha de una clase de curso: cómo se repite, quién vino y, solo en `/api/agenda`, quién debe ese curso |
 | Solo `/api/agenda`: `PUT cursos/sesiones/:id/asistencia` | Coordinación anota la asistencia de hoy o de un día anterior |
-| Solo `/api/agenda`: `POST cursos/sesiones/:id/revisar`, `/cambiar`, `/cancelar` | Mover, cambiar o cancelar una clase, las siguientes o todas (`alcance`). Las dos últimas exigen `Idempotency-Key` |
+| Solo `/api/agenda`: `GET cursos/sin-alumnos`, `POST cursos/sesiones/:id/tutor-estuvo` | Clases de curso a las que no vino nadie: coordinación responde si el tutor estuvo (se le paga completa) o no (con `motivo`, y no se paga). Exige `Idempotency-Key` |
+| Solo `/api/agenda`: `POST cursos/sesiones/:id/revisar`, `/cambiar`, `/cancelar` | Mover, cambiar o cancelar una clase, las siguientes o todas (`alcance`). Las dos últimas exigen `Idempotency-Key`. Si al curso no le queda ninguna, `/cancelar` trae `matriculas_por_resolver` |
 | Solo `/api/agenda`: `POST cursos/:idCurso/repeticion/revisar`, `/repeticion` | Cambiar los días del curso, alargarlo o acortarlo. La segunda exige `Idempotency-Key` |
 | Solo `/api/agenda`: `GET cursos/por-terminar`, `POST cursos/:idCurso/no-repetir` | Cursos que terminan, con el grupo siguiente ya armado para `POST registros/curso`, o descartarlo |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
+
+Crear un feriado o un bloqueo devuelve en `clases` las que caen ahí; no las cancela.
+
+Dar de baja (`estado_registro`) a un tutor, un alumno o su persona, con PUT o PATCH, responde 409 `CON_CLASES_POR_DAR` si le quedan clases, con `error.clases` y `error.desde`. `confirma_con_clases: true` la hace y avisa a coordinación.
 
 ## Cobros
 

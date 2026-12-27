@@ -11,8 +11,12 @@ interface ErrorPostgres {
   constraint?: string;
 }
 
-/** Avisos del cliente `pg` cuando no consigue conexión o respuesta a tiempo. */
-const SIN_CONEXION = /timeout exceeded when trying to connect|Query read timeout/i;
+/** Avisos del cliente `pg` cuando no consigue una conexión: todavía no se envió nada. */
+const SIN_CONEXION = /timeout exceeded when trying to connect/i;
+/** PostgreSQL no admite más conexiones, ni del rol, o está arrancando. */
+const CONEXIONES_OCUPADAS = ['53300', '57P03'];
+/** Se envió, pero la respuesta no llegó: puede haber quedado guardado. */
+const SIN_RESPUESTA = /Query read timeout/i;
 
 /** Interbloqueo o serialización: PostgreSQL revirtió todo y repetir es seguro. */
 export function esConflictoPasajero(original: unknown): boolean {
@@ -24,7 +28,8 @@ const { BAD_REQUEST, CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 function leerErrorPostgres(error: unknown): ErrorPostgres {
   if (!error || typeof error !== 'object') return {};
   const driver = (error as { driverError?: ErrorPostgres }).driverError;
-  return { ...(error as ErrorPostgres), ...(driver ? pickPostgres(driver) : {}) };
+  // `message` de un Error no se copia con `...`: sin nombrarlo, el aviso del grupo de conexiones llegaba vacío.
+  return pickPostgres(driver ?? (error as ErrorPostgres));
 }
 
 function pickPostgres(error: ErrorPostgres): ErrorPostgres {
@@ -91,7 +96,12 @@ function errorDeRestriccion(error: ErrorPostgres, status: HttpStatus, code: stri
 export function toHttpDatabaseException(original: unknown): HttpException | null {
   if (original instanceof HttpException) return original;
   const error = leerErrorPostgres(original);
-  if (!error.code && SIN_CONEXION.test(error.message ?? '')) {
+  if (CONEXIONES_OCUPADAS.includes(error.code ?? '') || (!error.code && SIN_CONEXION.test(error.message ?? ''))) {
+    return new ErrorNegocio(HttpStatus.SERVICE_UNAVAILABLE, 'Hay mucha gente a la vez, intenta de nuevo.', {
+      code: 'REINTENTAR',
+    });
+  }
+  if (!error.code && SIN_RESPUESTA.test(error.message ?? '')) {
     return new ErrorNegocio(
       HttpStatus.SERVICE_UNAVAILABLE,
       'El sistema está muy ocupado. Espera unos segundos y vuelve a intentarlo; si no estás seguro, revisa si ya quedó registrado.',

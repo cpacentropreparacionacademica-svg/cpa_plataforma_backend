@@ -25,7 +25,7 @@ export interface SesionFila {
 
 const ANOTADA = (clase: string) => `EXISTS (SELECT 1 FROM servicios_educativos.asistencia_clase_curso s
   WHERE s.id_clase_curso = ${clase}.id_clase_curso AND s.estado_registro IS NOT FALSE)`;
-const PAGADA = (clase: string) => `(EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d
+export const PAGADA = (clase: string) => `(EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d
   WHERE d.vigente AND d.id_clase_curso = ${clase}.id_clase_curso)
   OR EXISTS (SELECT 1 FROM contabilidad.clase_curso_pagada_aparte x WHERE x.id_clase_curso = ${clase}.id_clase_curso AND x.quitada_en IS NULL))`;
 const EMPEZO = (clase: string) => `${clase}.fecha + ${clase}.hora_inicio_real <= (SELECT ${AHORA})`;
@@ -65,12 +65,12 @@ export async function leerSesiones(db: Db, idCurso: string, bloquear = false): P
   );
 }
 
+/** También de un curso dado de baja: sus clases por dar ocupan el calendario y hay que poder cancelarlas. */
 export async function cursoDeSesion(db: Db, id: string): Promise<string | undefined> {
   const [fila] = /^[1-9]\d{0,17}$/.test(id)
     ? ((await db.query(
-        `SELECT cc.id_curso_version::text AS id FROM servicios_educativos.clase_curso cc
-           JOIN servicios_educativos.curso_version cv USING (id_curso_version)
-          WHERE cc.id_clase_curso = $1 AND cc.estado_registro IS NOT FALSE AND cv.estado_registro IS NOT FALSE`,
+        `SELECT id_curso_version::text AS id FROM servicios_educativos.clase_curso
+          WHERE id_clase_curso = $1 AND estado_registro IS NOT FALSE`,
         [id],
       )) as Array<{ id: string }>)
     : [];

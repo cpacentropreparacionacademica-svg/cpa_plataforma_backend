@@ -99,8 +99,12 @@ describe('Lo que una clase declaró pagado con saldo sigue teniendo respaldo', (
     const { version_fila } = cobro;
     const propio = (ruta: string, cuerpo: Fila) =>
       s.caja(`cobros/${cobro.id}/${ruta}`, { motivo, version_fila, ...cuerpo });
-    expect(rechazo(await propio('anular', {}))).toEqual(falta(clase));
-    expect(rechazo(await propio('corregir', anticipo('105.00')))).toEqual(falta(clase));
+    // Quien cobró no puede observar la clase: se le dice a quién avisar.
+    for (const respuesta of [await propio('anular', {}), await propio('corregir', anticipo('105.00'))]) {
+      expect(rechazo(respuesta)).toEqual(falta(clase));
+      expect(respuesta.body.message).toContain(`${clase.numero}: avisa a contabilidad para que la observe`);
+      expect(respuesta.body.message).not.toContain('obsérvala');
+    }
     expect(rechazo(await anular(cobro.id))).toEqual(falta(clase));
     expect(await s.verCaja(`cobros/${cobro.id}`)).toMatchObject({ estado: 'POR_REVISAR', version: 1 });
     expect((await s.revisar(cobro.id)).status).toBe(200);

@@ -3,6 +3,12 @@ import { DataSource } from 'typeorm';
 import { Public } from '../../common/decorators/public.decorator';
 import { RedisService } from '../../common/services/redis.service';
 
+interface Lista {
+  status: 'ready';
+  redis: 'ok' | 'caido' | 'sin_usar';
+  timestamp: string;
+}
+
 @Controller()
 export class HealthController {
   constructor(private readonly dataSource: DataSource, private readonly redis: RedisService) {}
@@ -13,21 +19,25 @@ export class HealthController {
     return { status: 'ok', timestamp: new Date().toISOString() };
   }
 
+  /** Sin base de datos no se atiende. Sin Redis sí: los límites de intentos pasan a memoria, y se informa aparte. */
   @Public()
   @Get('health/ready')
-  async ready(): Promise<{ status: 'ready'; timestamp: string }> {
-    const databaseReady = await this.checkDatabase();
-    const redisReady = !this.redis.isEnabled() || (await this.redis.ping());
-    if (!databaseReady || !redisReady) {
+  async ready(): Promise<Lista> {
+    if (!(await this.checkDatabase())) {
       throw new ServiceUnavailableException('La aplicación todavía no está lista para recibir tráfico.');
     }
-    return { status: 'ready', timestamp: new Date().toISOString() };
+    return { status: 'ready', redis: await this.checkRedis(), timestamp: new Date().toISOString() };
   }
 
   @Public()
   @Get('health')
-  async legacyHealth(): Promise<{ status: 'ready'; timestamp: string }> {
+  async legacyHealth(): Promise<Lista> {
     return this.ready();
+  }
+
+  private async checkRedis(): Promise<Lista['redis']> {
+    if (!this.redis.isEnabled()) return 'sin_usar';
+    return (await this.redis.ping()) ? 'ok' : 'caido';
   }
 
   private async checkDatabase(): Promise<boolean> {

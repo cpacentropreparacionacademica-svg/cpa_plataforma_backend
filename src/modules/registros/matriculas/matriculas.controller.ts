@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { Idempotente, SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
+import { CambioDeGrupoService } from './cambio-de-grupo.service';
 import { MatriculasLectura } from './matriculas.lectura';
 import { MatriculasService } from './matriculas.service';
 
@@ -19,6 +20,7 @@ export class MatriculasController {
   constructor(
     private readonly matriculas: MatriculasService,
     private readonly lectura: MatriculasLectura,
+    private readonly grupos: CambioDeGrupoService,
   ) {}
 
   @Post('matricula')
@@ -30,8 +32,12 @@ export class MatriculasController {
   /** Lo que la pantalla necesita para cobrar: motivos, límite, cajas y saldo a favor del alumno. */
   @Get('matricula/opciones')
   @RequirePermission(MATRICULAR)
-  opciones(@Query('id_estudiante') idEstudiante: unknown, @Idempotente() { idUsuario }: SolicitudIdempotente) {
-    return this.lectura.opciones(String(idUsuario), idEstudiante);
+  opciones(
+    @Query('id_estudiante') idEstudiante: unknown,
+    @Query('id_curso_version') idCurso: unknown,
+    @Idempotente() { idUsuario }: SolicitudIdempotente,
+  ) {
+    return this.lectura.opciones(String(idUsuario), idEstudiante, idCurso);
   }
 
   @Get('matriculas')
@@ -79,6 +85,13 @@ export class MatriculasController {
   @RequirePermission(MATRICULAR)
   anular(@Param('id') id: string, @Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
     return this.matriculas.anular(id, datos, solicitud);
+  }
+
+  @Post('matriculas/:id/cambiar-grupo')
+  @HttpCode(200)
+  @RequirePermission(MATRICULAR)
+  cambiarDeGrupo(@Param('id') id: string, @Body() datos: Datos, @Idempotente() solicitud: SolicitudIdempotente) {
+    return this.grupos.cambiar(id, datos, solicitud);
   }
 
   @Post('matriculas/:id/baja')

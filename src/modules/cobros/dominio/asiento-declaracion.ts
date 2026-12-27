@@ -12,7 +12,9 @@ export type Concepto =
   | 'INGRESO'
   | 'INGRESO_CURSO'
   | 'SOBRANTE'
-  | 'RECUPERACION';
+  | 'RECUPERACION'
+  | 'OTRO_INGRESO'
+  | 'SALDO_ANTERIOR';
 
 /** Una línea del asiento antes de saber su cuenta. */
 export interface LineaAsiento {

@@ -15,6 +15,7 @@ import { CobrosService } from './cobros.service';
 import { CobrarDto, DevolverSaldoDto } from './deudas.dto';
 import { DeudasLectura } from './deudas.lectura';
 import { DevolucionesService } from './devoluciones.service';
+import { ExportarDeudas } from './exportar-deudas';
 import { QuienDebeLectura } from './quien-debe.lectura';
 
 /** Lo que deben alumnos y tutores, sus cobros y los reportes de cobranza. */
@@ -26,6 +27,7 @@ export class DeudasController {
     private readonly dataSource: DataSource,
     private readonly lectura: DeudasLectura,
     private readonly quienDebe: QuienDebeLectura,
+    private readonly reporte: ExportarDeudas,
     private readonly cobros: CobrosService,
     private readonly reportes: ReportesCobrosService,
     private readonly reversion: ReversionService,
@@ -39,11 +41,11 @@ export class DeudasController {
     return this.quienDebe.listar(this.dataSource, query);
   }
 
-  /** Los mismos filtros, en CSV. Va antes que `deudas/:id`. */
+  /** El reporte de cuentas por cobrar, documento por documento y con los mismos filtros, en CSV. Va antes que `deudas/:id`. */
   @Get('deudas/exportar')
   @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
   async exportar(@Query() query: Record<string, unknown>, @Res() response: Response) {
-    const csv = await this.quienDebe.exportarCsv(this.dataSource, query);
+    const csv = await this.reporte.csv(query);
     response.attachment(`quien-debe-${hoyLaPaz()}.csv`).type('text/csv; charset=utf-8').send(csv);
   }
 

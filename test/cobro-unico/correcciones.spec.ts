@@ -1,5 +1,6 @@
 import type { Fila } from '../etapa1/entorno';
 import { error } from '../etapa4/cobros';
+import { leerCsv } from '../cobranza/cobranza';
 import { abrirVentanilla, HORAS, Ventanilla } from './ventanilla';
 
 jest.setTimeout(240000);
@@ -104,17 +105,9 @@ it('elegir un tramo no deja en cero a los demás, y la hoja trae lo mismo que la
   expect(totales).toMatchObject({ ...tramos, debe: '105.00' });
 
   const { text } = await s.e.llamar('get', 'contabilidad/deudas/exportar', undefined, { usuario: s.contador });
-  const [titulos, ...filas] = text
-    .replace('\uFEFF', '')
-    .trim()
-    .split('\r\n')
-    .map((fila) => fila.split(';').map((celda) => celda.replace(/^"|"$/g, '')));
-  expect(titulos).toEqual(expect.arrayContaining(['debe', 'a_favor', 'por_revisar_pagado', 'por_revisar_rebajado']));
-  expect(titulos).not.toContain('saldo');
-  expect(filas).toHaveLength(2);
-  filas.forEach((fila, i) => {
-    for (const campo of ['debe', 'a_favor', ...Object.keys(tramos)]) {
-      expect([campo, fila[titulos.indexOf(campo)]]).toEqual([campo, todos.alumnos[i][campo]]);
-    }
-  });
+  // Documento por documento: lo de cada alumno suma lo que se ve en pantalla, sin restar lo que tiene a favor.
+  const { filas, resumen } = leerCsv(text);
+  expect(filas.map(({ saldo }) => saldo).sort()).toEqual(todos.alumnos.map(({ debe }: Fila) => debe).sort());
+  expect(resumen.get('Total por cobrar')).toEqual(['2', todos.totales.debe]);
+  expect(resumen.get('A favor de estos alumnos')).toEqual(['', '20.00']);
 });

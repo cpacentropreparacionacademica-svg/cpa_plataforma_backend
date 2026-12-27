@@ -16,7 +16,8 @@ const rutas = rutasDe(AppModule);
 
 describe('Un solo catálogo de permisos', () => {
   it('lo que exigen las rutas es exactamente lo que hay en el catálogo', () => {
-    const exigidos = new Set(rutas.map(({ permiso }) => permiso).filter(Boolean));
+    // El de crear un cargo depende de lo que se cobra: lo exige `exigirPoderCargar`, no la ruta.
+    const exigidos = new Set([...rutas.map(({ permiso }) => permiso).filter(Boolean), 'CAJA.CARGO.CREAR']);
     expect([...PERMISOS.keys()].sort()).toEqual([...exigidos].sort());
   });
 
