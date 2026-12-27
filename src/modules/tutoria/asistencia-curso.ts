@@ -75,11 +75,11 @@ export async function guardarAsistencia(db: Db, idClaseCurso: string, marcas: Ma
     if (antes !== undefined && antes !== estado_asistencia && guardado.get(id_estudiante) === estado_asistencia)
       continue;
     await db.query(
-      `INSERT INTO servicios_educativos.asistencia_clase_curso
+      `INSERT INTO servicios_educativos.asistencia_clase_curso AS a
          (id_clase_curso, id_estudiante, estado_asistencia, hora_marcacion, observaciones, estado_registro, id_usuario)
        VALUES ($1, $2, $3, LOCALTIMESTAMP(0), $4, true, $5)
        ON CONFLICT (id_clase_curso, id_estudiante) DO UPDATE
-         SET estado_asistencia = EXCLUDED.estado_asistencia, observaciones = EXCLUDED.observaciones,
+         SET estado_asistencia = EXCLUDED.estado_asistencia, observaciones = COALESCE(EXCLUDED.observaciones, a.observaciones),
              hora_marcacion = EXCLUDED.hora_marcacion, estado_registro = true, id_usuario_modificacion = $5`,
       [idClaseCurso, marca.id_estudiante, marca.estado_asistencia, marca.observaciones ?? null, idPersona],
     );

@@ -123,6 +123,12 @@ it('una lista vieja no pisa lo que marcó otra persona', async () => {
     // Sin `antes`, como la pantalla que ya está en uso.
     hecho(await enviar(fila(0, 'Asistió')));
     expect(await estados()).toEqual({ [s.alumnos[0]]: 'Asistió', [s.alumnos[1]]: 'Asistió', [s.alumnos[2]]: null });
+    // Sin nota en el envío se queda la que había; vacía, se borra.
+    const nota = async (...observaciones: string[]) => {
+      hecho(await enviar({ ...fila(0, 'Tardanza'), ...(observaciones.length && { observaciones: observaciones[0] }) }));
+      return (await s.ficha(sesion)).alumnos.find((a: Fila) => a.id_estudiante === s.alumnos[0]).observaciones || null;
+    };
+    expect([await nota('Avisó'), await nota(), await nota('')]).toEqual(['Avisó', 'Avisó', null]);
     expect((await enviar(fila(0, 'Asistió', 'Vino'))).status).toBe(400);
   }
 
