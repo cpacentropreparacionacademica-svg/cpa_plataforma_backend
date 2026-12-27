@@ -47,7 +47,11 @@ describe('Vender y confirmar', () => {
       acciones: ['RETIRAR'],
     });
     expect(await libros()).toBe(antes);
-    expect(await s.leer('deudas')).toMatchObject({ total: 0 });
+    // Se ve que quedó debiendo, pero aparte: todavía no lo debe en los libros.
+    expect(await s.leer('deudas')).toMatchObject({
+      alumnos: [{ id: a, debe: '0.00', saldo: '0.00', debe_por_revisar: '100.00' }],
+      libros: { por_cobrar: '0.00', de_alumnos: '0.00', cuadra: true },
+    });
     expect((await s.leer('declaraciones')).resumen).toMatchObject({ paquetes_por_confirmar: 1 });
     expect(await s.leer('cobranza')).toMatchObject({ paquetes_por_confirmar: { paquetes: 1, importe: '400.00' } });
     expect((await ver(vendido.id)).acciones).toEqual(['CONFIRMAR', 'OBSERVAR', 'RETIRAR', 'ANULAR']);
