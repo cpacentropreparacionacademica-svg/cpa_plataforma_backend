@@ -135,6 +135,10 @@ describe('Qué se guarda', () => {
       'servicios_educativos.agenda_choque_previo',
       'servicios_educativos.agenda_fondo',
       'servicios_educativos.agenda_ocupacion',
+      // Los escribe el reloj; la agenda de la que salen sí queda auditada.
+      'servicios_educativos.aviso',
+      'servicios_educativos.aviso_clase',
+      'servicios_educativos.aviso_envio',
       'servicios_educativos.cita_evento',
       'servicios_educativos.cita_operacion',
     ]);
