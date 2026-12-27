@@ -19,7 +19,8 @@ import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
-import { alumnosDe, citaDe, fechaContable, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
+import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
+import { alumnosDe, citaDe, fechaConAnticipo, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
   cuentaDeIngreso,
@@ -84,10 +85,24 @@ export class ConfirmacionService {
     });
   }
 
-  confirmar(sesion: SesionContable, id: string, cuerpo: ConfirmarDto, solicitud: SolicitudIdempotente) {
+  /** `comoSeDeclaro`: lo que nadie contó todavía se da por llegado tal como se declaró. */
+  confirmar(
+    sesion: SesionContable,
+    id: string,
+    cuerpo: ConfirmarDto,
+    solicitud: SolicitudIdempotente,
+    comoSeDeclaro = false,
+  ) {
     exigirClave(solicitud);
     return this.ejecutar('confirmar', solicitud, { id, ...cuerpo }, async (manager) => {
-      await this.confirmarUna(manager, sesion, await this.tomar(manager, sesion, id, cuerpo.version_fila), cuerpo);
+      const fila = await this.tomar(manager, sesion, id, cuerpo.version_fila);
+      const suma = (campo: 'efectivo' | 'qr') =>
+        aImporte(fila.alumnos.reduce((total, alumno) => total + aCentavos(alumno[campo]), 0));
+      const llegado =
+        comoSeDeclaro && !this.contado(fila, cuerpo)
+          ? { ...cuerpo, efectivo_recibido: suma('efectivo'), qr_recibido: suma('qr') }
+          : cuerpo;
+      await this.confirmarUna(manager, sesion, fila, llegado);
       await numerarAsientos(manager);
       return this.lectura.una(manager, sesion, id);
     });
@@ -199,12 +214,13 @@ export class ConfirmacionService {
         `Se declararon Bs ${aImporte(qr)} por QR y en el banco hay Bs ${aImporte(aCentavos(contado.qr))}. Obsérvala para que ${fila.origen === 'MATRICULA' ? 'coordinación' : 'el tutor'} la corrija.`,
       );
     }
+    await exigirEnBanco(manager, fila.numero, { fecha: fila.fecha, referencias: comprobantes(fila.alumnos) });
     const motivo = motivoDeDiferencia(fila, contado.efectivo, cuerpo.motivo_diferencia);
-    const fecha = await fechaContable(manager, fila, cuerpo.fecha_contable);
     await bloquearAlumnos(
       manager,
       fila.alumnos.map(({ id }) => id),
     );
+    const fecha = await fechaConAnticipo(manager, fila, cuerpo.fecha_contable);
     const consumos = await this.reservas.tomados(manager, fila.id);
     const venta = consumos.reduce((ultima, { fecha_contable: una }) => (una && una > ultima ? una : ultima), '');
     if (venta > fecha) {
@@ -221,7 +237,7 @@ export class ConfirmacionService {
     // Con el dinero que ya existía el día de la clase, aunque se asiente otro: es el que se apartó.
     const elegidos = new Map<string, SaldoElegido>();
     for (const { id, saldo_a_favor } of fila.alumnos) {
-      elegidos.set(id, await elegirSaldoAFavor(manager, id, fila.fecha, aCentavos(saldo_a_favor)));
+      elegidos.set(id, await elegirSaldoAFavor(manager, id, fila.fecha, aCentavos(saldo_a_favor), fila.id_cita));
     }
     const lineas = lineasDeDeclaracion(
       fila.alumnos.map((alumno) => ({

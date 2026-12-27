@@ -10,6 +10,10 @@ export const SENSITIVE_FIELDS: ReadonlySet<string> = new Set([
   'token_hash',
   'sessionTokenHash',
   'deviceTokenHash',
+  'selector_hash',
+  'actual_hash',
+  'anterior_hash',
+  'equipo_hash',
 ]);
 
 /** Quita los campos sensibles en el propio objeto, a cualquier profundidad, y lo devuelve. */

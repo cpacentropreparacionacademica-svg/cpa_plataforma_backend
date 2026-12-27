@@ -173,6 +173,10 @@ it('repetir las migraciones no cambia nada', async () => {
     '085_reglas_de_la_conciliacion.sql',
     '086_permisos_de_la_conciliacion.sql',
     '087_banco_y_lotes_de_la_conciliacion.sql',
+    '106_cobro_unico.sql',
+    '107_lo_cobrado_sin_revisar.sql',
+    '108_cierre_y_cuadre_de_los_cobros.sql',
+    '109_permisos_del_cobro_unico.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

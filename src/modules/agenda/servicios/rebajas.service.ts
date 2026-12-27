@@ -1,20 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
-import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { conflicto, falta, regla } from '../agenda.errores';
 import { aCentavos, aImporte } from '../dominio/dinero';
 import type { AlumnoCierreDto } from '../dto/dictado.dto';
 import type { DescuentoDto, ResolverRebajaDto } from '../dto/rebajas.dto';
 import { UnionCobro } from '../union-cobro';
+import { AcuerdosService, Porque, propia } from './acuerdos.service';
 import { Rebaja, SIN_REBAJA } from './cita-plan';
 import type { AlumnoFila, CitaFila } from './citas.repository';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
-import { motivoDeRebaja } from './motivo-rebaja';
 import type { SesionAgenda } from './sesion-agenda.service';
 
 const COLUMNAS = Object.keys(SIN_REBAJA) as Array<keyof Rebaja>;
-
-type Porque = Pick<DescuentoDto, 'motivo_rebaja' | 'detalle_rebaja' | 'motivo'>;
 
 /**
  * El precio acordado con un alumno. Hay un solo lugar para la rebaja, `cita_estudiante`, y una
@@ -27,6 +24,7 @@ export class RebajasService {
   constructor(
     private readonly motor: MotorAgendaService,
     private readonly union: UnionCobro,
+    private readonly acuerdos: AcuerdosService,
   ) {}
 
   /** Antes de cerrar. Hasta el límite rige ya; lo que pasa lo autoriza otra persona, también a administración. */
@@ -47,7 +45,7 @@ export class RebajasService {
 
       const rebaja = cuerpo.monto
         ? this.descuento(alumno, cuerpo.monto)
-        : this.rebaja(alumno, cuerpo.total_acordado as string);
+        : this.acuerdos.rebaja(alumno, cuerpo.total_acordado as string);
       await this.guardar(turno, cita, alumno, rebaja, cuerpo);
       await this.tocar(turno, id);
       return this.motor.vista(turno, id);
@@ -59,7 +57,7 @@ export class RebajasService {
     for (const [index, declarado] of alumnos.entries()) {
       if (declarado.falta || (declarado.total_acordado ?? null) === null) continue;
       const alumno = this.alumno(cita, declarado.id);
-      const rebaja = this.rebaja(alumno, declarado.total_acordado as string, index);
+      const rebaja = this.acuerdos.rebaja(alumno, declarado.total_acordado as string, index);
       await this.guardar(turno, cita, alumno, rebaja, declarado, index);
     }
   }
@@ -113,14 +111,6 @@ export class RebajasService {
     return alumno;
   }
 
-  /** En centavos. */
-  private rebaja({ precio }: AlumnoFila, acordado: string, index?: number): number {
-    const rebaja = aCentavos(precio) - aCentavos(acordado);
-    if (rebaja >= 0) return rebaja;
-    const mensaje = `El total acordado no puede pasar del precio de lista, Bs ${precio}.`;
-    throw regla('ACORDADO_MAYOR_AL_PRECIO', 'total_acordado', mensaje, index);
-  }
-
   private descuento({ precio }: AlumnoFila, monto: string): number {
     if (aCentavos(monto) <= aCentavos(precio)) return aCentavos(monto);
     throw regla('DESCUENTO_MAYOR_AL_PRECIO', 'monto', `El descuento no puede pasar de Bs ${precio}.`);
@@ -134,36 +124,8 @@ export class RebajasService {
     porque: Porque,
     index?: number,
   ): Promise<void> {
-    const { sesion } = turno;
-    if (rebaja && alumno.id_estudiante === sesion.idPersona) throw propia();
-    const igual = rebaja === aCentavos(alumno.descuento_monto);
-    const explica = Boolean(porque.motivo_rebaja || porque.detalle_rebaja || porque.motivo);
-    // Reenviar lo mismo no cambia quién la dio ni cuándo.
-    if (igual && (!rebaja || !explica)) return;
-    const autorizacion = {
-      descuento_autorizado: alumno.descuento_autorizado,
-      descuento_resuelto_por: alumno.descuento_autorizado === null ? null : alumno.descuento_resuelto_por,
-    };
-    const motivo =
-      !rebaja || (igual && !explica)
-        ? { descuento_motivo: alumno.descuento_motivo, descuento_motivo_codigo: alumno.descuento_motivo_codigo }
-        : await motivoDeRebaja(turno.manager, porque, index);
-    await this.escribir(
-      turno,
-      cita.id_cita,
-      alumno.id_estudiante,
-      rebaja
-        ? {
-            ...SIN_REBAJA,
-            ...autorizacion,
-            ...motivo,
-            descuento_monto: aImporte(rebaja),
-            descuento_por: igual ? alumno.descuento_por : sesion.idPersona,
-            // La misma rebaja sigue llevando lo que ya se decidió sobre ella.
-            descuento_rechazado: igual ? alumno.descuento_rechazado : null,
-          }
-        : { ...SIN_REBAJA, ...autorizacion },
-    );
+    const queda = await this.acuerdos.calcular(turno, alumno, rebaja, porque, index);
+    if (queda) await this.escribir(turno, cita.id_cita, alumno.id_estudiante, queda);
   }
 
   private async escribir({ manager, sesion }: Turno, id: string, idEstudiante: string, rebaja: Rebaja): Promise<void> {
@@ -183,8 +145,3 @@ export class RebajasService {
     ]);
   }
 }
-
-const propia = () =>
-  new ErrorNegocio(403, 'Tú diste esta rebaja, o es de tu propia clase: tiene que decidirlo otra persona.', {
-    code: 'SEPARACION_DE_FUNCIONES',
-  });

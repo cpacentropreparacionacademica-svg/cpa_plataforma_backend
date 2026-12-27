@@ -11,5 +11,6 @@ import { RevisionCierresService } from './revision-cierres.service';
   imports: [CommonModule],
   controllers: [CajaController, CierresCajaController],
   providers: [CajaService, CajasSinCerrarService, CierreCajaService, RevisionCierresService],
+  exports: [RevisionCierresService],
 })
 export class CajaModule {}

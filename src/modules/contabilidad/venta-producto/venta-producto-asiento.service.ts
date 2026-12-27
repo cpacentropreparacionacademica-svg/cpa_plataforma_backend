@@ -62,10 +62,17 @@ export class VentaProductoAsientoService {
       });
     }
 
-    await this.agregarIngresos(manager, lineas, movimientos);
-    await this.agregarCostos(manager, lineas, movimientos);
+    movimientos.push(...(await this.deProductos(manager, lineas)));
 
     assertBalanced(movimientos);
+    return movimientos;
+  }
+
+  /** Ingreso y costo, sin el cobro: dentro de un cobro de caja se paga junto con otras cosas. */
+  async deProductos(manager: EntityManager, lineas: LineaValuada[]): Promise<AsientoMovimiento[]> {
+    const movimientos: AsientoMovimiento[] = [];
+    await this.agregarIngresos(manager, lineas, movimientos);
+    await this.agregarCostos(manager, lineas, movimientos);
     return movimientos;
   }
 

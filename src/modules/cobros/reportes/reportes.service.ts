@@ -108,7 +108,12 @@ export class ReportesCobrosService {
          (SELECT COALESCE(SUM(abs(saldo)), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta
            WHERE (entidad_tipo = 'ESTUDIANTE_CXC' AND saldo < 0) OR (entidad_tipo = 'ESTUDIANTE_A_FAVOR' AND saldo > 0)) AS saldo_a_favor_de_alumnos,
          (SELECT json_build_object('paquetes', COUNT(*), 'importe', COALESCE(SUM(precio), 0)::numeric(14,2)::text)
-            FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')) AS paquetes_por_confirmar,
+            FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND id_cobro IS NULL) AS paquetes_por_confirmar,
+         (SELECT json_build_object('cobros', COUNT(*), 'importe', COALESCE(SUM(total), 0)::numeric(14,2)::text, 'efectivo', COALESCE(SUM(efectivo), 0)::numeric(14,2)::text,
+                   'qr', COALESCE(SUM(qr), 0)::numeric(14,2)::text) FROM contabilidad.cobro_caja WHERE estado IN ('POR_REVISAR', 'OBSERVADO')) AS cobros_por_revisar,
+         -- De la deuda de alumnos, lo que ya se cobró o se rebajó y espera el check.
+         (SELECT COALESCE(SUM(contabilidad.fn_apartado_partida(id_partida)), 0)::numeric(14,2)::text FROM contabilidad.partida_abierta
+           WHERE entidad_tipo = 'ESTUDIANTE_CXC' AND saldo > 0) AS deuda_por_revisar,
          (SELECT COALESCE(SUM(precio - valor_usado), 0)::numeric(14,2)::text FROM contabilidad.paquete_alumno WHERE estado = 'VIGENTE') AS paquetes_por_usar,
          (SELECT COALESCE(SUM(total), 0)::numeric(14,2)::text FROM contabilidad.pago_tutor WHERE numero IS NOT NULL AND estado_pago = 'APROBADO') AS liquidaciones_por_pagar,
          (SELECT json_build_object('declaraciones', COUNT(*), 'efectivo', COALESCE(SUM(d.efectivo_recibido), 0)::numeric(14,2)::text,

@@ -7,8 +7,9 @@ import { aMinutos, minutosEntre } from '../dominio/fechas';
 import type { Plan, Reglas } from '../dominio/tipos';
 import type { CancelarCitaDto, ReprogramarCitaAgendaDto } from '../dto/citas.dto';
 import { UnionCobro } from '../union-cobro';
+import { AvisosTutorService } from './avisos-tutor.service';
 import { CambiarCitasService } from './cambiar-citas.service';
-import { alumnoNuevo, cambiaPago, columnasDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
+import { alumnoNuevo, cambiaPago, columnasDe, ladoDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -38,6 +39,7 @@ export class CancelarCitasService {
     private readonly operaciones: OperacionesService,
     private readonly union: UnionCobro,
     private readonly inicio: InicioAutomaticoService,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   cancelar(sesion: SesionAgenda, id: string, cuerpo: CancelarCitaDto, solicitud: SolicitudIdempotente) {
@@ -142,12 +144,16 @@ export class CancelarCitasService {
           ...columnasDe(plan),
           id_serie: null,
           motivo: antes.motivo,
+          nota: antes.nota,
           tarifa_tutor_hora: cambiaPago({ previo: planDe(antes), plan }) ? pago(plan) : antes.tarifa_tutor_hora,
           id_cita_anterior: id,
           reprogramacion_motivo: cuerpo.motivo,
           alumnos,
         },
       ]);
+      const { inicio, fin } = columnasDe(plan);
+      const recibe = { id: nueva, tutor: plan.idTutor, inicio, fin };
+      await this.avisos.avisar(turno, 'CITA', [{ antes: ladoDe(antes), despues: recibe }]);
       const operacion = await this.operaciones.anotar(turno, 'REPROGRAMAR', [
         { id, antes },
         { id: nueva, antes: null },

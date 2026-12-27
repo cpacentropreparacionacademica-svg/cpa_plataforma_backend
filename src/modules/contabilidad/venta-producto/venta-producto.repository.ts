@@ -25,16 +25,18 @@ export class VentaProductoRepository {
    *
    * El bloqueo va antes de leer y siempre en orden de `id_bien`: dos cajas que venden lo
    * mismo se atienden una tras otra, y con varios productos no se bloquean mutuamente.
+   * Una vista previa no vende: no bloquea.
    */
-  async cargarBienes(manager: EntityManager, idsBien: number[]): Promise<Map<number, BienVendible>> {
-    await manager.query(
-      `SELECT id_bien FROM inventario.bien WHERE id_bien = ANY($1::bigint[]) ORDER BY id_bien FOR NO KEY UPDATE`,
-      [idsBien],
-    );
+  async cargarBienes(manager: EntityManager, idsBien: number[], bloquear = true): Promise<Map<number, BienVendible>> {
+    if (bloquear)
+      await manager.query(
+        `SELECT id_bien FROM inventario.bien WHERE id_bien = ANY($1::bigint[]) ORDER BY id_bien FOR NO KEY UPDATE`,
+        [idsBien],
+      );
     const rows = (await manager.query(
       `SELECT s.id_bien, s.sku, s.nombre, s.tipo, s.es_producto_tienda, s.estado_registro,
               s.metodo_valuacion, s.costo_referencia, s.precio_referencia,
-              s.cantidad_disponible, s.costo_promedio, s.valor_total,
+              s.cantidad_disponible, inventario.fn_apartado(s.id_bien) AS apartado, s.costo_promedio, s.valor_total,
               s.controla_inventario_loteable, s.controla_inventario_no_loteable,
               b.id_cuenta_ingreso, b.id_cuenta_costo_venta, b.id_cuenta_existencias,
               ${tipoDeCuenta('id_cuenta_ingreso')}, ${tipoDeCuenta('id_cuenta_costo_venta')},
@@ -59,6 +61,7 @@ export class VentaProductoRepository {
         costoReferencia: Number(row.costo_referencia ?? 0),
         precioReferencia: toMoneyNumber(row.precio_referencia),
         cantidadDisponible: Number(row.cantidad_disponible ?? 0),
+        cantidadApartada: Number(row.apartado ?? 0),
         costoPromedio: Number(row.costo_promedio ?? 0),
         valorTotal: Number(row.valor_total ?? 0),
         idCuentaIngreso: toOptionalPositiveInt(row.id_cuenta_ingreso),
@@ -229,7 +232,7 @@ export class VentaProductoRepository {
     idTransaccion: number,
     linea: LineaValuada,
     consumo: ConsumoLote,
-    venta: VentaProductoNormalized,
+    venta: Pick<VentaProductoNormalized, 'fecha' | 'idEspacioSalida'>,
     authUserId?: string,
   ): Promise<Record<string, unknown>> {
     const rows = (await manager.query(

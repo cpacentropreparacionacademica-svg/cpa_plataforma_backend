@@ -33,6 +33,8 @@ const PARTES = `SELECT json_agg(json_build_object('documento', p.documento, 'tip
       FROM contabilidad.declaracion_cobro d WHERE d.numero = p.documento
     UNION ALL SELECT 'PAQUETE', k.id_paquete_alumno::text, k.estado, ${nombreDe('a')}
       FROM contabilidad.paquete_alumno k JOIN persona.persona a ON a.id_persona = k.id_estudiante WHERE k.numero = p.documento
+    UNION ALL SELECT 'COBRO', b.id_cobro::text, b.estado, ${nombreDe('a')}
+      FROM contabilidad.cobro_caja b LEFT JOIN persona.persona a ON a.id_persona = b.id_estudiante WHERE b.numero = p.documento
     UNION ALL SELECT 'RECIBO', r.id_recibo::text, 'CONFIRMADO', ${nombreDe('a')}
       FROM contabilidad.recibo_cobro r LEFT JOIN persona.persona_tutor t USING (id_tutor)
       JOIN persona.persona a ON a.id_persona = COALESCE(r.id_estudiante, t.id_persona) WHERE r.numero = p.documento) x

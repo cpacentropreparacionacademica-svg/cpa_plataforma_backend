@@ -1,3 +1,4 @@
+import { clasesDe, DIAS } from '../../registros/dominio/sesiones';
 import type { Repeticion } from './tipos';
 
 /**
@@ -30,16 +31,26 @@ export const minutosEntre = (desde: string, hasta: string): number =>
 export const sumarMinutos = (momento: string, minutos: number): string =>
   new Date(Date.parse(`${momento}Z`) + minutos * 60000).toISOString().slice(0, 19);
 
-/** Fechas de una serie. La primera siempre cuenta, aunque su día no esté entre los elegidos. */
-export function fechasDeSerie(primera: string, repeticion?: Repeticion | null): string[] {
-  if (!repeticion) return [primera];
-  const excepto = new Set(repeticion.excepto ?? []);
-  const fechas = [primera];
-  for (let i = 1; i <= diasEntre(primera, repeticion.hasta); i += 1) {
-    const fecha = sumarDias(primera, i);
-    if (repeticion.dias.includes(diaDeSemana(fecha)) && !excepto.has(fecha)) fechas.push(fecha);
-  }
-  return fechas;
+/** Cuándo termina: un día o un número de clases. */
+export const terminaDe = ({ hasta, termina }: Repeticion): { fin: string | null; tras: number | null } => ({
+  fin: (termina ? termina.fecha : hasta) ?? null,
+  tras: termina?.tras ?? null,
+});
+
+/**
+ * Fechas de una serie, con la misma cuenta que los cursos. La primera siempre cuenta, aunque su día no
+ * esté entre los elegidos. `tope`: hasta dónde se busca cuando termina tras un número de clases.
+ */
+export function fechasDeSerie(primera: string, repeticion: Repeticion, tope: string): string[] {
+  const { fin, tras } = terminaDe(repeticion);
+  const regla = {
+    turnos: repeticion.dias.map((dia) => ({ dia: DIAS[dia - 1], desde: '', hasta: '' })),
+    cadaSemanas: repeticion.cada_semanas ?? 1,
+    fin: fin ?? tope,
+    tras: tras === null ? null : tras - 1,
+    sin: [...(repeticion.excepto ?? []), primera],
+  };
+  return [primera, ...clasesDe(regla, primera).map(({ fecha }) => fecha)];
 }
 
 /** Los días de la serie cuando toda ella se corre. */

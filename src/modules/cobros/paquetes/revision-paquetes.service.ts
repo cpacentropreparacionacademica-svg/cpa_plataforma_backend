@@ -8,11 +8,12 @@ import { bloquearAlumnos, conflicto, exigirClave, hoyDe, numerarAsientos, regla,
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import type { MotivoDto } from '../declaraciones/bandeja.dto';
 import { soltarQr } from '../pagos-qr/reparto-qr';
+import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { AsientoPaqueteService } from './asiento-paquete.service';
 import { deshacerEnCaja } from './caja-paquetes';
 import type { ConfirmarPaqueteDto, ObservarPaqueteDto } from './paquetes.dto';
 import { PaqueteFila, PaquetesLectura } from './paquetes.lectura';
-import { exigirOtroQueVendio, exigirSinConfirmar, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
+import { exigirOtroQueVendio, exigirSinCobro, exigirSinConfirmar, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
 
 /**
  * El dinero de un paquete lo revisa otra persona, como el de una clase. Hasta que confirma no hay
@@ -42,6 +43,7 @@ export class RevisionPaquetesService {
           `Se vendió con Bs ${dicho} ${que} y llegó Bs ${cuerpo[campo]}. Obsérvalo para que se corrija la venta.`,
         );
       }
+      await exigirEnBanco(manager, fila.numero, { fecha: fila.fecha_venta, referencias: comprobantes([fila]) });
       const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
       const [efectivo, qr, debe, precio, queda] = [
         ...[fila.efectivo, fila.qr, fila.debe, fila.precio, fila.queda_a_favor],
@@ -89,6 +91,7 @@ export class RevisionPaquetesService {
   async anularSinConfirmar(manager: EntityManager, idPersona: string, id: string, motivo: string): Promise<void> {
     await bloquearAlumnos(manager, [(await this.lectura.uno(manager, id)).alumno.id]);
     const fila = await this.lectura.uno(manager, id);
+    exigirSinCobro(fila);
     exigirSinConfirmar(fila);
     if (fila.reservados > 0) {
       throw conflicto(
@@ -106,6 +109,7 @@ export class RevisionPaquetesService {
     await bloquearAlumnos(manager, [(await this.lectura.uno(manager, id)).alumno.id]);
     const fila = await this.lectura.uno(manager, id);
     if (fila.version_fila !== version) throw versionDeFila(await this.lectura.conKardex(manager, sesion, id));
+    exigirSinCobro(fila);
     exigirSinConfirmar(fila);
     exigirOtroQueVendio(sesion, fila);
     return fila;

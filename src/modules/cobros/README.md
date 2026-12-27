@@ -1,6 +1,6 @@
 # Cobros
 
-De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el paquete y el pago al tutor. Rutas en Swagger (`/api/contabilidad/declaraciones`, `paquetes`, `pagos-qr`, `deudas`, `rendicion`, `recibos`, `liquidaciones`, `cobranza`, `cuadre`).
+De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el paquete y el pago al tutor. Rutas en Swagger (`/api/contabilidad/declaraciones`, `paquetes`, `pagos-qr`, `deudas`, `rendicion`, `recibos`, `liquidaciones`, `cobranza`, `cuadre`, `por-revisar`, `cobros`, `rebajas`, `castigos`; y en `/api/caja`: `cobrar`, `cobros`, `rebajas`).
 
 ## Quién guarda qué
 
@@ -17,6 +17,9 @@ De lo que el tutor declara al cerrar una clase hasta el asiento, la deuda, el pa
 | `devolucion_saldo`                        | Efectivo entregado a un alumno de su saldo a favor                                                                     |
 | `pago_tutor`, `pago_tutor_detalle`        | Liquidación y sus clases. `vigente` impide pagar una clase dos veces                                                   |
 | `pago_qr`, `pago_qr_parte`                | Cada pago por QR, de cuánto fue y qué parte usa cada documento                                                         |
+| `cobro_caja`, `_renglon`, `_evento`       | Lo cobrado en ventanilla (`CB-`), sus renglones por versión y su historial                                             |
+| `rebaja_deuda`                            | Rebaja de una deuda que ya existe (`RB-`), dentro de un cobro o sola                                                   |
+| `castigo_deuda`, `castigo_deuda_detalle`  | Deuda que se da por perdida (`CD-`) y qué partidas abarca                                                              |
 
 ## El asiento de una clase
 
@@ -42,6 +45,37 @@ Matricular en un curso crea una declaración de origen `MATRICULA` (`matriculas/
 - La rebaja vive en `inscripcion_curso`, con el mismo límite y la misma autorización que la de una clase. Rechazada, el exceso queda como deuda.
 - **Anular** deshace el cobro (asiento contrario y dinero por devolver) y libera el lugar; no se puede si el alumno ya asistió o si su deuda ya se cobró en parte. **Dar de baja** libera el lugar y conserva el cobro y la deuda.
 - Las matrículas anteriores a la migración 100 no se cobran solas. Se registra su cobro con fecha de hoy, o se deja dicho por qué no corresponde (`DESCUENTO.AUTORIZAR`).
+
+## El cobro de ventanilla
+
+Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por venir, anticipos, paquetes, productos y deudas castigadas. `caja/cobro-caja.service.ts` lo registra y `caja/revision-cobros.service.ts` le da el check.
+
+- **Se cobra ya y se revisa después.** Al cobrar, el dinero entra a la caja de quien cobró y lo cobrado queda apartado: la partida (`fn_apartado_partida`), el saldo a favor (`fn_saldo_a_favor`) y las existencias (`inventario.fn_apartado`). Nada entra al mayor hasta el check.
+- **Todo lector de deuda resta lo apartado** y lo muestra como `por_revisar`. La base lo repite (`fn_respetar_apartado`): un asiento de otro camino no puede gastar lo que un cobro apartó. Un asiento manual contra la cuenta del alumno cancela solo lo libre; el resto queda a su favor.
+- El check hace **un solo asiento** con la fecha del cobro (`dominio/asiento-cobro.ts`, la misma función de la vista previa y del recibo). Si ese mes ya cerró, lleva `fecha_contable`. Confirma también los paquetes, asienta las rebajas dentro del límite y descarga las existencias al costo de ese momento.
+- Un paquete, una rebaja o un anticipo de un cobro no se confirman, corrigen ni anulan aparte (`PAQUETE_DE_COBRO`, `REBAJA_DE_COBRO`).
+- El anticipo de una clase queda apartado para ella (`v_anticipo_de_clase`) y se propone al cerrarla. Si la clase se cancela, vuelve a su saldo a favor. Un cobro con varias clases o con un anticipo aparte es un solo dinero: lo de las otras clases se resta una vez por asiento.
+- Si la clase o el alumno vuelven (deshacer, series, volver a poner, reprogramar, devolver una clase confirmada), la base reengancha solo lo que siga libre de su propio cobro y anota el resto en `anticipo_gastado`: vuelve a figurar por pagar. Lo de otro cobro queda como saldo libre, porque ese cobro se puede anular. No impide deshacer. Lo hacen los triggers `trg_vuelve_*` de `cita` y `cita_estudiante`, con el turno del alumno.
+- Si llegó menos efectivo se observa. Si llegó más, se explica y es sobrante.
+- Un QR que no llegó al banco (`en_banco: false`) no recibe el check: 409 `QR_NO_ESTA_EN_EL_BANCO`, y se observa. Es `false` solo cuando el extracto vigente cubre, sin huecos aunque sean varios seguidos, desde el día del pago hasta el último en que el banco pudo asentarlo: los `dias_ventana` de la cuenta, y al menos un día hábil (`esperaDelBanco`, con el calendario de la conciliación). Antes es `null` y no frena; si aparece, `true` siempre. `exigirEnBanco` lo exige en toda ruta que lleva un QR a los libros: cobros, clases (solas o varias), matrículas, paquetes y cobros directos. Si el pago se reparte entre varios días, se espera desde cada uno.
+- **Un paquete da derecho a horas, no es dinero.** Su venta va a la cuenta de paquetes del alumno, nunca a su saldo a favor, y el ingreso nace al consumirlas. `paquetes/cobertura.ts` reparte las horas libres entre todas sus clases pendientes, con las reglas de `reservas.service.ts`: una clase cubierta no se paga por adelantado (409 `CUBIERTA_POR_PAQUETE`) y una cubierta en parte, solo por lo que falta (`por_pagar`). Vale también si el paquete va en el mismo cobro, y mientras se observa: nadie usa esas horas, pero la clase tampoco se cobra otra vez. Los minutos van enteros: si hacen falta para el resto, valen el resto (`cuadrarAlumno`), así lo prometido en caja siempre se puede cerrar.
+- Con `total_visto`, un cobro cuyo total cambió no se registra (409 `TOTAL_CAMBIO`). No se da vuelto mientras un paquete queda debiendo.
+- Corregir guarda otra versión; no cambia alumno, fecha ni tienda. Solo corrige quien cobró, y nadie que lo registró o corrigió puede revisarlo.
+- Anular antes del check suelta todo. Después, revierte el asiento y con él la deuda, el saldo, el paquete, las existencias, el QR y la caja; hace falta `TRANSACCION.REVERT`. No se puede si el paquete ya se usó o el anticipo ya se gastó.
+- **Nadie quita el dinero que una clase ya declaró.** Anular o corregir un cobro, y anular un recibo o devolver una clase que dejó dinero a favor, también desde el libro, responde 409 `SALDO_YA_DECLARADO` con las clases si las deja sin respaldo (`deudas/saldo-respaldado.ts`). La salida: observarlas, que se corrijan a «debe» y entonces anular. Un asiento hecho a mano sí se revierte: el aviso llega al confirmar la clase. Lo que ya faltaba antes no impide nada. El anticipo de una clase nunca paga otra.
+- Con el check dado, no lo deshace quien cobró, pidió la rebaja o propuso el castigo: 409 `SEPARACION_DE_FUNCIONES`, también desde el libro.
+- Quien cobra no lee motivos de contabilidad: de un castigo solo ve su número, y de una reversión nunca su glosa (`CONCEPTO_EN_CAJA`).
+- Resolver la rebaja de un cobro sube su `version_fila`: el check anterior ya no vale, porque su asiento cambió.
+- Un producto guarda su `precio_lista` del momento: la revisión ve si se vendió a otro.
+
+## Rebaja y castigo
+
+- El límite de una rebaja (`agenda_regla.rebaja_maxima_porcentaje`) se mide sobre el importe original del documento y suma las anteriores (`caja/limite-de-rebaja.ts`). Por encima queda `POR_AUTORIZAR` y no baja la deuda hasta que otra persona la aprueba. Va contra Descuentos.
+- Un castigo lo propone contabilidad y lo aprueba dirección, nunca la misma persona. Propuesto, la deuda sigue igual. Aprobado, va contra `INCOBRABLES`; lo que se cobre después entra en `RECUPERACION_INCOBRABLES`. Las dos cuentas nacen con `por_confirmar`. Con cobros posteriores no se anula (`CASTIGO_CON_COBROS`).
+
+## La bandeja única
+
+`GET contabilidad/por-revisar` junta cobros, clases, matrículas, paquetes, rebajas, castigos y cierres de caja (`por-revisar/`). Con `estado=REVISADO`, lo que ya tiene el check, quién lo dio y cuándo. `POST …/check` revisa hasta 100: cada documento en su propia transacción, por su mismo servicio y con su propio permiso. Un cierre de caja que no cuadra se revisa solo (`CIERRE_CON_DIFERENCIA`).
 
 ## Las horas de curso en el pago al tutor
 
@@ -73,16 +107,18 @@ Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fec
 - Una liquidación se paga entera, y con descuento de faltantes no lleva una fecha anterior al faltante que cubre. Si una parte ya se pagó con un asiento manual, primero se anula ese asiento.
 - Una cuenta con movimientos no cambia de titular (079).
 - Nada se edita. `ReversionService` se engancha a la anulación de asientos: anular desde el libro o desde aquí hace lo mismo.
-- Un mes no se cierra con declaraciones observadas; con declaraciones o paquetes por confirmar, solo dejando un motivo (077). Después se asientan con otra `fecha_contable` y ya no se pueden observar.
+- Un mes no se cierra con declaraciones o cobros observados; con declaraciones, paquetes, cobros o rebajas por revisar, solo dejando un motivo (077). Después se asientan con otra `fecha_contable` y ya no se pueden observar.
 - La declaración no crea `transaccion_venta`, así que aquí no se usa `cpa.agenda_motor`.
 
 ## Orden de bloqueos
 
 Turno de la agenda (`fn_agenda_turno`), declaración o documento, alumnos (3702) en orden, tutor (3703), pagos por QR en orden, periodo (3701) y al final el correlativo del asiento. Anular cualquier documento también empieza por el turno.
 
+Un cobro de ventanilla: turno (si paga una clase, y siempre al revisar o anular), cobro, alumno, productos por id, periodo, correlativo y pago por QR. El periodo va después de los productos: antes, un cierre de mes a la vez podía trabarse con él.
+
 ## Cuadre
 
-`v_cuadre_auxiliares` compara cada auxiliar con su cuenta y `v_incidencias_cobros` busca documentos que no coinciden con su asiento. Las dos deben salir vacías de diferencias; `test/etapa4/propiedades.spec.ts` lo comprueba tras cientos de operaciones al azar, y `propiedades-simultaneas.spec.ts` con varias personas a la vez y deshaciéndolo todo. `SIN_TITULAR` es un saldo anterior que no está a nombre de nadie: se informa y no descuadra.
+`v_cuadre_auxiliares` compara cada auxiliar con su cuenta y `v_incidencias_cobros` busca documentos que no coinciden con su asiento. Incluyen cobros de ventanilla, rebajas y castigos. Las dos deben salir vacías de diferencias; `test/etapa4/propiedades.spec.ts` lo comprueba tras cientos de operaciones al azar, y `propiedades-simultaneas.spec.ts` con varias personas a la vez y deshaciéndolo todo; `test/cobro-unico/simultaneas.spec.ts`, `carreras.spec.ts` y `azar.spec.ts` hacen lo mismo con la ventanilla. `SIN_TITULAR` es un saldo anterior que no está a nombre de nadie: se informa y no descuadra.
 
 ## Lo que espera al contador en una gestión
 
@@ -101,7 +137,11 @@ SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0)::numeric(14,2) AS 
         UNION ALL
         SELECT p.numero, p.fecha_venta, p.efectivo + p.qr
           FROM contabilidad.paquete_alumno p
-         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date
+         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.id_cobro IS NULL AND p.fecha_venta BETWEEN $1::date AND $2::date
+        UNION ALL
+        SELECT c.numero, c.fecha, c.efectivo + c.qr
+          FROM contabilidad.cobro_caja c
+         WHERE c.estado IN ('POR_REVISAR', 'OBSERVADO') AND c.fecha BETWEEN $1::date AND $2::date
         UNION ALL
         SELECT v.numero, v.fecha, 0 FROM contabilidad.v_clase_sin_declarar v WHERE v.fecha BETWEEN $1::date AND $2::date) x
 ```

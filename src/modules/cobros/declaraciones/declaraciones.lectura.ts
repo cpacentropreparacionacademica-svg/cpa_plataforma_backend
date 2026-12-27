@@ -5,6 +5,7 @@ import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { normalizarReferencia } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
+import { comprobantes, enBanco } from '../por-revisar/en-banco';
 import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from './asiento-real';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
@@ -104,7 +105,7 @@ alumnos AS (
              THEN contabilidad.fn_saldo_a_favor_sin(a.id_estudiante, e.fecha, e.id_declaracion) ELSE 0 END::numeric(12,2)::text,
            'saldo_en_deuda', CASE WHEN a.saldo_a_favor > 0 AND e.estado IN ('POR_CONFIRMAR', 'OBSERVADA') THEN (
              SELECT COALESCE(SUM(s.importe) FILTER (WHERE s.en_deuda), 0)
-               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor) s) ELSE 0 END::numeric(12,2)::text,
+               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor, e.id_cita) s) ELSE 0 END::numeric(12,2)::text,
            'debe', a.debe::text, 'queda_a_favor', a.queda_a_favor::text, 'descuento', a.descuento::text,
            'por_autorizar', a.por_autorizar::text, 'total_acordado', (a.precio - a.descuento - a.por_autorizar)::text,
            'descuento_motivo', a.descuento_motivo, 'descuento_por', CASE WHEN a.descuento_por IS NOT NULL THEN ${nombreDe('da')} END)
@@ -207,18 +208,22 @@ export class DeclaracionesLectura {
       db,
       filas.flatMap(({ id_transaccion }) => id_transaccion ?? []),
     );
-    return filas.map((fila) => ({
-      ...this.vista(fila, sesion, pagos),
+    const banco = await enBanco(
+      db,
+      filas.map(({ fecha, alumnos }) => ({ fecha, referencias: comprobantes(alumnos) })),
+    );
+    return filas.map((fila, i) => ({
+      ...this.vista(fila, sesion, pagos, banco[i]),
       asiento_propuesto: this.asiento(fila, cuentas, reales),
     }));
   }
 
-  private vista(fila: DeclaracionFila, sesion: SesionContable, pagos: Map<string, PagoQr>) {
+  private vista(fila: DeclaracionFila, sesion: SesionContable, pagos: Map<string, PagoQr>, en_banco: boolean | null) {
     const { declarantes, id_transaccion, id_clase: _clase, ...declaracion } = fila;
     const abierta = fila.estado === 'POR_CONFIRMAR' || fila.estado === 'OBSERVADA';
     const suya = declarantes.includes(sesion.idPersona);
     const porAutorizar = rebajaPendiente(fila);
-    const espera = porAutorizar > 0 || paquetesSinConfirmar(fila).length > 0;
+    const espera = porAutorizar > 0 || paquetesSinConfirmar(fila).length > 0 || en_banco === false;
     const acciones = ['CONTAR', ...(espera ? [] : ['CONFIRMAR']), 'OBSERVAR'];
     const usaSaldo = fila.alumnos.some((a) => aCentavos(a.saldo_a_favor) + aCentavos(a.saldo_a_favor_disponible) > 0);
     if (usaSaldo) acciones.push('SALDO_A_FAVOR');
@@ -230,6 +235,7 @@ export class DeclaracionesLectura {
         pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
       })),
       id_asiento: id_transaccion,
+      en_banco,
       qr_no_coincide: abierta ? qrDistinto(fila) : null,
       rebaja_por_autorizar: aImporte(porAutorizar),
       acciones: abierta && sesion.confirma && !suya ? acciones : [],

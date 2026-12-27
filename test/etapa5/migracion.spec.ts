@@ -25,7 +25,7 @@ let gestion: Fila;
 const FOTO = `SELECT 'asiento' AS que, to_jsonb(t) AS fila FROM contabilidad.transaccion t
   UNION ALL SELECT 'linea', to_jsonb(m) FROM contabilidad.transaccion_movimiento_cuenta m
   UNION ALL SELECT 'periodo', to_jsonb(p) FROM contabilidad.periodo_contable p
-  UNION ALL SELECT 'cuenta', to_jsonb(c) FROM contabilidad.configuracion_cuenta_operativa c WHERE codigo !~ '^(RESULTADO|PASIVO_|GASTO_(COMPRA|INTERESES|CARGOS|DIFERENCIA)|ACTIVO_COMPRA_|INGRESO_(DIFERENCIA|MATRICULA))'
+  UNION ALL SELECT 'cuenta', to_jsonb(c) FROM contabilidad.configuracion_cuenta_operativa c WHERE codigo !~ '^(RESULTADO|PASIVO_|GASTO_(COMPRA|INTERESES|CARGOS|DIFERENCIA)|ACTIVO_COMPRA_|INGRESO_(DIFERENCIA|MATRICULA)|(RECUPERACION_)?INCOBRABLES)'
   ORDER BY 1, 2`;
 
 const migrar = () =>

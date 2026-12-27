@@ -24,7 +24,7 @@ export interface Alias {
 }
 export interface ItemLibro {
   id: string;
-  /** DECLARACION: cobro por QR que el tutor declaró y contabilidad todavía no confirma. No se empareja: se avisa. */
+  /** DECLARACION: cobro por QR que el tutor declaró, o que se cobró en caja, y contabilidad todavía no confirma. No se empareja: se avisa. */
   clase: 'ASIENTO' | 'DECLARACION';
   /** Declaración que contabilidad ya devolvió u observó: se está revisando y no hace falta avisar. */
   devuelta?: boolean;

@@ -50,7 +50,7 @@ export class BandejaService {
                 COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int AS observadas,
                 COUNT(*) FILTER (WHERE origen = 'MATRICULA')::int AS matriculas,
                 COUNT(*) FILTER (WHERE ${CON_REBAJA('declaracion_cobro', 'por_autorizar')})::int AS rebajas_por_autorizar,
-                (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO')) AS paquetes_por_confirmar
+                (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND id_cobro IS NULL) AS paquetes_por_confirmar
            FROM contabilidad.declaracion_cobro WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADA')`,
         valores,
       ) as Promise<

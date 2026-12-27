@@ -29,8 +29,12 @@ La diferencia se guarda y se muestra, y **no genera asiento**. Si se decide cont
 - una columna `id_transaccion` en `cierre_caja`, y agregarla a lo que `fn_proteger_cierre_caja` deja cambiar al revisar;
 - revertir ese asiento al reabrir.
 
-El efectivo en manos de tutores es otro circuito y no pasa por esta caja: `v_movimiento_caja` solo lee ventas `VENTA_PRODUCTO_TIENDA` y paquetes de horas.
+El efectivo en manos de tutores es otro circuito y no pasa por esta caja: `v_movimiento_caja` solo lee ventas `VENTA_PRODUCTO_TIENDA`, paquetes de horas y cobros de ventanilla.
 
 ## Paquetes de horas
 
 La caja también vende paquetes (`POST /api/contabilidad/paquetes`). Lo cobrado aparece en `v_movimiento_caja` como `COBRO` con `id_paquete`, desde que se vende: el dinero está en el cajón aunque contabilidad lo confirme otro día. Corregir o anular agrega movimientos; no cambia los anteriores. `GET /api/caja/paquetes` trae solo los propios.
+
+## Cobrar en caja
+
+`caja/cobrar/*`, `caja/cobros` y `caja/rebajas` viven en `cobros/caja`: ahí están las reglas (ver su README). Lo cobrado entra a esta caja al momento, como `COBRO` con `id_cobro`, y el cierre lo cuenta igual que una venta. Corregir y anular agregan movimientos con la fecha de hoy. Quien cobra sin cerrar una caja (contabilidad) no tiene tienda: lo suyo no aparece aquí.

@@ -1,6 +1,6 @@
 import type { Fila } from '../../etapa1/entorno';
 import { LUNES } from '../../etapa3/agenda';
-import { Cobros, crearCobros } from '../../etapa4/cobros';
+import { Cobros, crearCobros, error } from '../../etapa4/cobros';
 import { fijarHoy } from '../comun';
 import { CONC, crearCuentaBancaria, csv, QR, subir } from './comun';
 
@@ -60,17 +60,19 @@ it('un solo depósito de QR se empareja con todas sus partes, y solo cuando est�
 
 it('una declaración devuelta a la bandeja no se avisa como QR que no llegó', async () => {
   const [a] = s.alumnos;
-  const horas = { inicio: '09:00', fin: '10:30' };
+  const horas = { fecha: '2027-03-03', inicio: '09:00', fin: '10:30' };
   const clase = await s.dictar([{ id: a, qr: '105.00', referencia_qr: '8800123' }], horas);
   const { id: cuenta } = (await s.e.ok('get', `${CONC}/cuentas`, undefined, { usuario: s.contador }))[0];
   const avisos = async () =>
     (await s.e.ok('get', `${CONC}/cuentas/${cuenta}/avisos`, undefined, { usuario: s.contador })).filter(
       ({ tipo, libro }: Fila) => tipo === 'QR_SIN_LLEGAR' && libro[0].numero === clase.numero,
     ).length;
-  await subir(s.e, cuenta, csv([[LUNES, '999002', 'X', 1]] as never, 365), s.contador, { hasta: '2027-03-04' });
-  expect(await avisos()).toBe(1);
+  // Se confirmó antes de tener el extracto de ese día: con él, ya no se podría.
   expect((await s.confirmar(clase)).status).toBe(200);
+  fijarHoy('2027-03-11T10:00:00-04:00');
+  await subir(s.e, cuenta, csv([['2027-03-03', '999002', 'X', 1]] as never, 365), s.contador, { hasta: '2027-03-10' });
   expect(await avisos()).toBe(1);
   await s.contaOk(`declaraciones/${clase.id}/devolver`, { motivo: 'El dinero nunca llegó' });
   expect(await avisos()).toBe(0);
+  expect(error(await s.confirmar(await s.leer(`declaraciones/${clase.id}`)))).toEqual([409, 'QR_NO_ESTA_EN_EL_BANCO']);
 });

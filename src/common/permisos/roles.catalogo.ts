@@ -55,6 +55,8 @@ const DOCUMENTOS_CONTABLES = [
 const COBRANZA = ['CUADRE', 'DECLARACION', 'DEUDA_ALUMNO', 'PAQUETE'].map((que) => `CONTABILIDAD.${que}.READ`);
 /** Vender y ver lo vendido por uno mismo. Leer la contabilidad se agrega aparte a quien le toque. */
 const CAJA = [
+  'CAJA.COBRO.REGISTRAR',
+  'CAJA.COBRO.VER',
   'CAJA.MI_CIERRE.CERRAR',
   'CAJA.MIS_VENTAS.VER',
   // El dinero lo confirma contabilidad.
@@ -124,9 +126,11 @@ const deContabilidad = (codigo: string) => `CONTABILIDAD.${codigo}`;
 const CONTADOR = unir(
   REPORTES_CONTABLES,
   sin(modulo('VCE', 'CONTABILIDAD', 'DEUDA'), ...crud('CE', 'CONTABILIDAD.TRANSACCION_VENTA')),
-  // Nadie revisa su propia caja: lo impide cada cierre.
-  ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.VER'],
-  ['CONCILIACION.GESTIONAR', 'CONCILIACION.READ', 'GESTION.CERRAR', 'GESTION.GESTIONAR'].map(deContabilidad),
+  // Nadie revisa su propia caja ni le da el check a lo que cobró: lo impide cada documento.
+  ['CIERRES.REVISAR', 'CIERRES.VER', 'COBRO.REGISTRAR', 'COBRO.VER'].map((que) => `CAJA.${que}`),
+  ['CASTIGO.PROPONER', 'CONCILIACION.GESTIONAR', 'CONCILIACION.READ', 'GESTION.CERRAR', 'GESTION.GESTIONAR'].map(
+    deContabilidad,
+  ),
   ['DECLARACION.CONFIRMAR', 'DEUDA_ALUMNO.COBRAR', 'LIQUIDACION.GESTIONAR', 'PAQUETE.VENDER'].map(deContabilidad),
   ['PERIODO.CERRAR', 'TRANSACCION.CON_MOVIMIENTOS', 'TRANSACCION.REVERT', 'VENTA_CLASE.REGISTRAR'].map(deContabilidad),
   ['PERSONAS.SELECTOR.READ', 'SISTEMA.PERMISOS.VER', 'SISTEMA.ROLES.VER'],
@@ -198,10 +202,10 @@ export const ROLES: readonly RolCatalogo[] = [
   ]),
 
   heredado('SUPER_ADMIN', 'Super administrador', 'Acceso total de la versión anterior.', [
-    ...sin(AMPLIOS, ...SOLO_DIRECCION),
+    ...[...sin(AMPLIOS, ...SOLO_DIRECCION), 'CAJA.COBRO.VER'],
   ]),
   heredado('ADMIN_GENERAL', 'Administrador general', 'Acceso total de la versión anterior, sin auditoría.', [
-    ...sin(AMPLIOS, ...SOLO_DIRECCION, 'AUDITORIA.VER'),
+    ...[...sin(AMPLIOS, ...SOLO_DIRECCION, 'AUDITORIA.VER'), 'CAJA.COBRO.VER'],
   ]),
   heredado('CONTADOR_GENERAL', 'Contador general', 'Contador que además vende en tienda.', [...CONTADOR, ...CAJA]),
   heredado('AUXILIAR_CONTABLE', 'Auxiliar contable', 'Consulta contable y registro de asientos.', [

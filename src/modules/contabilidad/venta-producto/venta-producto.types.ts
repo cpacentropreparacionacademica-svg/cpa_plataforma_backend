@@ -43,6 +43,8 @@ export interface BienVendible {
   costoReferencia: number;
   precioReferencia: number;
   cantidadDisponible: number;
+  /** De lo disponible, lo que ya se vendió en cobros por revisar: no se vende otra vez. */
+  cantidadApartada?: number;
   costoPromedio: number;
   /** Valor en libros de lo que queda: compras y entradas menos salidas, a su costo. */
   valorTotal?: number;
@@ -71,6 +73,8 @@ export interface LoteDisponible {
 
 /** Existencias de un producto durante una venta; se descuentan línea a línea. */
 export interface Existencias {
+  /** Lo que tiene que quedar: ya se vendió en cobros por revisar. */
+  apartado?: number;
   lotes: LoteDisponible[];
   cantidad: number;
   valor: number;

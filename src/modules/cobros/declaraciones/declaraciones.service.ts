@@ -4,7 +4,7 @@ import type { AlumnoCierreDto } from '../../agenda/dto/dictado.dto';
 import { AlumnoDeCita, DeclaracionDeCita, HechoAgenda, RebajaResuelta, UnionCobro } from '../../agenda/union-cobro';
 import { aCentavos } from '../../agenda/dominio/dinero';
 import { bloquearAlumnos, conflicto, Db, devueltas, noEncontrado, regla, siguienteNumero } from '../cobros.comun';
-import { exigirSaldoAFavor, saldosAFavor } from '../deudas/saldo-a-favor';
+import { anticiposDeClase, exigirSaldoAFavor, saldosAFavor } from '../deudas/saldo-a-favor';
 import { Condiciones, cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
 import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
 import { ReservasService } from '../paquetes/reservas.service';
@@ -147,6 +147,10 @@ export class DeclaracionesService extends UnionCobro {
 
   saldos(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, number>> {
     return this.reservas.saldos(db, alumnos);
+  }
+
+  anticipos(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {
+    return anticiposDeClase(db, alumnos);
   }
 
   saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {

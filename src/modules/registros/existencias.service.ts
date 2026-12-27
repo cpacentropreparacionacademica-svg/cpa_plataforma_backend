@@ -18,10 +18,14 @@ export class ExistenciasService {
     private readonly dinero: DineroService,
   ) {}
 
-  /** Productos con existencias, para contarlos o sumarles una compra. */
+  /**
+   * Productos con existencias, para contarlos o sumarles una compra. Lo que se llevaron en un cobro por
+   * revisar todavía está en libros pero ya no en el estante: aquí no se cuenta.
+   */
   async existenciasActuales() {
     const data = (await this.dataSource.query(
-      `SELECT id_bien, nombre, sku AS codigo, trim_scale(COALESCE(cantidad_disponible, 0))::text AS existencias,
+      `SELECT id_bien, nombre, sku AS codigo, trim_scale(COALESCE(cantidad_disponible, 0) - inventario.fn_apartado(id_bien))::text AS existencias,
+              trim_scale(inventario.fn_apartado(id_bien))::text AS por_revisar,
               es_producto_tienda AS se_vende
          FROM inventario.v_stock_bien b
         WHERE ${activo('b')} AND (controla_inventario_loteable OR controla_inventario_no_loteable)
@@ -183,7 +187,7 @@ export class ExistenciasService {
 
   async cuantasHay({ manager }: Tarea, idBien: unknown): Promise<string> {
     const [fila] = (await manager.query(
-      `SELECT trim_scale(COALESCE(cantidad_disponible, 0))::text AS hay FROM inventario.v_stock_bien WHERE id_bien = $1`,
+      `SELECT trim_scale(COALESCE(cantidad_disponible, 0) - inventario.fn_apartado(id_bien))::text AS hay FROM inventario.v_stock_bien WHERE id_bien = $1`,
       [idBien],
     )) as Fila[];
     return String(fila?.hay ?? 0);

@@ -36,7 +36,7 @@ export class CatalogoTiendaService {
       filters.push(`categoria = $${values.length}`);
     }
     if (soloConStock) {
-      filters.push('cantidad_disponible > 0');
+      filters.push('cantidad_disponible > inventario.fn_apartado(id_bien)');
     }
 
     const where = `WHERE ${filters.join(' AND ')}`;
@@ -47,7 +47,8 @@ export class CatalogoTiendaService {
 
     const rows = (await this.dataSource.query(
       `SELECT id_bien, sku, nombre, categoria, imagen_url, precio_referencia, moneda_referencia,
-              cantidad_disponible, controla_inventario_loteable, controla_inventario_no_loteable
+              GREATEST(cantidad_disponible - inventario.fn_apartado(id_bien), 0) AS cantidad_disponible,
+              inventario.fn_apartado(id_bien) AS por_revisar, controla_inventario_loteable, controla_inventario_no_loteable
          FROM inventario.v_stock_bien
          ${where}
         ORDER BY nombre ASC
@@ -64,6 +65,8 @@ export class CatalogoTiendaService {
       precio_referencia: Number(row.precio_referencia ?? 0),
       moneda: String(row.moneda_referencia ?? 'BOB'),
       cantidad_disponible: Number(row.cantidad_disponible ?? 0),
+      // Vendidos en cobros que esperan el check: ya no están para vender.
+      cantidad_por_revisar: Number(row.por_revisar ?? 0),
       controla_inventario:
         Boolean(row.controla_inventario_loteable) || Boolean(row.controla_inventario_no_loteable),
     }));

@@ -58,6 +58,8 @@ export const MIS_MOVIMIENTOS: RecursoPropio = {
     id_venta: 'm.id_venta',
     /** Un paquete de horas en vez de una venta de tienda. */
     id_paquete: 'm.id_paquete_alumno',
+    /** Un cobro de ventanilla. */
+    id_cobro: 'm.id_cobro',
     fecha: 'm.fecha::text',
     registrado: hora('m.fecha_registro'),
     detalle: 'm.glosa',
@@ -105,6 +107,8 @@ export const MIS_PAQUETES: RecursoPropio = {
     vence: 'p.vence::text',
     estado: 'p.estado',
     motivo_observado: 'p.motivo_observado',
+    /** El cobro de ventanilla que lo vendió: su dinero y su revisión están ahí. */
+    cobro: `(SELECT json_build_object('id', cb.id_cobro::text, 'numero', cb.numero) FROM contabilidad.cobro_caja cb WHERE cb.id_cobro = p.id_cobro)`,
     con_horas_tomadas: '(p.reservados + p.usados + p.vencidos > 0)',
     id_tienda: 'p.id_tienda',
     tienda: 'ti.nombre',

@@ -212,11 +212,16 @@ export class ContabilidadPeriodosService {
     const [datos] = (await manager.query(
       `SELECT COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR')::int AS por_confirmar,
               COUNT(*) FILTER (WHERE estado = 'OBSERVADA')::int
-                + (SELECT COUNT(*)::int FROM contabilidad.v_clase_sin_declarar WHERE fecha BETWEEN $1::date AND $2::date) AS observadas,
+                + (SELECT COUNT(*)::int FROM contabilidad.v_clase_sin_declarar WHERE fecha BETWEEN $1::date AND $2::date) 
+                + (SELECT COUNT(*)::int FROM contabilidad.cobro_caja WHERE estado = 'OBSERVADO' AND fecha BETWEEN $1::date AND $2::date) AS observadas,
               COUNT(*) FILTER (WHERE estado = 'POR_CONFIRMAR' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_alumno a
                 WHERE a.id_declaracion = d.id_declaracion AND a.version = d.version AND a.por_autorizar > 0))::int AS rebajas_por_autorizar,
               (SELECT COUNT(*)::int FROM contabilidad.paquete_alumno
-                WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND fecha_venta BETWEEN $1::date AND $2::date) AS paquetes_por_confirmar
+                WHERE estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND id_cobro IS NULL AND fecha_venta BETWEEN $1::date AND $2::date) AS paquetes_por_confirmar,
+              (SELECT COUNT(*)::int FROM contabilidad.cobro_caja WHERE estado = 'POR_REVISAR' AND fecha BETWEEN $1::date AND $2::date) AS cobros_por_revisar,
+              (SELECT COUNT(*)::int FROM contabilidad.rebaja_deuda b LEFT JOIN contabilidad.cobro_caja c USING (id_cobro)
+                WHERE b.estado IN ('POR_AUTORIZAR', 'POR_REVISAR') AND COALESCE(c.estado, 'REVISADO') NOT IN ('POR_REVISAR', 'OBSERVADO')
+                  AND b.fecha BETWEEN $1::date AND $2::date) AS rebajas_por_revisar
          FROM contabilidad.declaracion_cobro d WHERE fecha BETWEEN $1::date AND $2::date`,
       [periodo.fecha_inicio, periodo.fecha_fin],
     )) as Array<{
@@ -224,16 +229,22 @@ export class ContabilidadPeriodosService {
       observadas: number;
       rebajas_por_autorizar: number;
       paquetes_por_confirmar: number;
+      cobros_por_revisar: number;
+      rebajas_por_revisar: number;
     }>;
-    if (!datos.observadas && ((!datos.por_confirmar && !datos.paquetes_por_confirmar) || motivo)) return;
+    const enEspera =
+      datos.por_confirmar + datos.paquetes_por_confirmar + datos.cobros_por_revisar + datos.rebajas_por_revisar;
+    if (!datos.observadas && (!enEspera || motivo)) return;
     const pendientes = [
       `${datos.por_confirmar} cobro(s) por confirmar${datos.rebajas_por_autorizar ? `, ${datos.rebajas_por_autorizar} con una rebaja por autorizar` : ''}`,
       ...(datos.paquetes_por_confirmar ? [`${datos.paquetes_por_confirmar} paquete(s) por confirmar`] : []),
+      ...(datos.cobros_por_revisar ? [`${datos.cobros_por_revisar} cobro(s) de caja sin check`] : []),
+      ...(datos.rebajas_por_revisar ? [`${datos.rebajas_por_revisar} rebaja(s) de deuda sin resolver`] : []),
     ].join(' y ');
     throw new ErrorNegocio(
       HttpStatus.CONFLICT,
       datos.observadas
-        ? `El periodo ${periodo.codigo} tiene ${datos.observadas} cobro(s) observado(s). El tutor debe corregirlos antes del cierre.`
+        ? `El periodo ${periodo.codigo} tiene ${datos.observadas} cobro(s) observado(s). Quien los registró debe corregirlos antes del cierre.`
         : `El periodo ${periodo.codigo} tiene ${pendientes}. Confírmalos o escribe por qué se cierra sin ellos.`,
       { code: 'DECLARACIONES_PENDIENTES', field: datos.observadas ? undefined : 'motivo_pendientes', datos },
     );

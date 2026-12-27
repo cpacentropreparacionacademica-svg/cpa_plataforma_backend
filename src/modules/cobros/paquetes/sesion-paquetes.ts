@@ -39,6 +39,18 @@ export function exigirSuyo(sesion: SesionPaquetes, fila: PaqueteFila): void {
   if (!sesion.veTodos && fila.vendido.por !== sesion.idPersona) throw noEncontrado('No se encontró el paquete.');
 }
 
+/** Vendido dentro de un cobro, se revisa, corrige o anula con todo el cobro. */
+export function exigirSinCobro({ numero, cobro }: Pick<PaqueteFila, 'numero' | 'cobro'>): void {
+  if (!cobro) return;
+  throw conflicto(
+    'PAQUETE_DE_COBRO',
+    `El paquete ${numero} se vendió en el cobro ${cobro.numero}: hazlo desde ese cobro.`,
+    {
+      cobro,
+    },
+  );
+}
+
 export function exigirSinConfirmar(fila: PaqueteFila): void {
   if (sinConfirmar(fila)) return;
   throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} ya no está por confirmar.`);
@@ -60,18 +72,18 @@ export function exigirOtroQueVendio(sesion: SesionPaquetes, fila: PaqueteFila): 
 }
 
 /** Lo que esta sesión puede hacer con el paquete. Los servicios lo vuelven a exigir. */
-export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila): string[] {
-  const espera = sinConfirmar(fila);
+export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila, enBanco: boolean | null): string[] {
+  const espera = sinConfirmar(fila) && !fila.cobro;
   const suyo = fila.vendido.por === sesion.idPersona;
   const ajeno = fila.alumno.id !== sesion.idPersona;
   const revisa = espera && ajeno && sesion.confirma && !fila.vendedores.includes(sesion.idPersona);
-  const sinUso = fila.reservados + fila.usados + fila.vencidos === 0 && fila.estado !== 'ANULADO';
+  const sinUso = !fila.cobro && fila.reservados + fila.usados + fila.vencidos === 0 && fila.estado !== 'ANULADO';
   const vigente = fila.estado === 'VIGENTE' || fila.estado === 'VENCIDO';
   return (
     [
-      ['CONFIRMAR', revisa],
+      ['CONFIRMAR', revisa && enBanco !== false],
       ['OBSERVAR', revisa],
-      ['CORREGIR', fila.estado === 'OBSERVADO' && sesion.vende && (suyo || sesion.veTodos)],
+      ['CORREGIR', espera && fila.estado === 'OBSERVADO' && sesion.vende && (suyo || sesion.veTodos)],
       ['RETIRAR', espera && sinUso && sesion.vende && (suyo || sesion.veTodos)],
       ['PRORROGAR', vigente && ajeno && fila.vence !== null && sesion.confirma],
       ['ANULAR', sinUso && ajeno && sesion.anula],

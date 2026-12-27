@@ -19,6 +19,18 @@ const IGUALES = {
     columnas: ['id_estudiante', 'id_tutor', 'fecha', 'efectivo', 'qr', 'saldo_a_favor', 'referencia_qr'],
     mensaje: 'Hace un momento ya se registró un cobro igual.',
   },
+  COBRO: {
+    tabla: 'contabilidad.cobro_caja',
+    vigente: `d.estado <> 'ANULADO'`,
+    columnas: ['id_estudiante', 'fecha', 'total', 'efectivo', 'qr', 'saldo_a_favor', 'referencia_qr'],
+    mensaje: 'Hace un momento ya se registró un cobro igual a este alumno.',
+  },
+  REBAJA: {
+    tabla: 'contabilidad.rebaja_deuda',
+    vigente: `d.estado NOT IN ('ANULADA', 'RECHAZADA')`,
+    columnas: ['id_partida', 'fecha', 'importe'],
+    mensaje: 'Hace un momento ya se registró una rebaja igual.',
+  },
   DEVOLUCION: {
     tabla: 'contabilidad.devolucion_saldo',
     vigente: '',

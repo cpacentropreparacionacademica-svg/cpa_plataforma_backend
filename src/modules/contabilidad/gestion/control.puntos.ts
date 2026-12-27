@@ -75,10 +75,13 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     codigo: 'COBROS_OBSERVADOS',
     titulo: 'Cobros observados resueltos',
     nivel: 'BLOQUEA',
-    mensaje: 'Hay cobros observados que nadie corrigió: de una clase, quien la dictó; de una matrícula, coordinación.',
-    requiere: ['contabilidad.declaracion_cobro'],
-    sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
-           WHERE estado = 'OBSERVADA' AND fecha BETWEEN $1::date AND $2::date`,
+    mensaje:
+      'Hay cobros observados que nadie corrigió: de una clase, quien la dictó; de una matrícula, coordinación; de caja, quien cobró.',
+    requiere: ['contabilidad.declaracion_cobro', 'contabilidad.cobro_caja'],
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS('x.numero', 'x.fecha, x.numero')}
+            FROM (SELECT numero, fecha FROM contabilidad.declaracion_cobro WHERE estado = 'OBSERVADA'
+                  UNION ALL SELECT numero, fecha FROM contabilidad.cobro_caja WHERE estado = 'OBSERVADO') x
+           WHERE x.fecha BETWEEN $1::date AND $2::date`,
   },
   {
     codigo: 'CLASES_SIN_DECLARAR',
@@ -155,10 +158,14 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     codigo: 'COBROS_POR_CONFIRMAR',
     titulo: 'Cobros confirmados',
     nivel: 'ADVIERTE',
-    mensaje: 'Hay cobros declarados que nadie confirmó. Si cierras así, se asentarán en la gestión siguiente.',
-    requiere: ['contabilidad.declaracion_cobro'],
-    sql: `SELECT COUNT(*)::int AS cantidad FROM contabilidad.declaracion_cobro
-           WHERE estado = 'POR_CONFIRMAR' AND fecha BETWEEN $1::date AND $2::date`,
+    mensaje: 'Hay cobros o rebajas que nadie confirmó. Si cierras así, se asentarán en la gestión siguiente.',
+    requiere: ['contabilidad.declaracion_cobro', 'contabilidad.cobro_caja'],
+    sql: `SELECT COUNT(*)::int AS cantidad, ${EJEMPLOS('x.numero', 'x.fecha, x.numero')}
+            FROM (SELECT numero, fecha FROM contabilidad.declaracion_cobro WHERE estado = 'POR_CONFIRMAR'
+                  UNION ALL SELECT numero, fecha FROM contabilidad.cobro_caja WHERE estado = 'POR_REVISAR'
+                  UNION ALL SELECT b.numero, b.fecha FROM contabilidad.rebaja_deuda b LEFT JOIN contabilidad.cobro_caja c USING (id_cobro)
+                   WHERE b.estado IN ('POR_AUTORIZAR', 'POR_REVISAR') AND COALESCE(c.estado, 'REVISADO') NOT IN ('POR_REVISAR', 'OBSERVADO')) x
+           WHERE x.fecha BETWEEN $1::date AND $2::date`,
   },
   {
     codigo: 'PAQUETES_POR_CONFIRMAR',
@@ -168,7 +175,7 @@ export const PUNTOS: readonly PuntoAutomatico[] = [
     requiere: ['contabilidad.paquete_alumno'],
     sql: `SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(p.efectivo + p.qr), 0) AS importe, ${EJEMPLOS('p.numero', 'p.fecha_venta, p.numero')}
             FROM contabilidad.paquete_alumno p
-           WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date`,
+           WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.id_cobro IS NULL AND p.fecha_venta BETWEEN $1::date AND $2::date`,
   },
   {
     codigo: 'CAJAS_SIN_CERRAR',

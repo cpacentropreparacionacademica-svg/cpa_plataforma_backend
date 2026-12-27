@@ -43,10 +43,12 @@ export class VentaProductoValuacionService {
     }
 
     const estado = existencias ?? (await this.cargarExistencias(manager, bien));
-    if (redondear(estado.cantidad - cantidad, MILLONESIMAS) < 0) {
+    // Lo que se llevaron en un cobro por revisar sigue en libros, pero ya no está para vender.
+    const libres = redondear(estado.cantidad - (estado.apartado ?? 0), MILLONESIMAS);
+    if (redondear(libres - cantidad, MILLONESIMAS) < 0) {
       throw new ErrorNegocio(
         HttpStatus.CONFLICT,
-        `Stock insuficiente de ${bien.nombre} (SKU ${bien.sku}): se solicitaron ${cantidad} y hay ${Math.max(estado.cantidad, 0)} disponibles.`,
+        `Stock insuficiente de ${bien.nombre} (SKU ${bien.sku}): se solicitaron ${cantidad} y hay ${Math.max(libres, 0)} disponibles.`,
         { code: 'STOCK_INSUFICIENTE', field: 'cantidad' },
       );
     }
@@ -84,7 +86,7 @@ export class VentaProductoValuacionService {
     );
     // Un lote con saldo negativo histórico reduce lo que de verdad queda del producto.
     const cantidad = lotes.length > 0 ? Math.min(enLotes, bien.cantidadDisponible) : bien.cantidadDisponible;
-    return { lotes, cantidad, valor: this.valorDe(bien, lotes, cantidad) };
+    return { lotes, cantidad, valor: this.valorDe(bien, lotes, cantidad), apartado: bien.cantidadApartada };
   }
 
   /**

@@ -44,7 +44,20 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 
 - Alumno: `fn_tarifa_clase`. Tutor: `fn_pago_hora_tutor`, que da su pago propio o, si está vacío, el general (`pago_tutor_general`) de la fecha de la clase. Cero es cero a propósito.
 - La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
+- Se puede elegir solo el tema: cada uno tiene su fila con subtema `General`. La 112 se la dio a los que había; la 111 se la da a los que se crean, se reactivan o cambian de nombre.
+  - Al renombrar un tema o una materia, la fila general cambia con ellos y conserva su `id_tree`, también de a una fila.
+  - Si el nombre nuevo ya tiene la suya en uso, queda esa y la anterior pasa a baja con sus clases, que se siguen pudiendo editar; sus tarifas activas pasan a la que queda.
+  - Una fila general dada de baja no vuelve sola. Si se dio de baja el tema entero y se reactiva un subtema, la general sigue de baja: hay que reactivarla para volver a elegir el tema sin subtema.
+- La tarifa es de la materia, no del tema: elegir otro tema ni busca otra tarifa ni vuelve a calcular el precio guardado.
 - Los montos son datos con vigencia. El código no tiene ninguno.
+
+## Clases particulares que se repiten
+
+`cita_serie` guarda los días, cada cuántas semanas y hasta cuándo. Se crea con una fecha o con un número de clases (`termina_tras`); `hasta` es siempre el día en que termina, y es lo único que manda una web anterior. Las fechas salen del mismo dominio que las de los cursos (`registros/dominio/sesiones`).
+
+Cambiar varias (`SIGUIENTES`, `TODAS`) es todo o nada: un choque en un solo día no guarda ninguna. `revisar` con el mismo `alcance` dice antes a cuáles llega y cuáles chocan, y `saltar` deja esos días como están, en su serie. Las clases ya empezadas o dadas no cambian.
+
+Si cambia el tutor, `AvisosTutorService` avisa en la misma transacción a quien recibe la clase y a quien la deja, también en los cursos, al reprogramar y al deshacer.
 
 ## Cursos que se repiten
 
@@ -74,4 +87,4 @@ Qué clase responde a cada día, y qué días quedaron sin clase, se deduce de l
 
 ## Precio acordado
 
-`RebajasService` es el único que escribe una rebaja. Se envía el total acordado y reemplaza al anterior. Hasta el límite vale en el momento; el resto lo calcula `fn_rebaja_por_autorizar` (078) y lo decide administración con `rebajas/resolver`. Si la clase ya se cerró, `UnionCobro.resolverRebaja` guarda otra versión de lo declarado.
+`AcuerdosService` calcula la rebaja y es el mismo cálculo al agendar, al editar (`acuerdos`) y aparte (`RebajasService`). Se envía el total acordado y reemplaza al anterior. Hasta el límite vale en el momento; el resto lo calcula `fn_rebaja_por_autorizar` (078) y lo decide administración con `rebajas/resolver`. Si la clase ya se cerró, `UnionCobro.resolverRebaja` guarda otra versión de lo declarado.

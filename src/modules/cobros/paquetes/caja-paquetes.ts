@@ -43,13 +43,25 @@ export async function cobrarMatriculaEnCaja(manager: EntityManager, id: string, 
   );
 }
 
-/** Saca de esa misma caja todo lo que ese paquete o esa matrícula había dejado. */
+/** Igual, con un cobro de ventanilla entero. */
+export async function cobrarCobroEnCaja(manager: EntityManager, id: string, fecha: string, idPersona: string) {
+  await manager.query(
+    `INSERT INTO contabilidad.caja_paquete (id_cobro, tipo, fecha, id_cajero, id_tienda, efectivo, qr, glosa, id_usuario)
+     SELECT c.id_cobro, 'COBRO', $2, c.id_usuario_creador, c.id_tienda, c.efectivo, c.qr,
+            left(c.numero || ' · ' || (SELECT string_agg(r.concepto, ', ' ORDER BY r.orden) FROM contabilidad.cobro_caja_renglon r
+                                        WHERE r.id_cobro = c.id_cobro AND r.version = c.version), 300), $3
+       FROM contabilidad.cobro_caja c WHERE c.id_cobro = $1 AND c.id_tienda IS NOT NULL AND c.efectivo + c.qr > 0`,
+    [id, fecha, idPersona],
+  );
+}
+
+/** Saca de esa misma caja todo lo que ese documento había dejado. */
 export async function deshacerEnCaja(
   manager: EntityManager,
   id: string,
   fecha: string,
   idPersona?: string,
-  documento: 'id_paquete_alumno' | 'id_declaracion' = 'id_paquete_alumno',
+  documento: 'id_paquete_alumno' | 'id_declaracion' | 'id_cobro' = 'id_paquete_alumno',
 ) {
   await manager.query(
     `INSERT INTO contabilidad.caja_paquete (${documento}, tipo, fecha, id_cajero, id_tienda, efectivo, qr, glosa, id_usuario)

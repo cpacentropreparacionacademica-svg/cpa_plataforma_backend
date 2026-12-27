@@ -64,12 +64,13 @@ export function detalleDeError(exception: HttpException | null, status: number):
 export function conIndice(error: unknown, index: number): unknown {
   if (!(error instanceof HttpException)) return error;
   const status = error.getStatus();
-  const detalle = detalleDeError(error, status);
-  if (detalle.index !== null) return error;
+  // Lo adicional (cuánto queda, cuánto falta) también le sirve a la pantalla.
+  const { code, field, fields, index: previo, ...datos } = detalleDeError(error, status);
+  if (previo !== null) return error;
   const mensaje = /\bfila \d+|items\[\d+\]|l[ií]nea \d+/i.test(error.message)
     ? error.message
     : `Fila ${index + 1}: ${error.message}`;
-  return new ErrorNegocio(status, mensaje, { ...detalle, index }, error.cause);
+  return new ErrorNegocio(status, mensaje, { code, field, fields, index, datos }, error.cause);
 }
 
 /** El mismo error con los campos como los llama la solicitud, cuando difieren de los de la base. */

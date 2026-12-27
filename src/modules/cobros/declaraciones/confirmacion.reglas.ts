@@ -3,7 +3,7 @@ import type { EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { exigirFechaContable } from '../../../common/utils/fecha-negocio.util';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
-import { falta, hoyDe, regla } from '../cobros.comun';
+import { conflicto, falta, hoyDe, regla } from '../cobros.comun';
 import { DeclaracionFila, sumar } from './declaraciones.lectura';
 
 /** La clase que cambia de estado con su cobro. Una cancelada sigue cancelada, y una matrícula no tiene clase. */
@@ -32,6 +32,38 @@ export async function fechaContable(
     code: 'FECHA_INVALIDA',
     field: 'fecha_contable',
   });
+}
+
+/**
+ * Igual, contando con lo pagado por adelantado en caja: un anticipo asentado después de la clase no puede
+ * gastarse antes de existir, y uno sin check todavía no está en los libros. Con los alumnos bloqueados.
+ */
+export async function fechaConAnticipo(
+  manager: EntityManager,
+  fila: DeclaracionFila,
+  pedida?: string | null,
+): Promise<string> {
+  const usan = fila.alumnos.filter(({ saldo_a_favor }) => aCentavos(saldo_a_favor) > 0).map(({ id }) => id);
+  if (!fila.id_cita || !usan.length) return fechaContable(manager, fila, pedida);
+  const [{ ultimo, sin_revisar }] = (await manager.query(
+    `SELECT MAX(fecha_contable)::text AS ultimo, COALESCE(array_agg(DISTINCT numero::text) FILTER (WHERE NOT revisado), '{}') AS sin_revisar
+       FROM contabilidad.v_anticipo_de_clase WHERE id_cita = $1 AND id_estudiante = ANY ($2::bigint[])`,
+    [fila.id_cita, usan],
+  )) as Array<{ ultimo: string | null; sin_revisar: string[] }>;
+  if (sin_revisar.length) {
+    throw conflicto(
+      'COBRO_POR_REVISAR',
+      `El anticipo de esta clase se pagó en ${sin_revisar.join(', ')}, que todavía no tiene el check. Revisa primero ese cobro.`,
+      { cobros: sin_revisar },
+    );
+  }
+  const fecha = await fechaContable(manager, fila, pedida ?? (ultimo && ultimo > fila.fecha ? ultimo : null));
+  if (!ultimo || ultimo <= fecha) return fecha;
+  throw regla(
+    'FECHA_INVALIDA',
+    'fecha_contable',
+    `El anticipo de esta clase se asentó el ${ultimo}: elige esa fecha contable o una posterior.`,
+  );
 }
 
 export async function alumnosDe(manager: EntityManager, ids: string[]): Promise<string[]> {
