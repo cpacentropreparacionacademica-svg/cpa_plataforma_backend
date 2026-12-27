@@ -175,7 +175,9 @@ it('curso: avisa la clase, la asistencia que falta y que termina', async () => {
   expect((await s.tipos(s.ana)).includes('CURSO_TERMINA')).toBe(false);
 
   // Si se decide no repetirlo, ya no hay nada que avisar.
-  await s.e.sql(`UPDATE servicios_educativos.curso_version SET no_repetir_en = now() WHERE id_curso_version = $1`, [curso]);
+  await s.e.sql(`UPDATE servicios_educativos.curso_version SET no_repetir_en = now() WHERE id_curso_version = $1`, [
+    curso,
+  ]);
   expect(await termina('2027-05-26T12:05:00')).toBe(0);
 });
 
