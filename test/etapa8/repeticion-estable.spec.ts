@@ -341,4 +341,21 @@ describe('La asistencia de una clase pagada', () => {
     exigePago(await coordina(marcas('Asistió')));
     hecho(await coordina(marcas('Justificado')));
   });
+
+  it('ni si se anota como pagada por otro lado justo mientras se corrige', async () => {
+    const curso = await s.curso({ fecha_inicio: '2027-08-01', fecha_fin: '2027-09-30' });
+    await s.matricular(curso, alumnos[0]);
+    await s.reloj('2027-10-01T09:00:00');
+    const clases = await ids(curso);
+    expect(clases.length).toBeGreaterThan(7);
+    for (clase of clases) {
+      hecho(await coordina(marcas('Asistió')));
+      const dos = await Promise.all([
+        coordina(marcas('Falta')),
+        s.conta('liquidaciones/cursos-pagados', { sesiones: [clase], motivo: 'Pagada con un ajuste' }),
+      ]);
+      // Gana una sola: o se corrige y ya no se paga, o se paga y ya no se corrige.
+      expect(dos.map(({ status }) => status).sort()).toEqual([200, 409]);
+    }
+  });
 });
