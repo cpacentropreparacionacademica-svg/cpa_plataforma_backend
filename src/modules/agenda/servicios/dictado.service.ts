@@ -108,7 +108,7 @@ export class DictadoService {
       } else {
         await manager.query(
           `UPDATE servicios_educativos.cita
-              SET estado = 'NO_ASISTIO', numero = infraestructura.fn_siguiente_numero('CL', inicio::date), pago_tutor_cargo = $2,
+              SET estado = 'NO_ASISTIO', numero = COALESCE(numero, infraestructura.fn_siguiente_numero('CL', inicio::date)), pago_tutor_cargo = $2,
                   cerrada_por = $3, cerrada_motivo = $4, id_usuario_modificacion = $3
             WHERE id_cita = $1`,
           [id, pagoPorCargo(cita, reglas), sesion.idPersona, cuerpo.motivo_en_lugar ?? null],
@@ -154,7 +154,7 @@ export class DictadoService {
     const autor = autorDe(turno.sesion);
     await turno.manager.query(
       `UPDATE servicios_educativos.cita
-          SET estado = 'EN_CURSO', id_clase = $2, numero = infraestructura.fn_siguiente_numero('CL', $3::timestamp::date),
+          SET estado = 'EN_CURSO', id_clase = $2, numero = COALESCE(numero, infraestructura.fn_siguiente_numero('CL', $3::timestamp::date)),
               iniciada_por = $4, iniciada_motivo = $5, iniciada_sola = $6, id_usuario_modificacion = $4
         WHERE id_cita = $1`,
       [cita.id_cita, idClase, desde, autor, motivo, autor === null],
@@ -251,7 +251,7 @@ export class DictadoService {
       }
     });
     if (suyos.size) throw falta('alumnos', 'Falta indicar qué pasó con uno de los alumnos de la clase.');
-    if (!cita.id_clase && cita.numero && alumnos.some((alumno) => !alumno.falta)) {
+    if (!cita.id_clase && cita.estado !== 'PROGRAMADA' && cita.numero && alumnos.some((alumno) => !alumno.falta)) {
       throw sinTransicion('Esta clase no se dictó: todos los alumnos faltaron.');
     }
   }

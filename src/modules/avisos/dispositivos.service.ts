@@ -31,8 +31,14 @@ export class DispositivosService {
          ON CONFLICT (direccion) DO UPDATE
            SET id_persona = EXCLUDED.id_persona, canal = EXCLUDED.canal, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
                nombre = EXCLUDED.nombre, id_sesion = EXCLUDED.id_sesion, huella_equipo = EXCLUDED.huella_equipo, registrado = now()
+           -- La aplicación lo registra cada vez que se abre: sin cambios no se escribe ni se audita.
+           WHERE (d.id_persona, d.canal, d.p256dh, d.auth, d.nombre, d.id_sesion, d.huella_equipo) IS DISTINCT FROM
+                 (EXCLUDED.id_persona, EXCLUDED.canal, EXCLUDED.p256dh, EXCLUDED.auth, EXCLUDED.nombre, EXCLUDED.id_sesion, EXCLUDED.huella_equipo)
          RETURNING d.id_dispositivo)
-       SELECT id_dispositivo::text AS id FROM guardado`,
+       SELECT id_dispositivo::text AS id FROM guardado
+       UNION ALL
+       SELECT d.id_dispositivo::text FROM servicios_educativos.aviso_dispositivo d JOIN sesion USING (id_sesion)
+        WHERE d.direccion = $4 AND NOT EXISTS (SELECT 1 FROM guardado)`,
       [id_sesion ?? null, idPersona, datos.canal, direccion, p256dh, auth, datos.nombre?.trim() || null],
     )) as Array<{ id: string }>;
     if (!guardados.length) {

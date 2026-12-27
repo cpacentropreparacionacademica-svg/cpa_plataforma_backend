@@ -49,6 +49,7 @@ export interface Fila {
   /** Agendada, ya terminó y nadie la inició ni la canceló. */
   sin_registrar: boolean;
   fin_anotado: boolean;
+  cierre_empezado: boolean;
 }
 
 const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
@@ -132,7 +133,8 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        CASE c.estado WHEN 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} WHEN 'OBSERVADA' THEN ${SIN_DECLARAR('c')} ELSE false END AS por_regularizar,
        c.estado = 'PROGRAMADA' AND c.fin <= ahora.t AS sin_registrar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
-         WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
+         WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado,
+       EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce WHERE ce.id_cita = c.id_cita) AS cierre_empezado
   FROM elegidas c CROSS JOIN ahora
   JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona
@@ -154,7 +156,14 @@ export function accionesDe(
   sesion: SesionAgenda,
   cita: Pick<
     Fila,
-    'id_tutor' | 'estado' | 'iniciada_sola' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'
+    | 'id_tutor'
+    | 'estado'
+    | 'iniciada_sola'
+    | 'ya_termino'
+    | 'de_otro_dia'
+    | 'por_regularizar'
+    | 'fin_anotado'
+    | 'cierre_empezado'
   > & { cargo_observado: boolean },
 ): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
@@ -169,11 +178,13 @@ export function accionesDe(
   const deSuDia = !(sesion.soloLoMio && cita.de_otro_dia);
   const programada = estado === 'PROGRAMADA' && deSuDia;
   const empezoSola = estado === 'EN_CURSO' && cita.iniciada_sola && deSuDia;
+  // Que la iniciara el reloj no dice que se esté dando: coordinación todavía puede cambiarla.
+  const cambiable = programada || (empezoSola && !sesion.soloLoMio && !cita.cierre_empezado);
   return (
     [
-      ['EDITAR', programada && edita],
-      ['REPROGRAMAR', programada && edita],
-      ['CANCELAR', programada && cancela],
+      ['EDITAR', cambiable && edita],
+      ['REPROGRAMAR', cambiable && edita],
+      ['CANCELAR', cambiable && cancela],
       ['INICIAR', programada && dicta && !cita.ya_termino],
       ['NADIE_VINO', (programada || empezoSola) && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
@@ -212,11 +223,11 @@ export class CitasLectura {
       this.union.saldos(db, deCadaCita),
       this.union.saldosAFavor(db, deCadaCita),
     ]);
-    return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, ...cita }) => ({
+    return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado, ...cita }) => ({
       ...cita,
       acciones: accionesDe(sesion, {
         ...cita,
-        ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado },
+        ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado },
         cargo_observado: declaraciones.get(cita.id_cita)?.observada ?? false,
       }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',

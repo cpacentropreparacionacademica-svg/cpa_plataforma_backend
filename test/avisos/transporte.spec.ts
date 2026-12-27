@@ -15,6 +15,7 @@ describe('Transporte', () => {
       let cuerpo = '';
       pedido.on('data', (parte: Buffer) => (cuerpo += parte.toString()));
       pedido.on('end', () => {
+        if (pedido.url === '/3/device/mudo') return;
         recibido.push({ ruta: pedido.url, tema: pedido.headers['apns-topic'], cuerpo });
         if (pedido.url === '/3/device/ocupado') respuesta.writeHead(429, { 'retry-after': '90' });
         else respuesta.writeHead(pedido.url === '/3/device/baja' ? 410 : 200);
@@ -57,6 +58,33 @@ describe('Transporte', () => {
     }
     conectar.mockRestore();
     otro.onModuleDestroy();
+  });
+
+  const mudo = (canal: Transporte) =>
+    canal.ios({ url: `${base}/3/device/mudo`, cabeceras: {}, cuerpo: Buffer.from('x') });
+
+  it('si nadie responde a tiempo, el siguiente envío abre otra conexión', async () => {
+    const otro = Object.assign(new Transporte(), { espera: 150 });
+    const antes = conexiones;
+    expect(await mudo(otro)).toMatchObject({ estado: 0 });
+    expect(await otro.ios({ url: `${base}/3/device/uno`, cabeceras: {}, cuerpo: Buffer.from('x') })).toMatchObject({
+      estado: 200,
+    });
+    expect(conexiones - antes).toBe(2);
+    otro.onModuleDestroy();
+  });
+
+  it('al cerrar la API corta lo que está en vuelo y no empieza nada más', async () => {
+    const otro = new Transporte();
+    const enVuelo = mudo(otro);
+    await new Promise((r) => setTimeout(r, 50));
+    otro.onModuleDestroy();
+    expect(await enVuelo).toMatchObject({ estado: 0 });
+    const antes = conexiones;
+    expect(await otro.ios({ url: `${base}/3/device/uno`, cabeceras: {}, cuerpo: Buffer.from('x') })).toEqual({
+      estado: 0,
+    });
+    expect(conexiones).toBe(antes);
   });
 
   it('sin respuesta del servicio da 0, no una excepción', async () => {

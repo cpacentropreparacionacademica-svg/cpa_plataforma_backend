@@ -10,6 +10,7 @@ import { UnionCobro } from '../union-cobro';
 import { CambiarCitasService } from './cambiar-citas.service';
 import { alumnoNuevo, cambiaPago, columnasDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
+import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
 import { OcupacionService } from './ocupacion.service';
 import { OperacionesService } from './operaciones.service';
@@ -36,13 +37,14 @@ export class CancelarCitasService {
     private readonly reglas: ReglasService,
     private readonly operaciones: OperacionesService,
     private readonly union: UnionCobro,
+    private readonly inicio: InicioAutomaticoService,
   ) {}
 
   cancelar(sesion: SesionAgenda, id: string, cuerpo: CancelarCitaDto, solicitud: SolicitudIdempotente) {
     return this.motor.ejecutar(sesion, 'cancelar', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, ahora } = turno;
       const mensaje = 'Solo se cancela una clase programada.';
-      const tocada = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
+      const tocada = await this.inicio.tomar(turno, id, cuerpo.version, mensaje);
       const motivo = await this.motivo(turno, cuerpo.motivo);
       const citas = await this.cambios.alcanzadas(turno, tocada, cuerpo.alcance);
       const reglas = await this.reglas.porFecha(
@@ -98,7 +100,7 @@ export class CancelarCitasService {
     return this.motor.ejecutar(sesion, 'reprogramar', solicitud, { id, ...cuerpo }, async (turno) => {
       const { manager, hoy, ahora } = turno;
       const mensaje = 'Solo se reprograma una clase programada.';
-      const antes = await this.motor.tomar(turno, id, cuerpo.version, ['PROGRAMADA'], mensaje);
+      const antes = await this.inicio.tomar(turno, id, cuerpo.version, mensaje);
       const plan: Plan = {
         ...planDe(antes),
         fecha: this.pedidos.fechaReal(cuerpo.fecha, 'fecha', hoy),

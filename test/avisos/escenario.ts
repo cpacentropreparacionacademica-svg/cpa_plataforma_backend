@@ -57,7 +57,12 @@ export async function crearAvisos(nombre: string, variables = variablesDePrueba(
     return String(id_sesion);
   };
 
-  s.vuelta = () => app.get(RelojService).vuelta();
+  s.vuelta = async () => {
+    const reloj = app.get(RelojService);
+    const mio = await reloj.vuelta();
+    await reloj.enviar();
+    return mio;
+  };
   s.a = async (momento) => {
     await s.reloj(momento);
     return s.vuelta();

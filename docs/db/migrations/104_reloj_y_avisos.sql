@@ -31,6 +31,69 @@ ALTER TABLE servicios_educativos.clase_curso ADD COLUMN IF NOT EXISTS iniciada_e
 COMMENT ON COLUMN servicios_educativos.clase_curso.iniciada_en IS
   'Cuándo la pasó el reloj a «En curso». No dice que se haya dictado: eso sale de la asistencia.';
 
+-- La de la 061, más quitar un inicio automático.
+CREATE OR REPLACE FUNCTION servicios_educativos.fn_cita_antes()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+DECLARE
+  -- Coordinación quita el inicio que hizo el reloj: vuelve a estar programada y suelta la clase, que se anula.
+  v_sin_inicio boolean := TG_OP = 'UPDATE' AND OLD.estado = 'EN_CURSO' AND OLD.iniciada_sola AND NEW.estado = 'PROGRAMADA'
+    AND NOT NEW.iniciada_sola AND NEW.id_clase IS NULL;
+  c_plan constant text[] := ARRAY['inicio', 'fin', 'id_tutor', 'id_aula', 'id_materia_tree', 'tarifa_tutor_hora', 'id_serie'];
+BEGIN
+  PERFORM servicios_educativos.fn_agenda_turno();
+  NEW.cambio := nextval('servicios_educativos.agenda_cambio_seq');
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.estado <> 'PROGRAMADA' OR NEW.numero IS NOT NULL THEN
+      RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
+        MESSAGE = 'Una clase nace programada y sin número.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  NEW.version_registro := OLD.version_registro + 1;
+  NEW.fecha_modificacion := now();
+
+  IF NEW.estado <> OLD.estado
+     AND NOT servicios_educativos.fn_cita_transicion_valida(OLD.estado, NEW.estado)
+     AND NOT v_sin_inicio
+     AND NOT (OLD.estado IN ('CANCELADA', 'REPROGRAMADA') AND NEW.estado = 'PROGRAMADA'
+              AND current_setting('cpa.agenda_deshacer', true) = 'si') THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
+      MESSAGE = format('Una clase en estado %s no puede pasar a %s.', lower(replace(OLD.estado, '_', ' ')),
+                       lower(replace(NEW.estado, '_', ' ')));
+  END IF;
+
+  IF OLD.estado_registro = 'Inactivo' THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
+      MESSAGE = 'Esta clase se deshizo y ya no se modifica.';
+  END IF;
+
+  IF NOT (OLD.estado = 'PROGRAMADA' OR NEW.estado = 'PROGRAMADA') AND EXISTS (
+       SELECT 1 FROM unnest(c_plan) c WHERE to_jsonb(NEW) -> c IS DISTINCT FROM to_jsonb(OLD) -> c) THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
+      MESSAGE = 'Solo se cambia el horario, el tutor o el aula de una clase programada.';
+  END IF;
+
+  -- La que perdió su inicio conserva su número: la numeración no se salta ni se repite.
+  IF OLD.estado = 'PROGRAMADA' AND OLD.numero IS NOT NULL THEN
+    NEW.numero := OLD.numero;
+  END IF;
+  IF (OLD.numero IS NOT NULL AND NEW.numero IS DISTINCT FROM OLD.numero)
+     -- Si al final no vino nadie, no hubo clase: se suelta (y queda anulada).
+     OR (OLD.id_clase IS NOT NULL AND NEW.id_clase IS DISTINCT FROM OLD.id_clase
+         AND NOT v_sin_inicio
+         AND NOT (NEW.id_clase IS NULL AND NEW.estado = 'NO_ASISTIO' AND OLD.estado IN ('EN_CURSO', 'OBSERVADA')))
+     OR (OLD.atraso_registrado IS NOT NULL
+         AND (NEW.atraso_motivo, NEW.atraso_por, NEW.atraso_registrado)
+             IS DISTINCT FROM (OLD.atraso_motivo, OLD.atraso_por, OLD.atraso_registrado)
+         AND COALESCE(current_setting('cpa.agenda_deshacer', true), '') <> 'si') THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', CONSTRAINT = 'ck_cita_transicion',
+      MESSAGE = 'El número, la clase dictada y la marca de atraso no se quitan ni se cambian.';
+  END IF;
+  RETURN NEW;
+END $fn$;
+
 -- La de la 061, más el inicio automático: sin esto el historial lo atribuiría a quien creó la cita.
 CREATE OR REPLACE FUNCTION servicios_educativos.fn_cita_evento()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -39,6 +102,7 @@ DECLARE
   v_tipo text := CASE
     WHEN TG_OP = 'INSERT' THEN 'CREADA'
     WHEN NEW.estado_registro = 'Inactivo' OR (OLD.estado IN ('CANCELADA', 'REPROGRAMADA') AND NEW.estado = 'PROGRAMADA') THEN 'DESHECHA'
+    WHEN OLD.estado = 'EN_CURSO' AND NEW.estado = 'PROGRAMADA' THEN 'EDITADA'
     WHEN NEW.estado <> OLD.estado THEN NEW.estado
     ELSE 'EDITADA' END;
   v_en_lugar text := CASE NEW.estado WHEN 'EN_CURSO' THEN NEW.iniciada_motivo
@@ -70,7 +134,8 @@ BEGIN
          || CASE WHEN v_tipo = 'POR_CONFIRMAR' AND NEW.fin_anotado IS NOT NULL THEN jsonb_build_object('correccion_fin',
               jsonb_build_object('hora_anotada', to_char(NEW.fin_anotado, 'YYYY-MM-DD"T"HH24:MI:SS'),
                                  'motivo', NEW.fin_correccion_motivo)) ELSE '{}' END
-         || CASE WHEN v_sola THEN '{"iniciada_sola": true}'::jsonb ELSE '{}' END;
+         || CASE WHEN v_sola THEN '{"iniciada_sola": true}'::jsonb ELSE '{}' END
+         || CASE WHEN v_anterior = 'EN_CURSO' AND NEW.estado = 'PROGRAMADA' THEN '{"inicio_anulado": true}'::jsonb ELSE '{}' END;
   RETURN NULL;
 END $fn$;
 
@@ -103,10 +168,12 @@ CREATE TABLE IF NOT EXISTS servicios_educativos.aviso_clase (
   hora       timestamp NOT NULL,
   id_aviso   bigint NOT NULL REFERENCES servicios_educativos.aviso (id_aviso) ON DELETE CASCADE,
   como_tutor boolean NOT NULL,
+  detalle    varchar(20) CHECK (detalle = ANY (ARRAY['OTRA_CLASE', 'MES_CERRADO', 'TERMINO']::text[])),
   PRIMARY KEY (id_persona, tipo, origen, id_origen, hora)
 );
+COMMENT ON COLUMN servicios_educativos.aviso_clase.detalle IS 'Por qué no inició sola, cuando se avisó.';
 COMMENT ON TABLE servicios_educativos.aviso_clase IS
-  'De qué habla cada aviso: una cita, una sesión de curso o un curso, y a qué hora. Su clave impide repetirlo.';
+  'De qué habla cada aviso: una cita, una sesión de curso o un curso, y a qué hora. Su clave impide repetirlo. Si deja de ser cierto se borra: si vuelve a serlo, se avisa otra vez.';
 CREATE INDEX IF NOT EXISTS ix_aviso_clase_aviso ON servicios_educativos.aviso_clase (id_aviso);
 
 CREATE TABLE IF NOT EXISTS servicios_educativos.aviso_preferencia (

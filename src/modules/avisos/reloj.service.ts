@@ -25,6 +25,7 @@ export class RelojService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly activo: boolean;
   private intervalo?: NodeJS.Timeout;
   private enMarcha?: Promise<unknown>;
+  private enviando?: Promise<unknown>;
   private detenido = false;
   private ultimaPurga = 0;
 
@@ -47,42 +48,50 @@ export class RelojService implements OnApplicationBootstrap, OnModuleDestroy {
     this.intervalo = setInterval(() => this.tic(), CADA_MS);
   }
 
-  /** Cierre ordenado: no empieza otra vuelta y espera a que la que está en marcha suelte la base. */
+  /** Cierre ordenado: no empieza nada más y espera a que lo que está en marcha suelte la base. */
   async onModuleDestroy(): Promise<void> {
     this.detenido = true;
     clearInterval(this.intervalo);
-    await this.enMarcha;
+    await Promise.all([this.enMarcha, this.enviando]);
   }
 
   /** Una vuelta. Devuelve `false` si el turno lo tenía otro servidor. */
   vuelta(): Promise<boolean> {
-    return conContextoDelSistema('Reloj de la agenda', async () => {
-      const mio = await this.dataSource.transaction(async (candado) => {
+    return conContextoDelSistema('Reloj de la agenda', () =>
+      this.dataSource.transaction(async (candado) => {
         const [turno] = (await candado.query(TURNO_DEL_RELOJ)) as Array<{ mio: boolean }>;
         // El trabajo usa otras conexiones: esta transacción solo sostiene el turno.
         if (turno.mio) await this.trabajar();
         return turno.mio;
-      });
-      // Fuera de la transacción: enviar habla con internet. Aparta lo suyo, no necesita el turno.
-      await this.paso('enviar avisos', () => this.envios.enviar(null, this.seguir));
-      return mio;
-    });
+      }),
+    );
+  }
+
+  /** Habla con internet: va fuera de la vuelta y del turno. Cada envío lo aparta un solo servidor. */
+  enviar(): Promise<void> {
+    return conContextoDelSistema('Envío de avisos', () =>
+      this.paso('enviar avisos', () => this.envios.enviar(null, this.seguir)),
+    );
   }
 
   private readonly seguir = () => !this.detenido;
 
   private tic(): void {
-    // Una vuelta lenta no se junta con la siguiente.
+    // Una vuelta lenta no se junta con la siguiente. Los envíos van aparte: si un servicio de avisos no
+    // responde, las clases siguen iniciando a su hora.
     if (this.enMarcha) return;
     this.enMarcha = this.vuelta()
       .catch((error: Error) => this.logger.warn(`Una vuelta del reloj no terminó: ${error.message}`))
-      .finally(() => (this.enMarcha = undefined));
+      .finally(() => {
+        this.enMarcha = undefined;
+        this.enviando ??= this.enviar().finally(() => (this.enviando = undefined));
+      });
   }
 
   private async trabajar(): Promise<void> {
     await this.paso('iniciar clases de curso', () => this.iniciarSesiones());
     await this.paso('iniciar citas', () => this.iniciarCitas());
-    await this.paso('retirar avisos', () => this.avisos.retirar());
+    await this.paso('corregir avisos', () => this.avisos.corregir());
     await this.paso('generar avisos', () => this.avisos.generar(this.seguir));
     if (Date.now() - this.ultimaPurga < PURGA_CADA_MS) return;
     this.ultimaPurga = Date.now();

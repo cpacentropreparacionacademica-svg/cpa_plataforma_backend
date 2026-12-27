@@ -13,6 +13,8 @@ export interface ClaseAvisada {
   /** La materia o el curso. Nunca un alumno. */
   nombre: string;
   aula: string | null;
+  /** Solo en CLASE_NO_INICIO: qué lo impidió. */
+  detalle: 'OTRA_CLASE' | 'MES_CERRADO' | 'TERMINO' | null;
   propia: boolean;
   como_tutor: boolean;
 }
@@ -28,8 +30,19 @@ export interface PorAvisar {
 const NOMBRES = 3;
 const recortar = (texto: string, largo: number) => (texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto);
 
-function enumerar(clases: ClaseAvisada[]): string {
-  const nombres = clases.slice(0, NOMBRES).map(({ nombre }) => recortar(nombre, 60));
+/** Por qué no inició, para una clase y para una entre varias. */
+const MOTIVO: Record<string, [string, string]> = {
+  OTRA_CLASE: ['el tutor tiene otra clase abierta', 'tutor en otra clase'],
+  MES_CERRADO: ['el mes ya está cerrado', 'mes cerrado'],
+  TERMINO: ['pasó su hora sin iniciarse', 'pasó su hora'],
+};
+const SIN_MOTIVO: [string, string] = ['no se pudo iniciar sola', 'no se pudo iniciar'];
+const motivoDe = ({ detalle }: ClaseAvisada) => (detalle && MOTIVO[detalle]) || SIN_MOTIVO;
+
+function enumerar(clases: ClaseAvisada[], conMotivo: boolean): string {
+  const nombres = clases
+    .slice(0, NOMBRES)
+    .map((clase) => recortar(clase.nombre, 60) + (conMotivo ? ` (${motivoDe(clase)[1]})` : ''));
   const faltan = clases.length - nombres.length;
   return faltan ? `${nombres.join(', ')} y ${faltan} más` : nombres.join(', ').replace(/, ([^,]*)$/, ' y $1');
 }
@@ -38,13 +51,13 @@ function enumerar(clases: ClaseAvisada[]): string {
  * Lo que lee la persona, en la bandeja y en la pantalla bloqueada. Sin nombres de personas ni importes:
  * cualquiera puede ver un teléfono sobre la mesa.
  */
-export function redactar({ tipo, hora, hoy, clases }: PorAvisar): { titulo: string; texto: string } {
+export function redactar({ tipo, hora, hoy, clases }: Omit<PorAvisar, 'vence'>): { titulo: string; texto: string } {
   const [clase] = clases;
   const varias = clases.length > 1;
   const cual = recortar(clase.nombre, 80) + (clase.aula ? ` en ${recortar(clase.aula, 60)}` : '');
   const dia = `${hora.slice(8, 10)}/${hora.slice(5, 7)}`;
   const cuando = `las ${hora.slice(11, 16)}${hora.slice(0, 10) === hoy ? '' : ` del ${dia}`}`;
-  const lista = varias ? enumerar(clases) : '';
+  const lista = varias ? enumerar(clases, tipo === 'CLASE_NO_INICIO') : '';
   const cuantas = `${clases.length} clases`;
   switch (tipo) {
     case 'CLASE_PRONTO':
@@ -61,7 +74,10 @@ export function redactar({ tipo, hora, hoy, clases }: PorAvisar): { titulo: stri
     case 'CLASE_NO_INICIO':
       return varias
         ? { titulo: `${cuantas} sin iniciar`, texto: `${lista}, de ${cuando}. Revísalas en el calendario.` }
-        : { titulo: 'Clase sin iniciar', texto: `${cual}, de ${cuando}. Revísala en el calendario.` };
+        : {
+            titulo: 'Clase sin iniciar',
+            texto: `${cual}, de ${cuando}: ${motivoDe(clase)[0]}. Revísala en el calendario.`,
+          };
     case 'FALTA_ASISTENCIA':
       return varias
         ? { titulo: 'Falta la asistencia', texto: `${lista}: terminaron a ${cuando} y nadie marcó quién vino.` }
@@ -83,7 +99,7 @@ export function redactar({ tipo, hora, hoy, clases }: PorAvisar): { titulo: stri
 }
 
 /** A dónde lleva. Con varias, al calendario de ese día. */
-export function enlaceDe({ hora, clases }: PorAvisar): string {
+export function enlaceDe({ hora, clases }: Pick<PorAvisar, 'hora' | 'clases'>): string {
   if (clases.length > 1) return `/calendario?fecha=${hora.slice(0, 10)}`;
   const [{ origen, id_enlace, como_tutor }] = clases;
   if (origen === 'CITA') return `/calendario?cita=${id_enlace}`;

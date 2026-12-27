@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { GUARDAR, INSTANTE, POR_AVISAR, RETIRAR } from './avisos.sql';
+import { GUARDAR, INSTANTE, POR_AVISAR, RETIRAR, VIGENTES } from './avisos.sql';
 import { enlaceDe, PorAvisar, redactar } from './textos';
 
 const SE_GUARDAN = "interval '90 days'";
+type Vigente = Omit<PorAvisar, 'vence'> & { id: string; titulo: string; texto: string; enlace: string };
 const REPETIDO = '23505';
 
 /** Compara la agenda con lo ya avisado y escribe lo que falta en la bandeja y en la cola. */
@@ -13,9 +14,21 @@ export class GenerarAvisosService {
 
   constructor(private readonly dataSource: DataSource) {}
 
-  /** Lo que dejó de ser cierto: la clase se movió, se canceló, o lo pendiente ya se hizo. */
-  async retirar(): Promise<void> {
+  /**
+   * Lo que dejó de ser cierto: la clase se movió, se canceló, o lo pendiente ya se hizo. El aviso que
+   * sigue en pie se escribe con lo que queda y como está ahora. No suena otra vez: solo cambia su texto.
+   */
+  async corregir(): Promise<void> {
     await this.dataSource.query(RETIRAR);
+    for (const aviso of (await this.dataSource.query(VIGENTES)) as Vigente[]) {
+      const { titulo, texto } = redactar(aviso);
+      const enlace = enlaceDe(aviso);
+      if (titulo === aviso.titulo && texto === aviso.texto && enlace === aviso.enlace) continue;
+      await this.dataSource.query(
+        `UPDATE servicios_educativos.aviso SET titulo = $2, texto = $3, enlace = $4 WHERE id_aviso = $1`,
+        [aviso.id, titulo, texto, enlace],
+      );
+    }
   }
 
   async generar(seguir: () => boolean = () => true): Promise<number> {

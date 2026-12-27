@@ -10,7 +10,7 @@ Rutas de la propia sesión, sin permiso adicional. La persona sale de la sesión
 | `GET /api/avisos/llave`                                                                                       | `{web, ios}`: la llave pública o `null`, y si el iPhone está encendido                      |
 | `POST /api/avisos/dispositivos` `{canal: 'WEB', endpoint, p256dh, auth, nombre?}` o `{canal: 'IOS', token, nombre?}` | Registra este equipo para la persona de la sesión                                    |
 | `POST /api/avisos/dispositivos/quitar` `{endpoint}` o `{token}`                                               | Lo quita. Responde igual si no existía                                                      |
-| `POST /api/avisos/prueba`                                                                                     | Envía un aviso de prueba a los equipos propios. `{dispositivos, enviados}`                  |
+| `POST /api/avisos/prueba`                                                                                     | Envía un aviso de prueba a los equipos propios. `{dispositivos, enviados}`. Uno por minuto: antes, 429                |
 
 La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlace, creado, leido}]}`. `creado` y `leido` son instantes UTC.
 
@@ -28,7 +28,9 @@ La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlac
 
 Coordinación es quien puede iniciar o cerrar en lugar del tutor (`SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR`). Quien es tutor y coordina recibe uno solo. Varias clases a la misma hora son un solo aviso.
 
-Los pendientes se avisan hasta un día después; al tutor, solo mientras puede resolverlos. Si la clase se mueve, se cancela o el pendiente se resuelve, el aviso deja de verse y no se envía.
+Los pendientes se avisan hasta un día después; al tutor, solo mientras puede resolverlos. `CLASE_NO_INICIO` dice por qué: el tutor tiene otra clase abierta, el mes está cerrado o pasó su hora.
+
+Si la clase se mueve, se cancela o el pendiente se resuelve, el aviso deja de verse y no se envía; si resumía varias, se reescribe con las que quedan sin volver a sonar. Si vuelve a ser cierto, se avisa otra vez.
 
 ## Enlaces
 

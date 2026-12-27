@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { falta, parametro } from '../agenda/agenda.errores';
 import { INSTANTE } from './avisos.sql';
 import type { LeerAvisosDto, PreferenciasDto } from './avisos.dto';
@@ -68,9 +69,27 @@ export class BandejaService {
     return this.preferencias(idPersona);
   }
 
-  /** Un aviso de verdad, por el mismo camino, para comprobar que llega. */
+  /** Un aviso de verdad, por el mismo camino, para comprobar que llega. Uno por minuto. */
   async probar(idPersona: string) {
-    const [{ id, dispositivos }] = (await this.dataSource.query(
+    const { id, dispositivos } = await this.dataSource.transaction((manager) => this.crearPrueba(manager, idPersona));
+    // Ya guardado: enviar habla con internet y no puede ir dentro de la transacción.
+    return { dispositivos, enviados: await this.envios.enviar(id) };
+  }
+
+  private async crearPrueba(manager: EntityManager, idPersona: string) {
+    // Dos toques a la vez esperan aquí: el segundo ya ve el aviso del primero.
+    await manager.query(`SELECT pg_advisory_xact_lock(6002, hashint8($1::bigint))`, [idPersona]);
+    const recientes = (await manager.query(
+      `SELECT 1 FROM servicios_educativos.aviso
+        WHERE id_persona = $1 AND tipo = 'PRUEBA' AND creado > ${INSTANTE} - interval '1 minute' LIMIT 1`,
+      [idPersona],
+    )) as unknown[];
+    if (recientes.length) {
+      throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'Espera un minuto antes de enviar otra prueba.', {
+        code: 'DEMASIADAS_SOLICITUDES',
+      });
+    }
+    const [prueba] = (await manager.query(
       `WITH nuevo AS (
          INSERT INTO servicios_educativos.aviso (id_persona, tipo, titulo, texto, enlace, creado, vence)
          VALUES ($1, 'PRUEBA', 'Los avisos funcionan', 'Así te avisará CPA cuando llegue la hora de una clase.', '/calendario',
@@ -82,7 +101,7 @@ export class BandejaService {
        SELECT id_aviso::text AS id, (SELECT COUNT(*)::int FROM envios) AS dispositivos FROM nuevo`,
       [idPersona],
     )) as Array<{ id: string; dispositivos: number }>;
-    return { dispositivos, enviados: await this.envios.enviar(id) };
+    return prueba;
   }
 
   private async noLeidos(idPersona: string): Promise<number> {

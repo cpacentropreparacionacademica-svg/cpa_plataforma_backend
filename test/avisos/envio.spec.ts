@@ -166,7 +166,16 @@ it('iPhone: el enlace va fuera de `aps` y es una ruta', () => {
 
 describe('Textos', () => {
   const clase = (nombre: string, datos = {}) => ({
-    ...{ origen: 'CITA' as const, id: '1', id_enlace: '1', nombre, aula: 'Aula 2', propia: false, como_tutor: false },
+    ...{
+      origen: 'CITA' as const,
+      id: '1',
+      id_enlace: '1',
+      nombre,
+      aula: 'Aula 2',
+      detalle: null,
+      propia: false,
+      como_tutor: false,
+    },
     ...datos,
   });
   const aviso = (tipo: PorAvisar['tipo'], clases: PorAvisar['clases'], hora = '2027-03-01T15:00:00'): PorAvisar => ({
@@ -184,7 +193,7 @@ describe('Textos', () => {
       texto: 'A, B, C y 2 más.',
     });
     expect(redactar(aviso('CLASE_NO_INICIO', cinco.slice(0, 2), '2027-02-28T15:00:00')).texto).toBe(
-      'A y B, de las 15:00 del 28/02. Revísalas en el calendario.',
+      'A (no se pudo iniciar) y B (no se pudo iniciar), de las 15:00 del 28/02. Revísalas en el calendario.',
     );
   });
 
