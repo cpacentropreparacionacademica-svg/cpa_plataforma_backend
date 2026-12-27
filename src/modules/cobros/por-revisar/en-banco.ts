@@ -1,4 +1,4 @@
-import type { Db } from '../cobros.comun';
+import { conflicto, Db } from '../cobros.comun';
 import { normalizarReferencia } from '../../contabilidad/conciliacion/texto';
 
 /**
@@ -35,3 +35,10 @@ export async function enBanco(
     return conExtracto.has(fecha) ? false : null;
   });
 }
+
+/** El extracto de ese día ya está y el pago no: no llegó, o su referencia está mal anotada. */
+export const qrSinBanco = (numero: string, referencias: string[]) =>
+  conflicto(
+    'QR_NO_ESTA_EN_EL_BANCO',
+    `El QR ${referencias.join(', ')} de ${numero} no está en el extracto de ese día. Obsérvalo para que se corrija.`,
+  );

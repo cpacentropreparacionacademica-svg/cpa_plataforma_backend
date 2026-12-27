@@ -6,8 +6,8 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
+import { CobroEnLibrosService } from '../caja/cobro-en-libros.service';
 import { ObservarCobroDto, RevisarCobroDto } from '../caja/cobro.dto';
-import { CobroLectura } from '../caja/cobro.lectura';
 import { RevisionCobrosService } from '../caja/revision-cobros.service';
 import { sesionDeCobros } from '../caja/sesion-cobros';
 import { AprobarCastigoDto, ProponerCastigoDto, RechazarCastigoDto } from '../castigos/castigos.dto';
@@ -34,7 +34,7 @@ export class PorRevisarController {
     private readonly bandeja: PorRevisarLectura,
     private readonly varios: CheckService,
     private readonly cobros: RevisionCobrosService,
-    private readonly recibos: CobroLectura,
+    private readonly enLibros: CobroEnLibrosService,
     private readonly rebajas: RebajasService,
     private readonly castigos: CastigosService,
   ) {}
@@ -60,8 +60,7 @@ export class PorRevisarController {
   @Get('cobros/:id')
   @RequirePermission(VER)
   async cobro(@Req() { user }: Request, @Param('id') id: string) {
-    const sesion = await sesionDeCobros(this.dataSource, user);
-    return this.recibos.recibo(this.dataSource, { ...sesion, veTodos: true }, id);
+    return this.enLibros.uno(await sesionDeCobros(this.dataSource, user), id);
   }
 
   @Post('cobros/:id/revisar')

@@ -12,6 +12,7 @@ import { CobroRenglonesService } from './caja/cobro-renglones.service';
 import { CobrosCajaController } from './caja/cobros-caja.controller';
 import { LimiteDeRebaja } from './caja/limite-de-rebaja';
 import { ParaCobrarLectura } from './caja/para-cobrar.lectura';
+import { CobroEnLibrosService } from './caja/cobro-en-libros.service';
 import { RevisionCobrosService } from './caja/revision-cobros.service';
 import { CastigosLectura } from './castigos/castigos.lectura';
 import { CastigosService } from './castigos/castigos.service';
@@ -81,6 +82,7 @@ import { ReversionService } from './reversion.service';
     RebajaLectura,
     QuienDebeLectura,
     RebajasService,
+    CobroEnLibrosService,
     RevisionCobrosService,
     AsientoPaqueteService,
     PagosQrService,

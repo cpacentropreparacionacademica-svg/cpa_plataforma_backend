@@ -315,7 +315,7 @@ describe('Una sola bandeja', () => {
     const cobrar = (referencia_qr: string, importe: string, quien = s.cajero) =>
       s.cobrarOk({ id_estudiante: s.a, renglones: [{ tipo: 'ANTICIPO', importe }], qr: importe, referencia_qr }, quien);
     const esta = await cobrar('0073-00451', '10.00');
-    await cobrar('NO-ESTA', '20.00');
+    const falta = await cobrar('NO-ESTA', '20.00');
     const bandeja = async () =>
       Object.fromEntries(
         (await s.leer('por-revisar?tipo=COBRO')).documentos.map((d: Fila) => [d.referencia_qr, d.en_banco]),
@@ -326,13 +326,81 @@ describe('Una sola bandeja', () => {
       const cuenta = await crearCuentaBancaria(s.e, s.contador, [QR]);
       await subir(s.e, cuenta, csv([[LUNES, '7300451', 'ABONO QR', 10]]), s.contador);
       expect(await bandeja()).toEqual({ '0073-00451': true, 'NO-ESTA': false });
+      // El previsto y el real tienen la misma forma y las mismas líneas.
+      const antes = await s.leer(`cobros/${esta.id}`);
+      expect(antes).toMatchObject({ en_banco: true, asiento: { definitivo: false, fecha: LUNES, total: '10.00' } });
+      expect(antes.asiento.lineas).toMatchObject([
+        { concepto: 'BANCO_QR', debe: '10.00', haber: '0.00' },
+        { concepto: 'SALDO_A_FAVOR', debe: '0.00', haber: '10.00' },
+      ]);
+      // El extracto cubre ese día y el pago no está: se observa, solo o entre varios.
+      expect(error(await s.revisar(falta.id))).toEqual([409, 'QR_NO_ESTA_EN_EL_BANCO']);
+      const suyo = await s.leer(`cobros/${falta.id}`);
+      expect(suyo).toMatchObject({ en_banco: false, acciones: ['OBSERVAR', 'ANULAR'] });
+      const clase = await s.dictar([{ id: s.b, qr: '105.00', referencia_qr: 'TAMPOCO' }]);
+      const documentos = [
+        { tipo: 'COBRO', id: falta.id, version_fila: suyo.version_fila },
+        { tipo: 'CLASE', id: clase.id, version_fila: clase.version_fila },
+      ];
+      const { data } = (await s.conta('por-revisar/check', { documentos })).body;
+      expect(data.hechos).toEqual([]);
+      expect(data.fallidos.map(({ code }: Fila) => code)).toEqual(['QR_NO_ESTA_EN_EL_BANCO', 'QR_NO_ESTA_EN_EL_BANCO']);
+      expect((await s.conta(`cobros/${falta.id}/observar`, { motivo: 'No llegó' })).status).toBe(200);
       const propuestas = (vista: string) =>
         s.e.ok('get', `${CONC}/cuentas/${cuenta}/propuestas?vista=${vista}`, undefined, { usuario: s.contador });
       expect((await propuestas('PROBABLE')).filas).toMatchObject([{ tipo: 'POR_CONFIRMAR' }]);
       expect((await s.revisar(esta.id)).status).toBe(200);
+      const despues = await s.leer(`cobros/${esta.id}`);
+      expect(despues.asiento).toMatchObject({
+        definitivo: true,
+        total: '10.00',
+        lineas: antes.asiento.lineas.map((l: Fila) => ({ concepto: l.concepto, debe: l.debe, haber: l.haber })),
+      });
       expect((await propuestas('SEGURO')).filas).toMatchObject([{ banco: [{ importe: '10.00' }] }]);
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('lista lo ya revisado de cada tipo, con quién dio el check y cuándo', async () => {
+    const { id_partida, id: idClase } = await s.deber(s.a, HORAS[0]);
+    const cobro = await s.cobrarOk({
+      id_estudiante: s.a,
+      renglones: [{ tipo: 'DEUDA', id_partida, importe: '50.00', rebaja: { importe: '5.00', motivo: 'Hermanos' } }],
+      efectivo: '50.00',
+    });
+    const sola = (await s.caja('rebajas', { id_partida, importe: '4.00', motivo: 'Convenio' })).body.data;
+    await s.revisar(cobro.id);
+    await s.conta(`rebajas/${sola.id}/revisar`, { version_fila: sola.version_fila });
+    const castigo = (
+      await s.conta('castigos', { id_estudiante: s.a, partidas: [{ id_partida, importe: '46.00' }], motivo: 'No paga' })
+    ).body.data;
+    expect((await s.conta(`castigos/${castigo.id}/aprobar`, {}, s.direccion)).status).toBe(200);
+    const pendiente = await s.cobrarOk({
+      id_estudiante: s.b,
+      renglones: [{ tipo: 'ANTICIPO', importe: '9.00' }],
+      efectivo: '9.00',
+    });
+    const { total, resumen, documentos } = await s.leer('por-revisar?estado=REVISADO');
+    // La rebaja que entró con su cobro no sale aparte.
+    expect(total).toBe(4);
+    expect(resumen).toMatchObject({
+      COBRO: { cantidad: 1, importe: '50.00' },
+      REBAJA: { cantidad: 1, importe: '4.00' },
+    });
+    expect(documentos.map(({ tipo, id }: Fila) => [tipo, id])).toEqual([
+      ['CASTIGO', castigo.id],
+      ['REBAJA', sola.id],
+      ['COBRO', cobro.id],
+      ['CLASE', idClase],
+    ]);
+    for (const { revisado } of documentos) {
+      expect(revisado).toEqual({ por: expect.any(String), en: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) });
+      expect(revisado.por).not.toBe('');
+    }
+    const porRevisar = await s.leer('por-revisar');
+    expect(porRevisar.documentos).toMatchObject([{ id: pendiente.id, revisado: null }]);
+    const malo = await s.e.llamar('get', 'contabilidad/por-revisar?estado=x', undefined, { usuario: s.contador });
+    expect(malo.status).toBe(400);
   });
 });

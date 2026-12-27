@@ -16,6 +16,7 @@ import { RevisionPaquetesService } from '../paquetes/revision-paquetes.service';
 import { sesionDePaquetes } from '../paquetes/sesion-paquetes';
 import { RebajaLectura } from '../rebajas/rebajas.lectura';
 import { RebajasService } from '../rebajas/rebajas.service';
+import { enBanco, qrSinBanco } from './en-banco';
 import type { CheckDto, DocumentoPorRevisarDto, TipoPorRevisar } from './por-revisar.dto';
 
 /** Un paquete va antes que la clase que usa sus horas, y un cobro antes que la clase que usa su anticipo. */
@@ -102,7 +103,11 @@ export class CheckService {
     if (tipo === 'REBAJA') return this.rebajas.revisar(sesion, id, { version_fila }, solicitud);
     if (tipo === 'COBRO') return this.cobros.revisar(sesion, id, { version_fila }, solicitud);
     if (tipo === 'PAQUETE') {
-      const { efectivo, qr } = await this.lecturaPaquetes.uno(this.dataSource, id);
+      const { efectivo, qr, estado, fecha_venta, referencia_qr, numero } = await this.lecturaPaquetes.uno(
+        this.dataSource,
+        id,
+      );
+      if (estado === 'POR_CONFIRMAR') await this.exigirEnBanco(numero, fecha_venta, Number(qr) ? [referencia_qr] : []);
       return this.paquetes.confirmar(
         await sesionDePaquetes(this.dataSource, usuario),
         id,
@@ -114,7 +119,22 @@ export class CheckService {
     if ((fila.origen === 'MATRICULA') !== (tipo === 'MATRICULA')) {
       throw regla('REFERENCIA_INEXISTENTE', 'tipo', 'Ese documento no es de ese tipo.');
     }
+    if (fila.estado === 'POR_CONFIRMAR') {
+      const conQr = fila.alumnos.filter(({ qr }) => Number(qr) > 0);
+      await this.exigirEnBanco(
+        fila.numero,
+        fila.fecha,
+        conQr.map(({ referencia_qr }) => referencia_qr),
+      );
+    }
     return this.declaraciones.confirmar({ idPersona, confirma: true }, id, { version_fila }, solicitud, true);
+  }
+
+  /** De a varios nadie mira el banco uno por uno: si el extracto dice que no llegó, no pasa. */
+  private async exigirEnBanco(numero: string, fecha: string, vistas: Array<string | null>): Promise<void> {
+    const referencias = vistas.filter((referencia): referencia is string => !!referencia);
+    const [llego] = await enBanco(this.dataSource, [{ fecha, referencias }]);
+    if (llego === false) throw qrSinBanco(numero, referencias);
   }
 
   private exigir(puede: boolean, mensaje: string): void {

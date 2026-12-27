@@ -94,7 +94,7 @@ export class CobroCajaService {
           ...(renglon.debe !== undefined && { debe: aImporte(renglon.debe) }),
         })),
         por_autorizar: aImporte(porAutorizar),
-        ...(asiento && { asiento }),
+        ...(asiento && { asiento: asiento.map(({ cuenta, debe, haber }) => ({ cuenta, debe, haber })) }),
       };
     });
   }

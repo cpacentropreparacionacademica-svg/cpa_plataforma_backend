@@ -5,7 +5,6 @@ import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.s
 import { exigirFechaContable } from '../../../common/utils/fecha-negocio.util';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AnulacionService, Anulado } from '../../contabilidad/asiento/anulacion.service';
-import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import {
   conflicto,
   exigirClave,
@@ -21,8 +20,9 @@ import {
 import type { MotivoDto } from '../declaraciones/bandeja.dto';
 import { deshacerEnCaja } from '../paquetes/caja-paquetes';
 import { soltarQr } from '../pagos-qr/reparto-qr';
-import { CobroAsientoService, deudasDe } from './cobro-asiento.service';
+import { CobroAsientoService } from './cobro-asiento.service';
 import type { AnularCobroPropioDto, ObservarCobroDto, RevisarCobroDto } from './cobro.dto';
+import { CobroEnLibrosService } from './cobro-en-libros.service';
 import { CobroEscritura } from './cobro.escritura';
 import { CobroFila, CobroLectura } from './cobro.lectura';
 import { conDocumento } from './documento-en-curso';
@@ -36,42 +36,20 @@ export class RevisionCobrosService {
     private readonly lectura: CobroLectura,
     private readonly escritura: CobroEscritura,
     private readonly asiento: CobroAsientoService,
-    private readonly inventario: VentaProductoRepository,
+    private readonly enLibros: CobroEnLibrosService,
     private readonly anulacion: AnulacionService,
   ) {}
 
   revisar(sesion: SesionCobros, id: string, cuerpo: RevisarCobroDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('revisar', solicitud, { id, ...cuerpo }, async (manager) => {
       const fila = await this.tomar(manager, sesion, id, cuerpo.version_fila);
+      await this.enLibros.exigirEnBanco(manager, fila);
       const recibido = this.recibido(fila, cuerpo);
       const fecha = await this.fechaContable(manager, fila, cuerpo.fecha_contable);
       const { idPersona } = sesion;
-      const productos = await this.productos(manager, fila);
-      const rebajas = fila.rebajas.filter(({ estado }) => estado === 'POR_REVISAR');
-      const rebajado = (partida: string | null) =>
-        rebajas
-          .filter(({ id_partida }) => id_partida === partida)
-          .reduce((s, { importe }) => s + aCentavos(importe), 0);
-      const renglones = fila.renglones.map(({ tipo, importe, debe, id_partida }) => ({
-        ...{ tipo, id_partida, importe: aCentavos(importe), debe: aCentavos(debe) },
-        rebajado: id_partida ? rebajado(id_partida) : 0,
-      }));
+      const { cobro, rebajas } = await this.enLibros.completo(manager, fila, recibido);
       await conDocumento(manager, fila.numero, async () => {
-        const idTransaccion = await this.asiento.crear(
-          manager,
-          {
-            ...{
-              alumno: fila.alumno?.id ?? null,
-              recibido,
-              efectivo: aCentavos(fila.efectivo),
-              qr: aCentavos(fila.qr),
-            },
-            ...{ aFavor: aCentavos(fila.saldo_a_favor), queda: aCentavos(fila.queda_a_favor) },
-            rebajas: rebajas.reduce((suma, { importe }) => suma + aCentavos(importe), 0),
-            ...{ renglones, productos, deudas: deudasDe(renglones) },
-          },
-          { numero: fila.numero, fecha, idPersona },
-        );
+        const idTransaccion = await this.asiento.crear(manager, cobro, { numero: fila.numero, fecha, idPersona });
         for (const { id_paquete_alumno } of fila.renglones) {
           if (!id_paquete_alumno) continue;
           await this.escritura.kardex(
@@ -253,20 +231,6 @@ export class RevisionCobrosService {
     const contable = exigirFechaContable(pedida, 'fecha_contable');
     if (contable >= fecha && contable <= (await hoyDe(manager))) return contable;
     throw regla('FECHA_INVALIDA', 'fecha_contable', `La fecha contable va del día del cobro (${fecha}) a hoy.`);
-  }
-
-  private async productos(manager: EntityManager, { renglones }: CobroFila) {
-    const vendidos = renglones.filter(({ id_bien }) => id_bien);
-    if (!vendidos.length) return [];
-    const bienes = await this.inventario.cargarBienes(manager, [...new Set(vendidos.map((r) => Number(r.id_bien)))]);
-    return vendidos.flatMap(({ id_bien, cantidad, precio, importe }) => {
-      const bien = bienes.get(Number(id_bien));
-      // Lo apartado incluye lo de este cobro: aquí se entrega.
-      if (!bien || !cantidad) return [];
-      return [
-        { bien: { ...bien, cantidadApartada: 0 }, cantidad, precio: aCentavos(precio), importe: aCentavos(importe) },
-      ];
-    });
   }
 
   private ejecutar<T>(

@@ -8,6 +8,7 @@ import { VentaProductoValuacionService } from '../../contabilidad/venta-producto
 import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import type { BienVendible, Existencias, LineaValuada } from '../../contabilidad/venta-producto/venta-producto.types';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
+import type { LineaReal } from '../declaraciones/asiento-real';
 import { conPartidas, elegirSaldoAFavor, juntarSaldos } from '../deudas/saldo-a-favor';
 import { CobroPorAsentar, lineasDeCobro } from '../dominio/asiento-cobro';
 
@@ -37,7 +38,7 @@ export class CobroAsientoService {
   ) {}
 
   /** Cómo quedaría, sin escribir nada. `null` en la cuenta: falta configurarla. */
-  async propuesta(manager: EntityManager, cobro: CobroCompleto, fecha: string) {
+  async propuesta(manager: EntityManager, cobro: CobroCompleto, fecha: string): Promise<LineaReal[]> {
     const [{ enDeuda }, cuentas, valuadas] = [
       await elegirSaldoAFavor(manager, cobro.alumno ?? '', fecha, cobro.aFavor),
       await this.cuentas.mapa(manager),
@@ -48,6 +49,7 @@ export class CobroAsientoService {
       [cobro.alumno],
     )) as Array<{ nombre: string }>;
     const lineas = lineasDeCobro({ ...cobro, enDeuda }).map((linea) => ({
+      concepto: linea.concepto,
       cuenta: this.cuentas.describir(cuentas, linea, persona?.nombre ?? null),
       debe: linea.debe,
       haber: linea.haber,
@@ -62,6 +64,7 @@ export class CobroAsientoService {
       ...movimientos.map(({ id_cuenta, debe, haber }) => {
         const cuenta = nombres.find(({ id }) => id === String(id_cuenta));
         return {
+          concepto: 'OTRA' as const,
           cuenta: cuenta ? { codigo: cuenta.codigo, nombre: cuenta.nombre } : null,
           debe: aImporte(Math.round(debe * 100)),
           haber: aImporte(Math.round(haber * 100)),
