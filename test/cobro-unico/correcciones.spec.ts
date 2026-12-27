@@ -53,6 +53,9 @@ it('el QR repartido: el cobro devuelve de cuánto fue y contabilidad ve con qué
   expect(otro.pago.qr_total).toBe('80.00');
   const { qr_compartido } = await s.leer(`cobros/${uno.id}`);
   expect(qr_compartido).toMatchObject({ total: '80.00', disponible: '10.00' });
+  expect(Object.keys(qr_compartido).sort()).toEqual(
+    ['asignado', 'correccion', 'disponible', 'partes', 'referencia', 'total', 'total_escrito'].sort(),
+  );
   expect(qr_compartido.partes).toMatchObject([
     { documento: uno.numero, tipo: 'COBRO', id: uno.id, importe: '30.00' },
     { documento: otro.numero, tipo: 'COBRO', id: otro.id, importe: '40.00' },

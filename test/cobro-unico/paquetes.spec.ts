@@ -35,6 +35,11 @@ it('de punta a punta: parte en efectivo y parte por QR, sus horas pagan las clas
   const enRecibo = { renglones: [{ minutos: 120, vence: '2027-05-30' }] };
   expect(await s.leer(`cobros/${cobro.id}`)).toMatchObject(enRecibo);
   expect((await s.verCaja('cobros')).cobros).toMatchObject([enRecibo]);
+  // El paquete lleva a su cobro, también desde la caja de quien lo vendió.
+  const { data: mios } = (await s.e.llamar('get', 'caja/paquetes', undefined, { usuario: s.cajero })).body;
+  expect(mios).toMatchObject([{ cobro: { id: cobro.id, numero: cobro.numero } }]);
+  expect((await s.verCaja(`paquetes/${mios[0].id}`)).cobro).toEqual({ id: cobro.id, numero: cobro.numero });
+  expect((await s.leer(`paquetes/${mios[0].id}`)).cobro).toEqual({ id: cobro.id, numero: cobro.numero });
   const horas = { minutos_totales: 120, minutos_usados: 0, minutos_reservados: 0, minutos_libres: 120 };
   expect((await vista()).paquetes_vigentes).toEqual([
     { nombre: 'Diez horas', ...horas, vence: '2027-05-30', por_revisar: true },
@@ -191,4 +196,11 @@ it('vender el paquete y cobrar la clase a la vez: nunca las dos cosas por la mis
     );
     expect(paquetes_vigentes.length).toBeGreaterThan(0);
   }
+});
+
+it('un paquete vendido aparte no tiene cobro', async () => {
+  const venta = { id_estudiante: s.a, id_paquete: paquete, efectivo: '60.00' };
+  expect((await s.conta('paquetes', venta, s.cajero)).status).toBe(201);
+  const { data } = (await s.e.llamar('get', 'caja/paquetes', undefined, { usuario: s.cajero })).body;
+  expect(data).toMatchObject([{ cobro: null }]);
 });

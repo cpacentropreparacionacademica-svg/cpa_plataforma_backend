@@ -37,6 +37,10 @@ export class CastigosService {
     return this.lectura.listar(sesion, query);
   }
 
+  uno(sesion: SesionCobros, id: string) {
+    return this.lectura.uno(sesion, id);
+  }
+
   proponer(sesion: SesionCobros, cuerpo: ProponerCastigoDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
     const { idPersona } = sesion;

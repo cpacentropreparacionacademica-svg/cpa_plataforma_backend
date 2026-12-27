@@ -111,6 +111,19 @@ describe('Castigar una deuda', () => {
     expect((await proponer({ ...cuerpo, partidas: [{ id_partida, importe: '105.01' }] })).status).toBe(422);
     const { data: castigo } = (await proponer(cuerpo)).body;
     expect(castigo).toMatchObject({ numero: 'CD-2027-0001', estado: 'PROPUESTO', partidas: [{ documento: numero }] });
+    // Uno solo es igual que en la lista, con lo que puede hacer cada quien.
+    for (const [quien, acciones] of [
+      [s.contador, []],
+      [s.direccion, ['APROBAR', 'RECHAZAR']],
+    ] as Array<[number, string[]]>) {
+      const uno = await s.leer(`castigos/${castigo.id}`, quien);
+      expect(uno).toMatchObject({ numero: 'CD-2027-0001', acciones });
+      expect((await s.leer('castigos', quien)).castigos).toEqual([uno]);
+    }
+    const abrir = (id: string, usuario: number) =>
+      s.e.llamar('get', `contabilidad/castigos/${id}`, undefined, { usuario });
+    expect((await abrir(castigo.id, s.cajero)).status).toBe(403);
+    expect((await abrir('999999', s.contador)).status).toBe(404);
     // Propuesto todavía lo debe, y no se propone dos veces.
     expect(await s.partida(id_partida)).toEqual({ saldo: '105.00', apartado: '0.00' });
     expect(error(await proponer(cuerpo, s.contador2))).toEqual([409, 'YA_EXISTE']);
