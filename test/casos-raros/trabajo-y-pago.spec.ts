@@ -85,6 +85,18 @@ describe('Al tutor se le paga el tiempo programado', () => {
       expect(await leer(sinSaldo)).toMatchObject({ estado: 'ANULADO' });
       expect(await s.porPagar(s.tutorAna)).toEqual([{ minutos: 90, importe: '67.50' }]);
     }
+    // Quien lleva las cuentas ve por qué se anuló, y queda una sola vez en la auditoría.
+    const anulada = await s.e.ok('get', `contabilidad/liquidaciones/${sinSaldo.id}`, undefined, {
+      usuario: s.contador,
+    });
+    expect(anulada.motivo_anulacion).toMatch(/clases suman Bs 67\.50 y, con el ajuste de Bs -70\.00, no quedaba nada/);
+    expect(anulada.historial).toContainEqual(expect.objectContaining({ paso: 'ANULADA', por: null }));
+    const motivos = await s.e.sql(
+      `SELECT detalle ->> 'motivo' AS motivo FROM seguridad.auditoria
+        WHERE tabla = 'contabilidad.pago_tutor' AND registro = $1 AND detalle ? 'motivo'`,
+      [sinSaldo.id],
+    );
+    expect(motivos).toEqual([{ motivo: anulada.motivo_anulacion }]);
   });
 });
 

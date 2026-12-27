@@ -209,9 +209,18 @@ UPDATE contabilidad.pago_tutor_detalle d SET vigente = false
   FROM contabilidad.pago_tutor p
  WHERE p.id_pago_tutor = d.id_pago_tutor AND p.estado_pago = 'BORRADOR' AND p.numero IS NOT NULL AND d.vigente
    AND p.ajustes + (SELECT sum(x.importe) FROM contabilidad.pago_tutor_detalle x WHERE x.id_pago_tutor = p.id_pago_tutor AND x.vigente) <= 0;
-UPDATE contabilidad.pago_tutor p SET estado_pago = 'ANULADO'
- WHERE p.estado_pago = 'BORRADOR' AND p.numero IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM contabilidad.pago_tutor_detalle d WHERE d.id_pago_tutor = p.id_pago_tutor AND d.vigente);
+-- Nadie la anuló a mano: el porqué queda escrito en ella y en la auditoría.
+WITH anulada AS (
+  UPDATE contabilidad.pago_tutor p
+     SET estado_pago = 'ANULADO', id_usuario_modificacion = NULL, fecha_modificacion = servicios_educativos.fn_agenda_ahora(),
+         observacion = format('Se anuló al actualizar el sistema: con el pago por tiempo programado sus clases suman Bs %s y, con el ajuste de Bs %s, '
+           || 'no quedaba nada por pagar. Sus clases volvieron a quedar pendientes: prepárala otra vez.', s.suma::numeric(12,2), p.ajustes::numeric(12,2))
+    FROM (SELECT d.id_pago_tutor, sum(d.importe) AS suma, bool_or(d.vigente) AS vigente FROM contabilidad.pago_tutor_detalle d GROUP BY 1) s
+   WHERE s.id_pago_tutor = p.id_pago_tutor AND NOT s.vigente AND p.estado_pago = 'BORRADOR' AND p.numero IS NOT NULL
+  RETURNING p.id_pago_tutor, p.observacion
+)
+SELECT seguridad.fn_auditoria_agregar('MODIFICAR', 'contabilidad.pago_tutor', id_pago_tutor::text, NULL, NULL, jsonb_build_object('motivo', observacion))
+  FROM anulada;
 UPDATE contabilidad.pago_tutor p SET subtotal = s.subtotal, total = s.subtotal + p.ajustes
   FROM (SELECT d.id_pago_tutor, sum(d.importe) AS subtotal FROM contabilidad.pago_tutor_detalle d WHERE d.vigente GROUP BY 1) s
  WHERE s.id_pago_tutor = p.id_pago_tutor AND p.estado_pago = 'BORRADOR' AND p.numero IS NOT NULL AND s.subtotal <> p.subtotal;
