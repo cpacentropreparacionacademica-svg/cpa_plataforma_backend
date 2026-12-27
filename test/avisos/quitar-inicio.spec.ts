@@ -64,8 +64,9 @@ it('pasada a otro tutor: el reloj la inicia con él, con el mismo número, y el 
     { tutor: s.tutorAna, estado: 'ANULADA', llegada: '15:00' },
     { tutor: s.tutorBeto, estado: 'ABIERTA', llegada: '15:00' },
   ]);
-  expect(await s.tipos(s.beto)).toEqual(['CLASE_EMPIEZA']);
-  expect(await s.tipos(s.ana)).toEqual([]);
+  // El aviso del cambio ya le dice que empezó: no se le repite.
+  expect(await s.tipos(s.beto)).toEqual(['CLASE_ASIGNADA']);
+  expect(await s.tipos(s.ana)).toEqual(['CLASE_QUITADA']);
 
   // Se cierra y se cobra como cualquiera, y solo el segundo tutor cobra.
   await s.reloj(`${f.dia}T16:30:00`);
