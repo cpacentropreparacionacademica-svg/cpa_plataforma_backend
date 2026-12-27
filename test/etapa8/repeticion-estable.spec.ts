@@ -245,6 +245,13 @@ describe('Cualquier serie de cambios deja la repetición estable', () => {
         ['mover', () => s.mover(id, { alcance, cambios: { fecha: cerca, ...horas } })],
         ['hora', () => s.mover(id, { alcance, cambios: horas })],
         ['cancelar', () => s.cancelar(id, { alcance: uno(['ESTA', 'ESTA', 'SIGUIENTES']) })],
+        [
+          'no se dio',
+          async () => {
+            const pasadas = (await s.clases(curso)).filter((una) => una.viva && una.fecha <= hoy);
+            return pasadas.length ? s.cancelar(uno(pasadas).id) : { status: 409 };
+          },
+        ],
         ['pantalla mueve', () => s.pantalla('patch', { fecha: cerca }, id)],
         ['pantalla cancela', () => s.pantalla('patch', { estado: 'Cancelada' }, id)],
         [

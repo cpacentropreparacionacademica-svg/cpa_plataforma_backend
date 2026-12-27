@@ -47,6 +47,7 @@ La regla (días, cada cuántas semanas, hasta cuándo, qué fechas se saltan) vi
 Qué clase responde a cada día, y qué días quedaron sin clase, se deduce de las clases que hay (`reparto.ts`). Por eso vale igual lo que se cambia desde la pantalla «Clases», que no sabe de repeticiones. La regla que no se rompe: **reenviar la repetición que da la ficha no crea, cambia ni cancela nada** (`test/etapa8/repeticion-estable.spec.ts`).
 
 - Solo se cambian las clases por venir, programadas, sin asistencia ni pago (`SE_CAMBIA`). Las demás quedan como están, también con «todas».
+- Una que ya empezó o pasó sin darse la cancela coordinación, de a una (`SE_CANCELA`): no se paga y deja de pedir asistencia.
 - El orden de los candados es: turno de la agenda, curso, clases. Un choque en una sola fecha no guarda ninguna.
 - `momento` se deduce de la hora. No depende de que alguien, o un proceso, inicie la clase.
 - La asistencia se compara con lo que la persona tenía a la vista (`antes`), y la de una clase pagada no cambia entre «con presentes» y «sin presentes» (`trg_exigir_mismos_presentes`).

@@ -33,10 +33,15 @@ const EMPEZO = (clase: string) => `${clase}.fecha + ${clase}.hora_inicio_real <=
 /** Por venir, sin asistencia y sin pagar: lo único que cambia al mover, cancelar o repetir de otra forma. */
 export const SE_CAMBIA = (clase: string) => `(${clase}.estado = 'Programada' AND NOT ${EMPEZO(clase)}
   AND NOT ${ANOTADA(clase)} AND NOT ${PAGADA(clase)})`;
+/** Una que ya empezó o pasó también se cancela, si nadie anotó que se dio: el tutor no llegó. */
+export const SE_CANCELA = (clase: string) => `(${clase}.estado IN ('Programada', 'En curso')
+  AND NOT ${ANOTADA(clase)} AND NOT ${PAGADA(clase)})`;
 export const VIVA = (clase: string) => `(${clase}.estado NOT IN ('Cancelada', 'Reprogramada'))`;
 
 export const seCambia = ({ estado, empezo, anotada, pagada }: SesionFila) =>
   estado === 'Programada' && !empezo && !anotada && !pagada;
+export const seCancela = ({ estado, anotada, pagada }: SesionFila) =>
+  ['Programada', 'En curso'].includes(estado) && !anotada && !pagada;
 
 /** Todas las clases del curso, en orden. Con `bloquear`, nadie anota ni cambia una hasta terminar. */
 export async function leerSesiones(db: Db, idCurso: string, bloquear = false): Promise<SesionFila[]> {
