@@ -259,6 +259,15 @@ describe('curso', () => {
       expect((await avisos(s.beto))[0].titulo).toBe('Tienes 3 clases nuevas');
     });
 
+    it.each(['update', 'upsert'])('importar (%s) también avisa', async (mode) => {
+      const [, { id }] = await clases();
+      const items = [{ id_clase_curso: id, id_tutor: s.tutorBeto }];
+      const ruta = 'servicios_educativos/clase-curso/batch/process';
+      const { status, body } = await s.e.llamar('post', ruta, { mode, items }, administra());
+      expect([status, body.error]).toEqual([201, undefined]);
+      expect(await dos()).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
+    });
+
     it('dos personas la pasan a la vez: un aviso para cada tutor', async () => {
       const [, { id }] = await clases();
       const cambio = () => editar('patch', id, { id_tutor: s.tutorBeto });
