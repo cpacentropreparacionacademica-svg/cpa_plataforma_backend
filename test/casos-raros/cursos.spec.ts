@@ -162,7 +162,7 @@ describe('A la clase del curso no vino nadie', () => {
     expect(await s.porPagar(s.tutorAna, hasta())).toEqual([{ minutos: 120, importe: '90.00' }]);
     expect(await pendientes()).toEqual([]);
     expect(dada.acciones).toContain('TUTOR_NO_ESTUVO');
-    hecho(await estuvo(id, { estuvo: false }));
+    hecho(await estuvo(id, { estuvo: false, motivo: 'Se anotó por error' }));
     expect(await s.porPagar(s.tutorAna, hasta())).toEqual([]);
     const [{ detalle }] = await s.e.sql(
       `SELECT detalle FROM seguridad.auditoria WHERE tabla = 'servicios_educativos.clase_curso' AND registro = $1 AND detalle ? 'tutor_estuvo' ORDER BY id_auditoria LIMIT 1`,
@@ -177,7 +177,25 @@ describe('A la clase del curso no vino nadie', () => {
     hecho(await estuvo(id));
     const [{ fecha }] = await s.clases((await s.ficha(id)).id_curso_version);
     hecho(await s.conta('liquidaciones', { id_tutor: s.tutorAna, desde: s.dia, hasta: fecha }));
-    expect(fallo(await estuvo(id, { estuvo: false }))).toEqual([409, 'SESION_LIQUIDADA']);
+    expect(fallo(await estuvo(id, { estuvo: false, motivo: 'No llegó' }))).toEqual([409, 'SESION_LIQUIDADA']);
+  });
+
+  it('si el tutor no estuvo, se responde con motivo: sale de pendientes, no se paga y se puede corregir', async () => {
+    const id = await preparada(['Falta', 'Falta']);
+    expect((await s.ficha(id)).acciones).toEqual(expect.arrayContaining(['TUTOR_ESTUVO', 'TUTOR_NO_ESTUVO']));
+    expect(fallo(await estuvo(id, { estuvo: false }))).toEqual([400, 'DATO_OBLIGATORIO', 'motivo']);
+    const motivo = 'Avisó que estaba enfermo';
+    expect((await estuvo(id, { estuvo: false, motivo }, s.ana)).status).toBe(403);
+    const ficha = hecho(await estuvo(id, { estuvo: false, motivo }));
+    expect(ficha.sin_tutor).toEqual({ motivo, por: expect.stringMatching(/\S/), en: expect.stringMatching(/T/) });
+    expect(ficha.acciones).toContain('TUTOR_ESTUVO');
+    expect(ficha.acciones).not.toContain('TUTOR_NO_ESTUVO');
+    expect(await pendientes()).toEqual([]);
+    expect(await s.porPagar(s.tutorAna, hasta())).toEqual([]);
+    expect(fallo(await estuvo(id, { estuvo: false, motivo }))).toEqual([409, 'TRANSICION_NO_PERMITIDA']);
+    const dada = hecho(await estuvo(id, { motivo: 'Sí estuvo' }));
+    expect(dada).toMatchObject({ estado: 'Dictada', sin_tutor: null });
+    expect(await s.porPagar(s.tutorAna, hasta())).toEqual([{ minutos: 120, importe: '90.00' }]);
   });
 
   it('dice qué falta si no se puede', async () => {

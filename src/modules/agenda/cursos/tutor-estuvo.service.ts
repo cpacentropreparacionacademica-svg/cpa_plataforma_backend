@@ -3,18 +3,20 @@ import { DataSource } from 'typeorm';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { conflicto, noEncontrado, sinTransicion, versionVieja } from '../agenda.errores';
+import { AHORA } from '../servicios/citas.lectura';
 import { MotorAgendaService } from '../servicios/motor-agenda.service';
 import type { SesionAgenda } from '../servicios/sesion-agenda.service';
 import type { TutorEstuvoDto } from './dto';
 import { NO_ESTA, SesionCursoLectura } from './sesion-curso.lectura';
 import { anotarMotivo, PAGADA } from './sesiones.repository';
 
-const POR_CONFIRMAR = 'TUTOR_ESTUVO';
-const CONFIRMADA = 'TUTOR_NO_ESTUVO';
+const ESTUVO = 'TUTOR_ESTUVO';
+const NO_ESTUVO = 'TUTOR_NO_ESTUVO';
 
 /**
- * A una clase de curso no vino ningún alumno, pero el tutor sí: se le paga completa cuando coordinación lo
- * confirma. Queda «Dictada», igual que si se marcara a mano, y se puede quitar mientras no esté liquidada.
+ * A una clase de curso no vino ningún alumno: coordinación responde si el tutor estuvo. Si estuvo, se le paga
+ * completa y queda «Dictada», igual que si se marcara a mano. Si no, no se le paga y queda quién lo dijo y por qué.
+ * Las dos respuestas se corrigen mientras la clase no esté liquidada.
  */
 @Injectable()
 export class TutorEstuvoService {
@@ -24,10 +26,10 @@ export class TutorEstuvoService {
     private readonly lectura: SesionCursoLectura,
   ) {}
 
-  /** Las que esperan esa confirmación. */
+  /** Las que esperan esa respuesta. */
   async pendientes(sesion: SesionAgenda) {
     const sesiones = await this.lectura.sinAlumnos(this.dataSource, sesion);
-    return sesiones.filter(({ acciones }) => acciones.includes(POR_CONFIRMAR));
+    return sesiones.filter(({ acciones, sin_tutor }) => acciones.includes(ESTUVO) && !sin_tutor);
   }
 
   anotar(sesion: SesionAgenda, id: string, cuerpo: TutorEstuvoDto, solicitud: SolicitudIdempotente) {
@@ -36,6 +38,12 @@ export class TutorEstuvoService {
       const { estuvo, motivo } = cuerpo;
       if (!/^[1-9]\d{0,17}$/.test(id)) throw noEncontrado(NO_ESTA);
       await manager.query(`SELECT 1 FROM servicios_educativos.clase_curso WHERE id_clase_curso = $1 FOR UPDATE`, [id]);
+      if (!estuvo && !motivo) {
+        throw new ErrorNegocio(400, 'Escribe por qué se anota que el tutor no estuvo.', {
+          code: 'DATO_OBLIGATORIO',
+          field: 'motivo',
+        });
+      }
       const clase = await this.lectura.una(manager, sesion, id);
       if (clase.version !== cuerpo.version) throw versionVieja(clase);
       if (clase.tutor && (clase.tutor as { id: string }).id === sesion.idTutor) {
@@ -43,7 +51,7 @@ export class TutorEstuvoService {
           code: 'SEPARACION_DE_FUNCIONES',
         });
       }
-      if (!clase.acciones.includes(estuvo ? POR_CONFIRMAR : CONFIRMADA)) {
+      if (!clase.acciones.includes(estuvo ? ESTUVO : NO_ESTUVO)) {
         const [{ pagada }] = (await manager.query(
           `SELECT ${PAGADA('cc')} AS pagada FROM servicios_educativos.clase_curso cc WHERE cc.id_clase_curso = $1`,
           [id],
@@ -52,9 +60,20 @@ export class TutorEstuvoService {
         throw sinTransicion(porQueNo(clase, estuvo));
       }
       await manager.query(
-        `UPDATE servicios_educativos.clase_curso SET estado = $2, id_usuario_modificacion = $3 WHERE id_clase_curso = $1`,
-        [id, estuvo ? 'Dictada' : 'Programada', sesion.idPersona],
+        `UPDATE servicios_educativos.clase_curso
+            SET estado = CASE WHEN $2 THEN 'Dictada' WHEN estado = 'Dictada' THEN 'Programada' ELSE estado END, id_usuario_modificacion = $3
+          WHERE id_clase_curso = $1`,
+        [id, estuvo, sesion.idPersona],
       );
+      await manager.query(`DELETE FROM servicios_educativos.clase_curso_sin_tutor WHERE id_clase_curso = $1`, [id]);
+      if (!estuvo) {
+        await manager.query(
+          `INSERT INTO servicios_educativos.clase_curso_sin_tutor (id_clase_curso, id_tutor, motivo, id_usuario, momento)
+           SELECT id_clase_curso, id_tutor, $2, $3, ${AHORA} AT TIME ZONE 'America/La_Paz'
+             FROM servicios_educativos.clase_curso WHERE id_clase_curso = $1`,
+          [id, motivo, sesion.idPersona],
+        );
+      }
       await anotarMotivo(manager, id, { tutor_estuvo: estuvo, ...(motivo && { motivo }) });
       return this.lectura.una(manager, sesion, id);
     });
@@ -62,12 +81,12 @@ export class TutorEstuvoService {
 }
 
 function porQueNo(
-  { momento, estado, asistencia }: Awaited<ReturnType<SesionCursoLectura['una']>>,
+  { momento, estado, asistencia, sin_tutor: sinTutor }: Awaited<ReturnType<SesionCursoLectura['una']>>,
   estuvo: boolean,
 ): string {
   if (momento === 'CANCELADA') return 'Esta clase está cancelada.';
-  if (!estuvo) return 'Esta clase no se había confirmado así.';
-  if (estado === 'Dictada') return 'Esta clase ya está dada: se le paga al tutor.';
+  if (!estuvo && sinTutor) return 'Ya estaba anotado que el tutor no estuvo.';
+  if (estuvo && estado === 'Dictada') return 'Esta clase ya está dada: se le paga al tutor.';
   if (momento !== 'TERMINADA') return 'Esta clase todavía no termina.';
   if (asistencia.vinieron) return 'A esta clase vinieron alumnos: ya se le paga al tutor.';
   return 'Primero anota en la asistencia que no vino ningún alumno.';

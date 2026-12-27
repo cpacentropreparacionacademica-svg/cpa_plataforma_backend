@@ -76,7 +76,7 @@ export class TutorEstuvoDto {
   @IsInt({ message: 'Falta la versión de la clase que estabas viendo.' })
   version!: number;
 
-  /** `false` lo quita, si se confirmó por error. */
+  /** `false`: no estuvo y no se le paga; pide `motivo`. */
   @IsBoolean({ message: 'Indica si el tutor estuvo.' })
   estuvo!: boolean;
 

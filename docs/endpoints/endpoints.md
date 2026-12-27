@@ -865,7 +865,7 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
 | `GET cursos/sesiones/:id` | Ficha de una clase de curso: cómo se repite, quién vino y, solo en `/api/agenda`, quién debe ese curso |
 | Solo `/api/agenda`: `PUT cursos/sesiones/:id/asistencia` | Coordinación anota la asistencia de hoy o de un día anterior |
-| Solo `/api/agenda`: `GET cursos/sin-alumnos`, `POST cursos/sesiones/:id/tutor-estuvo` | Clases de curso a las que no vino nadie: coordinación confirma si el tutor estuvo, y se le paga completa. Exige `Idempotency-Key` |
+| Solo `/api/agenda`: `GET cursos/sin-alumnos`, `POST cursos/sesiones/:id/tutor-estuvo` | Clases de curso a las que no vino nadie: coordinación responde si el tutor estuvo (se le paga completa) o no (con `motivo`, y no se paga). Exige `Idempotency-Key` |
 | Solo `/api/agenda`: `POST cursos/sesiones/:id/revisar`, `/cambiar`, `/cancelar` | Mover, cambiar o cancelar una clase, las siguientes o todas (`alcance`). Las dos últimas exigen `Idempotency-Key`. Si al curso no le queda ninguna, `/cancelar` trae `matriculas_por_resolver` |
 | Solo `/api/agenda`: `POST cursos/:idCurso/repeticion/revisar`, `/repeticion` | Cambiar los días del curso, alargarlo o acortarlo. La segunda exige `Idempotency-Key` |
 | Solo `/api/agenda`: `GET cursos/por-terminar`, `POST cursos/:idCurso/no-repetir` | Cursos que terminan, con el grupo siguiente ya armado para `POST registros/curso`, o descartarlo |

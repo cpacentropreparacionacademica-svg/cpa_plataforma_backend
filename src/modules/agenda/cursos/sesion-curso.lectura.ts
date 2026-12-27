@@ -4,7 +4,7 @@ import { MOMENTO_ASISTENCIA } from '../../tutoria/recursos-propios';
 import { grupoDe } from '../../registros/dominio/grupo';
 import { describir } from '../../registros/dominio/sesiones';
 import { noEncontrado } from '../agenda.errores';
-import { AHORA } from '../servicios/citas.lectura';
+import { AHORA, instante } from '../servicios/citas.lectura';
 import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
 import { leerCurso } from './curso-regla';
 import { deudaDelCurso } from './deuda-del-curso';
@@ -30,6 +30,8 @@ interface SesionLeida {
   vinieron: number;
   no_vinieron: number;
   sin_marcar: number;
+  /** Coordinación respondió que el tutor no estuvo: no se le paga. */
+  sin_tutor: { motivo: string; por: string; en: string } | null;
 }
 interface Permitido {
   hoy: string;
@@ -49,6 +51,10 @@ const LEER = (condicion: string) => `
          CASE WHEN NOT ${VIVA('cc')} THEN 'CANCELADA' WHEN h.ahora < cc.fecha + cc.hora_inicio_real THEN 'PROGRAMADA'
               WHEN h.ahora < cc.fecha + cc.hora_fin_real THEN 'EN_CURSO' ELSE 'TERMINADA' END AS momento,
          a.inscritos, a.vinieron, a.no_vinieron, a.sin_marcar,
+         CASE WHEN a.vinieron = 0 AND cc.estado IN ('Programada', 'En curso') THEN (SELECT json_build_object('motivo', x.motivo,
+             'por', CONCAT_WS(' ', p.nombres, p.apellidos), 'en', ${instante('x.momento')})
+             FROM servicios_educativos.clase_curso_sin_tutor x JOIN persona.persona p ON p.id_persona = x.id_usuario
+            WHERE x.id_clase_curso = cc.id_clase_curso AND x.id_tutor = cc.id_tutor) END AS sin_tutor,
          ${MOMENTO_ASISTENCIA} AS momento_asistencia, h.ahora::date::text AS hoy, ${SE_CAMBIA('cc')} AS se_cambia, ${SE_CANCELA('cc')} AS se_cancela, ${PAGADA('cc')} AS pagada
     FROM servicios_educativos.clase_curso cc JOIN servicios_educativos.curso_version cv USING (id_curso_version)
    CROSS JOIN (SELECT ${AHORA} AS ahora) h
@@ -146,9 +152,9 @@ function presentar(
     ...(anota && fila.momento !== 'CANCELADA' && fila.inscritos ? ['ASISTENCIA'] : []),
     ...(cambia && se_cambia ? ['EDITAR'] : []),
     ...(cambia && se_cancela ? ['CANCELAR'] : []),
-    // No vino ningún alumno: si el tutor estuvo, se le paga cuando coordinación lo confirma.
+    // No vino ningún alumno: coordinación responde si el tutor estuvo. Si estuvo se le paga; se puede corregir.
     ...(cambia && nadieVino && fila.id_tutor && !pagada
-      ? [fila.estado === 'Dictada' ? 'TUTOR_NO_ESTUVO' : 'TUTOR_ESTUVO']
+      ? [...(fila.estado === 'Dictada' ? [] : ['TUTOR_ESTUVO']), ...(fila.sin_tutor ? [] : ['TUTOR_NO_ESTUVO'])]
       : []),
   ];
   return { ...fila, acciones };

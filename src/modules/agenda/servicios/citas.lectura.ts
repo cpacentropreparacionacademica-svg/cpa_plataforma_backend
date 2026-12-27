@@ -58,7 +58,7 @@ export interface Fila {
 
 const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
 const hora = (sql: string) => `to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
-const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+export const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 const enLugar = (persona: string, motivo: string) =>
   `CASE WHEN ${motivo} IS NOT NULL THEN json_build_object('nombre', ${nombre(persona)}, 'motivo', ${motivo}) END`;
 
