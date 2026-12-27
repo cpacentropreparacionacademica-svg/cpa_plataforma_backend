@@ -28,12 +28,13 @@ beforeAll(async () => {
 afterEach(() => s.cuadra());
 afterAll(() => s?.e.cerrar());
 
+/** Son de marzo y ya es abril: la anota coordinación. */
 const asistencia = (id: string, estado_asistencia = 'Asistió') =>
   s.e.ok(
-    'put',
-    `tutor/clases-curso/${id}/asistencia`,
-    { asistencias: [{ id_estudiante: Number(s.alumnos[0]), estado_asistencia }] },
-    { usuario: s.ana },
+    'post',
+    'servicios_educativos/asistencia-clase-curso',
+    { id_clase_curso: Number(id), id_estudiante: Number(s.alumnos[0]), estado_asistencia },
+    { usuario: s.coordinacion },
   );
 const previa = (mas: Fila = {}) => s.contaOk('liquidaciones/previa', { id_tutor: s.tutorAna, ...MARZO, ...mas });
 const preparar = (mas: Fila = {}, usuario?: number) =>
@@ -157,7 +158,7 @@ it('repetir el envío no prepara otra', async () => {
   expect(b.id).toBe(a.id);
 });
 
-it('nadie toma la asistencia de una clase que todavía no llega: de ella sale su pago', async () => {
+it('el tutor toma la asistencia ese día: ni antes ni después, porque de ella sale su pago', async () => {
   await s.reloj('2027-03-08T20:00:00');
   const marcar = () =>
     s.e.llamar(
@@ -166,7 +167,21 @@ it('nadie toma la asistencia de una clase que todavía no llega: de ella sale su
       { asistencias: [{ id_estudiante: Number(s.alumnos[0]), estado_asistencia: 'Asistió' }] },
       { usuario: s.ana },
     );
-  expect(error(await marcar())).toEqual([409, 'CLASE_FUERA_DE_FECHA']);
+  const momento = async () =>
+    (await s.e.ok('get', `tutor/clases-curso/${sesiones[4]}`, undefined, { usuario: s.ana })).momento_asistencia;
+  expect([await momento(), error(await marcar())]).toEqual(['FUTURA', [409, 'CLASE_FUERA_DE_FECHA']]);
   await s.reloj('2027-03-30T07:50:00');
-  expect((await marcar()).status).toBe(200);
+  expect([await momento(), (await marcar()).status]).toEqual(['ABIERTA', 200]);
+  // Hasta que termina el día puede corregirla.
+  await s.reloj('2027-03-30T23:59:00');
+  expect([await momento(), (await marcar()).status]).toEqual(['ABIERTA', 200]);
+  await s.reloj('2027-03-31T00:00:00');
+  expect([await momento(), error(await marcar())]).toEqual(['PASADA', [409, 'ASISTENCIA_VENCIDA']]);
+  const porFuera = await s.e.llamar(
+    'post',
+    'servicios_educativos/asistencia-clase-curso',
+    { id_clase_curso: Number(sesiones[1]), id_estudiante: Number(s.alumnos[0]), estado_asistencia: 'Asistió' },
+    { usuario: s.ana },
+  );
+  expect(porFuera.status).toBe(403);
 });

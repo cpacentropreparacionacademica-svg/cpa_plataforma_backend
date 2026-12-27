@@ -23,6 +23,7 @@ const MATRICULAS = `
          (i.precio - COALESCE(i.descuento_monto, 0))::text AS total_acordado, i.descuento_monto::text AS rebaja,
          i.descuento_motivo AS motivo_rebaja, ${nombreDe('pr')} AS rebajada_por, i.descuento_por::text AS id_rebajada_por,
          i.descuento_por_autorizar::text AS por_autorizar, i.descuento_rechazado::text AS rechazado, i.sin_cobro_motivo,
+         i.id_usuario_creador::text AS id_matriculada_por,
          CASE WHEN LOWER(COALESCE(i.estado_registro, 'activo')) <> 'activo' THEN 'ANULADA' WHEN d.estado IS NOT NULL THEN d.estado
               WHEN i.sin_cobro_en IS NOT NULL THEN 'NO_CORRESPONDE' WHEN i.precio = 0 THEN 'GRATUITA' ELSE 'SIN_COBRO' END AS estado_cobro,
          CASE WHEN d.id_declaracion IS NOT NULL THEN json_build_object('id', d.id_declaracion::text, 'numero', d.numero, 'fecha', d.fecha::text,
@@ -138,14 +139,15 @@ export class MatriculasLectura {
 
 /** Las acciones son una ayuda para la pantalla: cada una se vuelve a exigir al hacerla. */
 function presentar({ idPersona, matricula, autoriza, revierte }: Quien, fila: Fila) {
-  const { orden: _orden, texto: _texto, total: _total, id_rebajada_por, asistio, id_curso_version, ...datos } = fila;
+  const { orden: _orden, texto: _texto, total: _total, id_rebajada_por, id_matriculada_por, ...resto } = fila;
+  const { asistio, id_curso_version, ...datos } = resto;
   const cobro = String(fila.estado_cobro);
   const ajena = (fila.alumno as { id: string }).id !== idPersona;
   const abierta = cobro === 'POR_CONFIRMAR' || cobro === 'OBSERVADA';
   const acciones = (
     [
       ['COBRAR', matricula && (cobro === 'SIN_COBRO' || cobro === 'NO_CORRESPONDE')],
-      ['NO_COBRAR', cobro === 'SIN_COBRO' && autoriza && ajena],
+      ['NO_COBRAR', cobro === 'SIN_COBRO' && autoriza && ajena && id_matriculada_por !== idPersona],
       ['CORREGIR', matricula && cobro === 'OBSERVADA'],
       [
         'RESOLVER_REBAJA',

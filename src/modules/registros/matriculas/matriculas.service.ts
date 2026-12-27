@@ -95,12 +95,14 @@ export class MatriculasService {
     });
   }
 
-  /** Equivale a rebajar todo el precio, así que lo decide quien autoriza rebajas. */
+  /** Equivale a rebajar todo el precio: lo decide quien autoriza rebajas, y nunca quien matriculó. */
   async noCobrar(id: string, datos: unknown, solicitud: SolicitudIdempotente) {
     return this.sobre('sin-cobro', id, datos, solicitud, async (tarea, cuerpo, matricula, vivo) => {
       const motivo = cuerpo.textoObligatorio('motivo', 200, 'Escribe por qué no se cobra.');
       if (vivo) throw conflicto('MATRICULA_CON_COBRO', `Esta matrícula ya tiene el cobro ${vivo.numero}.`);
       exigirNoSerAlumno(tarea.actor, [matricula.id_estudiante]);
+      if (matricula.id_usuario_creador === String(tarea.actor))
+        throw separacion('Tú hiciste esta matrícula: que no se cobre tiene que decidirlo otra persona.');
       await escribirAcuerdo(tarea.manager, id, {
         ...{ sin_cobro_motivo: motivo, sin_cobro_por: String(tarea.actor), sin_cobro_en: new Date() },
       });

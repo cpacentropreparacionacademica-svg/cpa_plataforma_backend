@@ -29,6 +29,7 @@ export interface MatriculaFila extends Acordado {
   estado: 'ACTIVA' | 'RETIRADA' | 'FINALIZADA';
   anulada: boolean;
   sin_cobro_motivo: string | null;
+  id_usuario_creador: string | null;
   curso: string;
   precio_del_curso: string | null;
 }
@@ -138,7 +139,7 @@ export async function tomarMatricula({ manager }: Tarea, id: string): Promise<Ma
         `SELECT i.id_inscripcion::text AS id, i.id_estudiante::text, i.id_curso_version::text, i.estado,
                 CONCAT_WS(' ', p.nombres, p.apellidos) AS estudiante, i.precio::text, i.descuento_monto::text,
                 i.descuento_motivo, i.descuento_motivo_codigo, i.descuento_por::text, i.descuento_por_autorizar::text,
-                i.descuento_autorizado::text, i.sin_cobro_motivo, pe.nombre AS curso,
+                i.descuento_autorizado::text, i.sin_cobro_motivo, i.id_usuario_creador::text, pe.nombre AS curso,
                 LOWER(COALESCE(i.estado_registro, 'activo')) <> 'activo' AS anulada,
                 COALESCE(cv.precio_version, pe.precio_base)::numeric(12,2)::text AS precio_del_curso
            FROM servicios_educativos.inscripcion_curso i

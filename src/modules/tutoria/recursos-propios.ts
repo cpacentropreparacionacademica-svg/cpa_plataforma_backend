@@ -48,6 +48,13 @@ export const MIS_CLASES: RecursoPropio = {
   orden: 'c.hora_llegada DESC',
 };
 
+/** De la asistencia sale el pago: el tutor la toma ese día. Después la resuelve coordinación, como una clase. */
+const MOMENTO_ASISTENCIA = `CASE
+  WHEN cc.fecha > servicios_educativos.fn_agenda_ahora()::date THEN 'FUTURA'
+  WHEN servicios_educativos.fn_agenda_ahora()
+       <= servicios_educativos.fn_limite_de_la_clase(cc.fecha + COALESCE(cc.hora_inicio_real, time '00:00')) THEN 'ABIERTA'
+  ELSE 'PASADA' END`;
+
 export const MIS_CLASES_CURSO: RecursoPropio = {
   nombre: 'la clase del curso',
   tabla: 'servicios_educativos.clase_curso',
@@ -67,6 +74,7 @@ export const MIS_CLASES_CURSO: RecursoPropio = {
     modalidad: 'cc.modalidad',
     estado: 'cc.estado',
     temas_revisados: 'cc.detalle_temas_revisados',
+    momento_asistencia: MOMENTO_ASISTENCIA,
   },
   filtros: {
     desde: { sql: 'cc.fecha >= $?::date', tipo: 'fecha' },

@@ -337,6 +337,23 @@ describe('Matrículas anteriores', () => {
       sin_cobro_motivo: 'Ya pagó en 2026',
     });
   });
+
+  it('quien matriculó no decide que no se cobre: lo decide otra persona', async () => {
+    const id = await anterior();
+    await s.e.sql(
+      `UPDATE servicios_educativos.inscripcion_curso SET id_usuario_creador = $2 WHERE id_inscripcion = $1`,
+      [id, s.administracion],
+    );
+    const no = (usuario: number) => s.reg(`matriculas/${id}/sin-cobro`, { motivo: 'Beca' }, usuario);
+    const propia = await s.ver(id);
+    expect(propia.acciones).not.toContain('NO_COBRAR');
+    expect(propia).not.toHaveProperty('id_matriculada_por');
+    expect(error(await no(s.administracion))).toEqual([403, 'SEPARACION_DE_FUNCIONES']);
+    expect((await s.ver(id)).estado_cobro).toBe('SIN_COBRO');
+    expect((await s.ver(id, s.administracion2)).acciones).toContain('NO_COBRAR');
+    expect((await no(s.administracion2)).status).toBe(200);
+    expect((await s.ver(id)).estado_cobro).toBe('NO_CORRESPONDE');
+  });
 });
 
 describe('Meses y años cerrados', () => {
