@@ -13,6 +13,7 @@ import { MAXIMO_DIAS } from '../../registros/dominio/repeticion';
 import { ChoquesDeCursoService } from './choques-de-curso';
 import { CursoRegla, guardarRegla, leerCurso } from './curso-regla';
 import type { CambiarSesionDto, CambiosSesionDto, CancelarSesionDto } from './dto';
+import { matriculasPorResolver } from './por-resolver';
 import { repartir, sinClases, suDia, ultimaDe } from './reparto';
 import { quitarSesiones } from './quitar-sesiones';
 import { NO_ESTA, SesionCursoLectura } from './sesion-curso.lectura';
@@ -101,7 +102,11 @@ export class CambiarSesionesService {
       );
       const { curso, alcanzadas, todas } = tomada;
       await quitarSesiones(turno, curso, todas, alcanzadas, cuerpo.motivo, alcance === 'ESTA');
-      return { canceladas: alcanzadas.length, sesion: await this.lectura.una(manager, sesion, id) };
+      return {
+        canceladas: alcanzadas.length,
+        matriculas_por_resolver: await matriculasPorResolver(manager, [curso.id]),
+        sesion: await this.lectura.una(manager, sesion, id),
+      };
     });
   }
 
@@ -267,11 +272,12 @@ const ocupaDistinto = (a: SesionFila, b: SesionFila) =>
   a.fecha !== b.fecha || a.desde !== b.desde || a.hasta !== b.hasta || a.idTutor !== b.idTutor || a.idAula !== b.idAula;
 const distinta = (a: SesionFila, b: SesionFila) => ocupaDistinto(a, b) || a.modalidad !== b.modalidad;
 
+const EN_CLASES = 'Si hay que corregirla, hazlo en la pantalla «Clases».';
 function porQueNo({ viva, estado, empezo, anotada, pagada }: SesionFila): string {
   if (!viva) return 'Esta clase está cancelada.';
   if (pagada) return 'Esta clase ya está en un pago al tutor: no se cambia.';
-  if (anotada) return 'Esta clase ya tiene asistencia: no se cambia.';
-  if (estado === 'Dictada') return 'Esta clase ya se dio: no se cambia.';
-  if (empezo) return 'Esta clase ya empezó: solo se cambian las que faltan.';
+  if (anotada) return `Esta clase ya tiene asistencia: aquí no se cambia. ${EN_CLASES}`;
+  if (estado === 'Dictada') return `Esta clase ya se dio: aquí no se cambia. ${EN_CLASES}`;
+  if (empezo) return `Esta clase ya empezó: aquí solo se cambian las que faltan. ${EN_CLASES}`;
   return 'Solo se cambia una clase programada.';
 }

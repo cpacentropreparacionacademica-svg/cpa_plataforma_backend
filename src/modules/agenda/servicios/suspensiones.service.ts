@@ -7,6 +7,7 @@ import { esFechaValida } from '../../../common/utils/fecha-negocio.util';
 import { conflicto, regla } from '../agenda.errores';
 import { leerCurso } from '../cursos/curso-regla';
 import { conVersion, fotoDeCursos } from '../cursos/deshacer-sesiones';
+import { matriculasPorResolver } from '../cursos/por-resolver';
 import { quitarSesiones } from '../cursos/quitar-sesiones';
 import { leerSesiones } from '../cursos/sesiones.repository';
 import { diasEntre, sumarDias } from '../dominio/fechas';
@@ -75,7 +76,15 @@ export class SuspensionesService {
         citas,
         antes.map(({ id_serie }) => id_serie),
       );
-      return { ...respuesta, canceladas: { citas: citas.length, sesiones: sesiones.length } };
+      const porResolver = await matriculasPorResolver(
+        turno.manager,
+        cursos.map(({ id }) => id),
+      );
+      return {
+        ...respuesta,
+        matriculas_por_resolver: porResolver,
+        canceladas: { citas: citas.length, sesiones: sesiones.length },
+      };
     });
   }
 

@@ -13,11 +13,14 @@ export interface AlumnoDeClase {
   hora_marcacion: string | null;
 }
 
-/** Inscritos activos, más quienes ya tenían asistencia tomada. */
-export const ALUMNOS_DE_LA_CLASE = (clase: string) => `
+const INSCRITOS = (clase: string) => `
   SELECT i.id_estudiante FROM servicios_educativos.inscripcion_curso i
    WHERE i.id_curso_version = ${clase}.id_curso_version AND i.estado = 'ACTIVA'
-     AND LOWER(COALESCE(i.estado_registro, 'activo')) = 'activo'
+     AND LOWER(COALESCE(i.estado_registro, 'activo')) = 'activo'`;
+
+/** Inscritos activos que ya estaban en el grupo ese día, más quienes ya tenían asistencia tomada. */
+export const ALUMNOS_DE_LA_CLASE = (clase: string) => `${INSCRITOS(clase)}
+     AND COALESCE(i.grupo_desde, i.fecha_inscripcion) <= ${clase}.fecha
   UNION
   SELECT x.id_estudiante FROM servicios_educativos.asistencia_clase_curso x
    WHERE x.id_clase_curso = ${clase}.id_clase_curso AND x.estado_registro IS NOT FALSE`;
@@ -58,7 +61,12 @@ function exigirLaQueVeia(lista: AlumnoDeClase[], marcas: MarcaAsistenciaDto[]) {
 /** Guarda solo lo que alguien marcó. Quien llama ya bloqueó la clase y comprobó que se puede anotar. */
 export async function guardarAsistencia(db: Db, idClaseCurso: string, marcas: MarcaAsistenciaDto[], idPersona: string) {
   const lista = await listaDeAsistencia(db, idClaseCurso);
-  const inscritos = new Set(lista.map((fila) => Number(fila.id_estudiante)));
+  // Quien se inscribió después puede haber venido de prueba: no se le pide, pero se le puede anotar.
+  const despues = (await db.query(
+    `SELECT x.id_estudiante FROM servicios_educativos.clase_curso cc JOIN LATERAL (${INSCRITOS('cc')}) x ON true WHERE cc.id_clase_curso = $1`,
+    [idClaseCurso],
+  )) as Array<{ id_estudiante: string }>;
+  const inscritos = new Set([...lista, ...despues].map((fila) => Number(fila.id_estudiante)));
   marcas.forEach((marca, index) => {
     if (inscritos.has(marca.id_estudiante)) return;
     throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'El estudiante no está inscrito en este curso.', {
