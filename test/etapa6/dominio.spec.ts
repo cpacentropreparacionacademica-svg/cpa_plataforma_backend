@@ -65,7 +65,7 @@ describe('Clases de un curso', () => {
       { fecha: '2026-03-11', desde: '15:00', hasta: '16:30' },
     ]);
   });
-  it('nunca pone clases en domingo', () => {
+  it('no pone clases en un domingo que no se eligió', () => {
     expect(sesionesDe(turnos, '2026-03-01', '2026-03-01')).toEqual([]);
   });
 });

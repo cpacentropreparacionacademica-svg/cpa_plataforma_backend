@@ -6,6 +6,7 @@ import { UnionCobro } from '../union-cobro';
 import { planDe } from './cita-plan';
 import { AHORA } from './citas.lectura';
 import { CitaFila, CitasRepository, SerieFila } from './citas.repository';
+import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Operacion, Turno } from './motor-agenda.service';
 import { OcupacionService } from './ocupacion.service';
 import { ReglasService } from './reglas.service';
@@ -29,6 +30,7 @@ export class OperacionesService {
     private readonly ocupacion: OcupacionService,
     private readonly reglas: ReglasService,
     private readonly union: UnionCobro,
+    private readonly inicio: InicioAutomaticoService,
   ) {}
 
   /** Se llama después de guardar: anota en qué versión quedó cada cita. */
@@ -65,8 +67,17 @@ export class OperacionesService {
 
       const actuales = await this.repositorio.leer(manager, 'c.id_cita = ANY ($1::bigint[])', [ids]);
       const deId = new Map(actuales.map((cita) => [cita.id_cita, cita]));
-      if (citas.some((cita) => deId.get(cita.id)?.version !== cita.version)) {
-        throw no('No se puede deshacer: alguien cambió la clase después.');
+      for (const { id: idCita, version, antes } of citas) {
+        const actual = deId.get(idCita);
+        if (actual?.version === version) continue;
+        if (!actual || !(await this.inicio.soloLaInicioElReloj(turno, actual, version))) {
+          throw no('No se puede deshacer: alguien cambió la clase después.');
+        }
+        // Volvería a una hora en la que ya nadie la inicia, y el tutor no podría cerrarla.
+        if (antes?.estado === 'PROGRAMADA' && antes.fin <= turno.ahora) {
+          throw no('No se puede deshacer: la clase ya empezó y su hora anterior ya pasó.');
+        }
+        deId.set(idCita, await this.inicio.anular(turno, actual));
       }
 
       // Deshacer una cancelación tardía quita su cargo: tampoco cambia un periodo cerrado.

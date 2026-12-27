@@ -5,13 +5,12 @@ import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
 import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
 import { avisosDeFeriados, columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
-import { Dia, DIAS, Sesion, sesionesDe, Turno } from './dominio/sesiones';
+import { guardarHorario, leerHorario, leerRepeticion, programar, reglaDe } from './dominio/repeticion';
 import { comparable, Fila, RegistroService, Tarea } from './registro.service';
 
 const { CONFLICT, UNPROCESSABLE_ENTITY } = HttpStatus;
 const TIPOS = ['CURSO', 'TALLER'] as const;
 const MODALIDADES = ['Presencial', 'Online', 'Híbrido'] as const;
-const MAXIMO_SESIONES = 300;
 
 /** Un curso con su horario y todas sus clases, y la matrícula de sus alumnos. */
 @Injectable()
@@ -40,10 +39,16 @@ export class CursosService {
 
   async registrar(datos: unknown, solicitud: SolicitudIdempotente) {
     const data = await this.registro.ejecutar('curso', datos, solicitud, async (tarea, cuerpo) => {
-      const turnos = this.leerHorario(cuerpo);
+      const turnos = leerHorario(cuerpo);
       const inicio = cuerpo.fechaDeDocumento('fecha_inicio') ?? cuerpo.falta('fecha_inicio', 'Elige cuándo empieza.');
-      const fin = cuerpo.fecha('fecha_fin') ?? cuerpo.falta('fecha_fin', 'Elige cuándo termina.');
-      const sesiones = this.programar(cuerpo, turnos, inicio, fin);
+      const repeticion = leerRepeticion(cuerpo) ?? {
+        ...{ cadaSemanas: 1, tras: null, campoFin: 'fecha_fin' },
+        fin: cuerpo.fecha('fecha_fin') ?? cuerpo.falta('fecha_fin', 'Elige cuándo termina.'),
+      };
+      const { cadaSemanas, tras } = repeticion;
+      const regla = reglaDe(cuerpo, inicio, turnos, repeticion, [...new Set(cuerpo.fechas('sin_clases', 300))].sort());
+      const sesiones = programar(cuerpo, regla, inicio, repeticion);
+      const fin = repeticion.fin ?? sesiones[sesiones.length - 1].fecha;
       const precio = cuerpo.decimal('precio');
       const modalidad = cuerpo.opcion('modalidad', MODALIDADES) ?? 'Presencial';
       const [tutor, aula] = [cuerpo.id('id_tutor'), modalidad === 'Online' ? null : cuerpo.id('id_aula')];
@@ -54,14 +59,19 @@ export class CursosService {
       await exigirLibre(tarea, cuerpo, sesiones, { tutor, aula });
 
       const producto = await this.producto(tarea, cuerpo, precio);
-      await exigirGrupoNuevo(tarea, cuerpo, { producto: producto.id, inicio, fin, turnos, tutor });
+      const anterior = await this.anterior(tarea, cuerpo, producto.id);
+      await exigirGrupoNuevo(tarea, cuerpo, { producto: producto.id, inicio, fin, turnos, tutor, cadaSemanas });
       const grupo = await elegirGrupo(tarea, cuerpo, producto, inicio);
-      const horario = await this.guardarHorario(tarea, turnos);
+      const horario = await guardarHorario(tarea.manager, tarea.actor ?? null, turnos, cadaSemanas);
       const [curso] = (await tarea.manager.query(
         `INSERT INTO servicios_educativos.curso_version
-           (id_producto_educativo, nombre_version, fecha_inicio, fecha_fin, precio_version, id_horario, id_usuario)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id_curso_version`,
-        [producto.id, nombreCompleto(producto.nombre, grupo), inicio, fin, precio, horario, tarea.actor ?? null],
+           (id_producto_educativo, nombre_version, fecha_inicio, fecha_fin, precio_version, id_horario, id_usuario,
+            cada_semanas, termina_tras, sin_clases, repite_a, rige_desde)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date[], $11, $3) RETURNING id_curso_version`,
+        [
+          ...[producto.id, nombreCompleto(producto.nombre, grupo), inicio, fin, precio, horario, tarea.actor ?? null],
+          ...[cadaSemanas, tras, regla.sin, anterior],
+        ],
       )) as Fila[];
       await tarea.manager.query(
         `INSERT INTO servicios_educativos.clase_curso
@@ -81,43 +91,6 @@ export class CursosService {
       };
     });
     return { success: true, message: `${data.curso} quedó listo con ${data.clases} clases.`, data };
-  }
-
-  private leerHorario(cuerpo: Cuerpo): Turno[] {
-    const turnos = cuerpo.lista('horario', DIAS.length).map((fila) => {
-      const turno = {
-        dia: fila.opcionObligatoria<Dia>('dia', DIAS, 'Elige el día.'),
-        desde: fila.hora('desde'),
-        hasta: fila.hora('hasta'),
-      };
-      if (turno.hasta <= turno.desde) {
-        throw fila.error(
-          'hasta',
-          'La hora de salida debe ser después de la de entrada.',
-          'REGLA_NO_CUMPLIDA',
-          UNPROCESSABLE_ENTITY,
-        );
-      }
-      return turno;
-    });
-    if (!turnos.length) cuerpo.falta('horario', 'Elige al menos un día de clase.');
-    if (new Set(turnos.map(({ dia }) => dia)).size < turnos.length) {
-      throw cuerpo.error('horario', 'Cada día va una sola vez.', 'REGLA_NO_CUMPLIDA', UNPROCESSABLE_ENTITY);
-    }
-    return turnos;
-  }
-
-  private programar(cuerpo: Cuerpo, turnos: Turno[], inicio: string, fin: string): Sesion[] {
-    const regla = (campo: string, mensaje: string) =>
-      cuerpo.error(campo, mensaje, 'REGLA_NO_CUMPLIDA', UNPROCESSABLE_ENTITY);
-    if (fin < inicio) throw regla('fecha_fin', 'Debe terminar después de empezar.');
-    if (Date.parse(fin) - Date.parse(inicio) > 366 * 86_400_000)
-      throw regla('fecha_fin', 'Un curso dura como máximo un año.');
-    const sesiones = sesionesDe(turnos, inicio, fin, cuerpo.fechas('sin_clases', 100));
-    if (!sesiones.length) throw regla('horario', 'Entre esas fechas no cae ninguno de los días elegidos.');
-    if (sesiones.length > MAXIMO_SESIONES)
-      throw regla('fecha_fin', `Son más de ${MAXIMO_SESIONES} clases. Acorta las fechas.`);
-    return sesiones;
   }
 
   private async producto(tarea: Tarea, cuerpo: Cuerpo, precio: string | null): Promise<{ id: string; nombre: string }> {
@@ -161,15 +134,27 @@ export class CursosService {
     return { id: String(fila.id_producto_educativo), nombre };
   }
 
-  private async guardarHorario({ manager, actor }: Tarea, turnos: Turno[]): Promise<unknown> {
-    // Los nombres de columna salen de DIAS, no de lo que llegó.
-    const campos = turnos.flatMap(({ dia }) => [`hora_inicio_${dia}`, `hora_fin_${dia}`]);
-    const valores = turnos.flatMap(({ desde, hasta }) => [desde, hasta]);
-    const [fila] = (await manager.query(
-      `INSERT INTO servicios_educativos.horarios (repeticion, id_usuario, ${campos.join(', ')})
-       VALUES ('CADA SEMANA', $1, ${valores.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id_horario`,
-      [actor ?? null, ...valores],
+  /** El grupo que este continúa: existe, es del mismo curso y nadie abrió ya el siguiente. */
+  private async anterior({ manager }: Tarea, cuerpo: Cuerpo, producto: string): Promise<string | null> {
+    const id = cuerpo.id('repite_a');
+    if (!id) return null;
+    const [grupo] = (await manager.query(
+      `SELECT cv.id_producto_educativo::text AS producto, (SELECT s.nombre_version FROM servicios_educativos.curso_version s
+                WHERE s.repite_a = cv.id_curso_version AND s.estado_registro IS NOT FALSE) AS siguiente
+         FROM servicios_educativos.curso_version cv WHERE cv.id_curso_version = $1 AND cv.estado_registro IS NOT FALSE`,
+      [id],
     )) as Fila[];
-    return fila.id_horario;
+    if (!grupo) {
+      const mensaje = 'El grupo anterior ya no está disponible.';
+      throw cuerpo.error('repite_a', mensaje, 'REFERENCIA_INEXISTENTE', UNPROCESSABLE_ENTITY);
+    }
+    if (grupo.producto !== producto) {
+      const mensaje = 'El grupo siguiente es del mismo curso que el anterior.';
+      throw cuerpo.error('repite_a', mensaje, 'REGLA_NO_CUMPLIDA', UNPROCESSABLE_ENTITY);
+    }
+    if (grupo.siguiente) {
+      throw cuerpo.error('repite_a', `El grupo siguiente ya se abrió: ${grupo.siguiente}.`, 'YA_EXISTE', CONFLICT);
+    }
+    return id;
   }
 }

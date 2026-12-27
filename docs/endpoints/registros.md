@@ -41,6 +41,8 @@ guardar nada. Los errores nombran el campo con su ruta (`responsables.0.telefono
 - **Curso.** Crea el grupo —guardado con su curso delante: «Nivelación · Marzo 2027»—, su horario semanal y todas sus clases. Si el tutor o el aula ya tienen otra clase, de
   curso, agendada o por hora, o un bloqueo a esa hora, `409 HORARIO_OCUPADO`. Los feriados vuelven en `avisos`. Un grupo con el mismo curso, fechas y horas responde
   `409 YA_EXISTE` en `grupo`: se envía con un nombre que lo distinga.
+  `repeticion: {cada_semanas: 1..8, termina: {fecha} | {tras: 1..300}}` reemplaza a `fecha_fin`: la semana empieza en lunes y se cuenta desde la de `fecha_inicio`, y `tras` son
+  clases reales, sin contar las fechas de `sin_clases`. Sin ella, cada semana hasta `fecha_fin`. `repite_a` dice de qué grupo es el siguiente; cada grupo tiene uno solo.
 - **Matrícula.** Respeta el cupo del curso (`409 SIN_CUPO`). Quien se había retirado vuelve con su misma inscripción.
   Exige `cobro`: el total acordado y con qué se paga (`efectivo`, `qr` con `referencia_qr`, `saldo_a_favor`, `debe`), que deben sumar el total. Nace una declaración `DC-` de origen
   `MATRICULA` que confirma contabilidad. Un curso sin precio responde `422 CURSO_SIN_PRECIO`; con precio 0 no hay cobro. Las matrículas anteriores quedan «sin cobro registrado».

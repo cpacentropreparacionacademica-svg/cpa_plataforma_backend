@@ -43,6 +43,12 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     code: 'CHOQUE_DE_AGENDA',
     status: 409,
   },
+  ux_curso_version_siguiente: {
+    message: 'El grupo siguiente de este curso ya se abrió.',
+    code: 'YA_EXISTE',
+    status: 409,
+    field: 'repite_a',
+  },
   ck_agenda_bloqueo: { code: 'CHOQUE_DE_AGENDA', status: 409 },
   ck_agenda_externa: { code: 'CHOQUE_DE_AGENDA', status: 409 },
   ck_clase_en_agenda: { code: 'CLASE_DE_LA_AGENDA', status: 409, field: 'hora_llegada' },

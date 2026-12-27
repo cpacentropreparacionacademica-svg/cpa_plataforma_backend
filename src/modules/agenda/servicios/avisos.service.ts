@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { aHora, aMinutos, aMomento, diaDeSemana } from '../dominio/fechas';
+import { DIAS } from '../../registros/dominio/sesiones';
+import { aHora, aMinutos, aMomento, diaDeSemana, diasEntre } from '../dominio/fechas';
 import type { Plan } from '../dominio/tipos';
 import type { Db } from './sesion-agenda.service';
 
@@ -14,8 +15,6 @@ interface Tramo {
   inicio: number;
   fin: number;
 }
-
-const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 
 /** ¿La clase cabe entera en lo que el tutor declaró? Dos tramos que se tocan cuentan como uno. */
 export function dentroDeTramos({ inicio, fin }: Pick<Plan, 'inicio' | 'fin'>, tramos: Omit<Tramo, 'dia'>[]): boolean {
@@ -87,6 +86,7 @@ export class AvisosService {
   private async cursosPrevistos(db: Db, planes: Plan[]): Promise<Aviso[]> {
     const filas = (await db.query(
       `SELECT cv.nombre_version AS curso, cv.fecha_inicio::text AS desde, cv.fecha_fin::text AS hasta,
+              cv.cada_semanas AS cada, date_trunc('week', COALESCE(cv.rige_desde, cv.fecha_inicio))::date::text AS semana,
               d.dia, d.inicio::text, d.fin::text, alumno.nombre AS alumno
          FROM servicios_educativos.curso_version cv
          JOIN servicios_educativos.horarios h ON h.id_horario = cv.id_horario AND h.estado_registro IS NOT FALSE
@@ -107,6 +107,8 @@ export class AvisosService {
       curso: string;
       desde: string | null;
       hasta: string | null;
+      cada: number;
+      semana: string | null;
       dia: number;
       inicio: string;
       fin: string;
@@ -119,6 +121,7 @@ export class AvisosService {
             fila.dia === diaDeSemana(fecha) &&
             (fila.desde ?? fecha) <= fecha &&
             (fila.hasta ?? fecha) >= fecha &&
+            Math.floor(diasEntre(fila.semana ?? fecha, fecha) / 7) % fila.cada === 0 &&
             aMinutos(fila.inicio) < fin &&
             aMinutos(fila.fin) > inicio,
         )

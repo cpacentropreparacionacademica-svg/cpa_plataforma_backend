@@ -106,8 +106,8 @@ describe('Curso con horario', () => {
   });
 
   it('explica en su campo lo que no puede ser', async () => {
-    const domingo = [{ dia: 'domingo', desde: '08:00', hasta: '09:00' }];
-    expect((await fallo('curso', curso({ horario: domingo })))[2]).toBe('horario.0.dia');
+    const feriado = [{ dia: 'feriado', desde: '08:00', hasta: '09:00' }];
+    expect((await fallo('curso', curso({ horario: feriado })))[2]).toBe('horario.0.dia');
     const alReves = [{ dia: 'lunes', desde: '10:00', hasta: '09:00' }];
     expect((await fallo('curso', curso({ horario: alReves })))[2]).toBe('horario.0.hasta');
     expect((await fallo('curso', curso({ fecha_fin: `${anio}-02-01` })))[2]).toBe('fecha_fin');

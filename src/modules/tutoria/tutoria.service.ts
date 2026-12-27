@@ -5,6 +5,7 @@ import { AlcanceTutor } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { toHttpDatabaseException } from '../../common/utils/database-error.util';
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { AlumnoDeClase, guardarAsistencia, listaDeAsistencia } from './asistencia-curso';
 import { MarcaAsistenciaDto } from './dto';
 import { MIS_CLASES, MIS_CLASES_CURSO, MIS_ESTUDIANTES, MIS_PAGOS } from './recursos-propios';
 
@@ -68,12 +69,16 @@ export class TutoriaService {
     });
   }
 
-  async asistencia(alcance: AlcanceTutor, idClaseCurso: string): Promise<Fila[]> {
+  async asistencia(alcance: AlcanceTutor, idClaseCurso: string): Promise<AlumnoDeClase[]> {
     await this.propios.obtener(MIS_CLASES_CURSO, alcance, idClaseCurso);
-    return this.listaDeAsistencia(this.dataSource, idClaseCurso);
+    return listaDeAsistencia(this.dataSource, idClaseCurso);
   }
 
-  registrarAsistencia(alcance: AlcanceTutor, idClaseCurso: string, marcas: MarcaAsistenciaDto[]): Promise<Fila[]> {
+  registrarAsistencia(
+    alcance: AlcanceTutor,
+    idClaseCurso: string,
+    marcas: MarcaAsistenciaDto[],
+  ): Promise<AlumnoDeClase[]> {
     return this.enTransaccion(async (manager) => {
       const clase = await this.propios.exigirParaEscribir(manager, MIS_CLASES_CURSO, alcance, idClaseCurso);
       if (clase.estado === 'Cancelada') throw conflicto('Esta clase está cancelada.', 'CLASE_CANCELADA');
@@ -84,29 +89,8 @@ export class TutoriaService {
         const mensaje = 'El día de esta clase ya pasó: pide a coordinación que registre la asistencia.';
         throw conflicto(mensaje, 'ASISTENCIA_VENCIDA');
       }
-      const inscritos = new Set(
-        (await this.listaDeAsistencia(manager, idClaseCurso)).map((f) => Number(f.id_estudiante)),
-      );
-      marcas.forEach((marca, index) => {
-        if (inscritos.has(marca.id_estudiante)) return;
-        throw new ErrorNegocio(HttpStatus.NOT_FOUND, 'El estudiante no está inscrito en este curso.', {
-          code: 'NO_ENCONTRADO',
-          field: 'id_estudiante',
-          index,
-        });
-      });
-      for (const marca of marcas) {
-        await manager.query(
-          `INSERT INTO servicios_educativos.asistencia_clase_curso
-             (id_clase_curso, id_estudiante, estado_asistencia, hora_marcacion, observaciones, estado_registro, id_usuario)
-           VALUES ($1, $2, $3, LOCALTIMESTAMP(0), $4, true, $5)
-           ON CONFLICT (id_clase_curso, id_estudiante) DO UPDATE
-             SET estado_asistencia = EXCLUDED.estado_asistencia, observaciones = EXCLUDED.observaciones,
-                 hora_marcacion = EXCLUDED.hora_marcacion, estado_registro = true, id_usuario_modificacion = $5`,
-          [idClaseCurso, marca.id_estudiante, marca.estado_asistencia, marca.observaciones ?? null, alcance.idPersona],
-        );
-      }
-      return this.listaDeAsistencia(manager, idClaseCurso);
+      await guardarAsistencia(manager, idClaseCurso, marcas, alcance.idPersona);
+      return listaDeAsistencia(manager, idClaseCurso);
     });
   }
 
@@ -129,27 +113,6 @@ export class TutoriaService {
       [id, alcance.idTutor],
     )) as Fila[];
     return { ...pago, clases };
-  }
-
-  /** Inscritos activos, más quienes ya tenían asistencia tomada. */
-  private listaDeAsistencia(db: Pick<EntityManager, 'query'>, idClaseCurso: string): Promise<Fila[]> {
-    return db.query(
-      `SELECT p.id_persona AS id_estudiante, CONCAT_WS(' ', p.nombres, p.apellidos) AS nombre,
-              a.estado_asistencia, a.observaciones, to_char(a.hora_marcacion, 'YYYY-MM-DD"T"HH24:MI:SS') AS hora_marcacion
-         FROM servicios_educativos.clase_curso cc
-         JOIN persona.persona p ON p.id_persona IN (
-           SELECT i.id_estudiante FROM servicios_educativos.inscripcion_curso i
-            WHERE i.id_curso_version = cc.id_curso_version AND i.estado = 'ACTIVA'
-              AND LOWER(COALESCE(i.estado_registro, 'activo')) = 'activo'
-           UNION
-           SELECT x.id_estudiante FROM servicios_educativos.asistencia_clase_curso x
-            WHERE x.id_clase_curso = cc.id_clase_curso AND x.estado_registro IS NOT FALSE)
-         LEFT JOIN servicios_educativos.asistencia_clase_curso a
-           ON a.id_clase_curso = cc.id_clase_curso AND a.id_estudiante = p.id_persona AND a.estado_registro IS NOT FALSE
-        WHERE cc.id_clase_curso = $1
-        ORDER BY 2, 1`,
-      [idClaseCurso],
-    );
   }
 
   private async enTransaccion<T>(trabajo: (manager: EntityManager) => Promise<T>): Promise<T> {

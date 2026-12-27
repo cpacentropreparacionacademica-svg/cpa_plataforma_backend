@@ -11,6 +11,8 @@ export interface Contexto {
   permitePasado: boolean;
   /** Citas que no cuentan como ocupadas: las que se están moviendo. */
   ignorar: string[];
+  /** Lo mismo con las clases de curso. */
+  ignorarCursos?: string[];
   cierre: string;
 }
 
@@ -38,7 +40,7 @@ export class OcupacionService {
    * respuesta sigue siendo cierta al guardar; la restricción de la base es la última barrera.
    */
   async revisar(db: Db, sesion: SesionAgenda, planes: Plan[], contexto: Contexto): Promise<Revision> {
-    const ocupados = await this.ocupados(db, planes, contexto.ignorar);
+    const ocupados = await this.ocupados(db, planes, contexto);
     const pasado = (plan: Plan) => !contexto.permitePasado && aMomento(plan.fecha, plan.inicio) < contexto.ahora;
     const choques: Choque[] = [
       ...planes.filter(pasado).map(({ fecha, inicio, fin }): Choque => ({ fecha, inicio, fin, tipo: 'PASADO' })),
@@ -66,7 +68,7 @@ export class OcupacionService {
     if (choques.length) throw conflicto('CHOQUE_DE_AGENDA', `${choques[0].mensaje}.`, { choques, alternativas });
   }
 
-  private async ocupados(db: Db, planes: Plan[], ignorar: string[]): Promise<Ocupado[]> {
+  private async ocupados(db: Db, planes: Plan[], { ignorar, ignorarCursos = [] }: Contexto): Promise<Ocupado[]> {
     const fechas = [...new Set(planes.map(({ fecha }) => fecha))].sort();
     const tutores = [...new Set(planes.map(({ idTutor }) => idTutor))];
     const alumnos = [...new Set(planes.flatMap((plan) => plan.alumnos))];
@@ -77,12 +79,13 @@ export class OcupacionService {
               ceil(EXTRACT(EPOCH FROM upper(periodo) - lower(periodo)::date) / 60)::int AS fin, false AS bloqueo
          FROM (SELECT tipo, id_recurso, periodo FROM servicios_educativos.agenda_ocupacion
                 WHERE lower(periodo)::date = ANY ($1::date[]) AND NOT (origen = 'CITA' AND id_origen = ANY ($4::bigint[]))
+                  AND NOT (origen = 'CURSO' AND id_origen = ANY ($5::bigint[]))
                UNION ALL
                SELECT x.tipo, x.id_recurso, x.periodo FROM unnest($1::date[]) d
                 CROSS JOIN LATERAL servicios_educativos.fn_ocupacion_externa(d, d + interval '1 day') x) o
         WHERE (tipo = 'AULA' OR (tipo = 'TUTOR' AND id_recurso = ANY ($2::bigint[]))
                OR (tipo = 'ALUMNO' AND id_recurso = ANY ($3::bigint[])))`,
-      [fechas, tutores, alumnos, ignorar],
+      [fechas, tutores, alumnos, ignorar, ignorarCursos],
     )) as Ocupado[];
     const bloqueos = (await db.query(
       `SELECT CASE WHEN id_tutor IS NULL THEN 'AULA' ELSE 'TUTOR' END AS tipo, COALESCE(id_tutor, id_aula)::text AS id,

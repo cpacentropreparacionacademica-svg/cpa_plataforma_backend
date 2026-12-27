@@ -7,6 +7,7 @@ import { sinTildes } from '../../../common/utils/sql.util';
 import { etiquetaOpcion } from '../../catalogos/opciones-etiquetas';
 import { MIS_ESTUDIANTES } from '../../tutoria/recursos-propios';
 import { parametro } from '../agenda.errores';
+import { SesionCursoLectura } from '../cursos/sesion-curso.lectura';
 import { diasEntre } from '../dominio/fechas';
 import { llaveDeSaldo, UnionCobro } from '../union-cobro';
 import { AHORA, AHORA_INSTANTE, CitasLectura, POR_REGULARIZAR, SIN_DECLARAR } from './citas.lectura';
@@ -32,6 +33,7 @@ export class AgendaConsultaService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly citas: CitasLectura,
+    private readonly cursos: SesionCursoLectura,
     private readonly reglas: ReglasService,
     private readonly union: UnionCobro,
   ) {}
@@ -113,15 +115,7 @@ export class AgendaConsultaService {
           GROUP BY id_tutor ORDER BY id_tutor`,
         [tutor],
       ),
-      this.dataSource.query(
-        `SELECT cc.id_clase_curso::text AS id, cv.nombre_version AS curso, cc.id_tutor::text, cc.id_aula::text,
-                cc.fecha::text, ${HORA('cc.hora_inicio_real')} AS hora_inicio, ${HORA('cc.hora_fin_real')} AS hora_fin,
-                cc.estado, cc.modalidad
-           FROM servicios_educativos.clase_curso cc JOIN servicios_educativos.curso_version cv USING (id_curso_version)
-          WHERE cc.fecha BETWEEN $1 AND $2 AND cc.estado_registro IS NOT FALSE AND ($3::bigint IS NULL OR cc.id_tutor = $3)
-          ORDER BY cc.fecha, cc.hora_inicio_real, cc.id_clase_curso`,
-        [...rango, tutor],
-      ),
+      this.cursos.enRango(this.dataSource, sesion, rango),
       tutor ? this.aulasDeOtros(tutor, rango) : [],
     ]);
     return { ahora, cursor, citas, feriados, bloqueos, disponibilidad, cursos, ocupacion_aulas: ocupacion };
@@ -185,7 +179,8 @@ export class AgendaConsultaService {
     await this.citas.una(this.dataSource, sesion, id);
     return this.dataSource.query(
       `SELECT v.id_evento::text AS id, to_char(v.fecha AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha,
-              v.tipo, v.estado_anterior, v.estado, v.version, ${PERSONA('p')} AS por, v.motivo, v.en_lugar_del_tutor, v.datos
+              v.tipo, v.estado_anterior, v.estado, v.version,
+              CASE WHEN v.datos->>'iniciada_sola' = 'true' THEN 'Inicio automático' ELSE ${PERSONA('p')} END AS por, v.motivo, v.en_lugar_del_tutor, v.datos
          FROM servicios_educativos.cita_evento v LEFT JOIN persona.persona p ON p.id_persona = v.id_usuario
         WHERE v.id_cita = $1 AND ($2::text IS NULL OR v.datos->>'id_tutor' = $2) ORDER BY v.id_evento`,
       // Antes de pasar a este tutor la clase era de otro, con sus alumnos.

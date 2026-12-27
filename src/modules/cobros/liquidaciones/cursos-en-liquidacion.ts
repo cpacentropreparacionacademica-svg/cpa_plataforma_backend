@@ -116,6 +116,11 @@ export class CursosEnLiquidacion {
       await bloquearTutor(manager, tutor);
       await exigirOtraPersona(manager, tutor, idPersona, 'Es tu propio pago');
     }
+    // Espera la asistencia que se esté guardando: si se queda sin presentes, ya no está por pagar.
+    await manager.query(
+      `SELECT 1 FROM servicios_educativos.clase_curso WHERE id_clase_curso = ANY ($1::bigint[]) ORDER BY id_clase_curso FOR SHARE`,
+      [sesiones],
+    );
     return sesiones;
   }
 }

@@ -1,0 +1,175 @@
+import type { Fila } from '../etapa1/entorno';
+import { clave, ocupacionDe, pago } from '../etapa3/agenda';
+import { claseQueInicioSola } from './inicio-solo';
+
+jest.setTimeout(300000);
+
+/** El reloj inició la clase, pero el tutor no llegó: coordinación la cancela o la cambia. */
+const { s, f, sola, cambiar, cancelar, deshacer, clases, porPagar } = claseQueInicioSola('quitar_inicio');
+
+it('coordinación ve las acciones; el tutor, las de siempre', async () => {
+  const { id_cita } = await sola();
+  const acciones = async (puerta: string, usuario: number) =>
+    (await s.e.ok('get', `${puerta}/citas/${id_cita}`, undefined, { usuario })).acciones;
+  expect(await acciones('agenda', s.coordinacion)).toEqual(
+    expect.arrayContaining(['EDITAR', 'REPROGRAMAR', 'CANCELAR']),
+  );
+  for (const accion of ['EDITAR', 'REPROGRAMAR', 'CANCELAR'])
+    expect(await acciones('tutor', s.ana)).not.toContain(accion);
+  expect((await s.actuar('tutor', { id_cita }, 'cancelar', { version: 2, motivo: 'NO_PUEDE_TUTOR' })).status).toBe(409);
+  expect((await cambiar({ id_cita }, { id_aula: s.aula2 }, 2, 'tutor')).status).toBe(409);
+});
+
+it('cancelada porque el tutor no puede: sin cargo, sin pago, con tutor y aula libres', async () => {
+  const cita = await sola();
+  const { numero: suyo } = await s.estado(cita);
+  const { status, body } = await cancelar(cita);
+  expect([status, body.data.citas[0].estado]).toEqual([200, 'CANCELADA']);
+  const [vista] = body.data.citas;
+  expect(vista).toMatchObject({ pago_tutor_cargo: null, declaracion: null, numero_clase: suyo });
+  expect(vista.alumnos[0].cargo).toBeNull();
+  expect(vista.cancelacion.fuera_de_plazo).toBe(false);
+  expect(await clases()).toEqual([{ tutor: s.tutorAna, estado: 'ANULADA', llegada: '15:00' }]);
+  expect(await porPagar()).toBe(0);
+  expect(await ocupacionDe(s.e, cita.id_cita)).toBe(0);
+  // El lugar quedó libre: la misma hora, tutor y aula se pueden volver a usar.
+  const otra = await s.crear({ fecha: f.dia, hora_inicio: '15:30', hora_fin: '16:30' });
+  await s.a(`${f.dia}T15:30:10`);
+  expect((await s.estado(otra)).estado).toBe('EN_CURSO');
+  expect((await s.estado(cita)).estado).toBe('CANCELADA');
+});
+
+it('un motivo con cargo cuesta lo mismo que en una programada', async () => {
+  const con = async (cita: Fila, version: number) => {
+    const { body } = await s.actuar('agenda', cita, 'cancelar', { version, motivo: 'AVISO_ALUMNO' });
+    const [{ pago_tutor_cargo, alumnos, cancelacion }] = body.data.citas;
+    return { pago_tutor_cargo, cargo: alumnos[0].cargo, tarde: cancelacion.fuera_de_plazo };
+  };
+  const programada = await s.crear({ fecha: f.dia, hora_inicio: '09:00', hora_fin: '10:30' });
+  await s.reloj(`${f.dia}T09:12:00`);
+  const deSiempre = await con(programada, 1);
+  expect(deSiempre.tarde).toBe(true);
+  expect(await con(await sola(), 2)).toEqual(deSiempre);
+});
+
+it('pasada a otro tutor: el reloj la inicia con él, con el mismo número, y el primero queda libre', async () => {
+  const cita = await sola();
+  const { numero: suyo } = await s.estado(cita);
+  const { status, body } = await cambiar(cita, { id_tutor: s.tutorBeto, id_aula: s.aula2 });
+  if (status !== 200) throw new Error(JSON.stringify(body));
+  expect(body.data.citas[0]).toMatchObject({ estado: 'PROGRAMADA', iniciada_sola: false, tutor: { id: s.tutorBeto } });
+  await s.vuelta();
+  expect(await s.estado(cita)).toMatchObject({ estado: 'EN_CURSO', iniciada_sola: true, numero: suyo });
+  expect(await clases()).toEqual([
+    { tutor: s.tutorAna, estado: 'ANULADA', llegada: '15:00' },
+    { tutor: s.tutorBeto, estado: 'ABIERTA', llegada: '15:00' },
+  ]);
+  expect(await s.tipos(s.beto)).toEqual(['CLASE_EMPIEZA']);
+  expect(await s.tipos(s.ana)).toEqual([]);
+
+  // Se cierra y se cobra como cualquiera, y solo el segundo tutor cobra.
+  await s.reloj(`${f.dia}T16:30:00`);
+  const { version } = await s.estado(cita);
+  const cierre = await s.e.llamar(
+    'post',
+    `tutor/citas/${cita.id_cita}/cerrar`,
+    { version, alumnos: [pago(s.alumnos[0])] },
+    { usuario: s.beto, clave: clave() },
+  );
+  expect([cierre.status, cierre.body.data.numero_clase]).toEqual([200, suyo]);
+});
+
+it('movida a más tarde el mismo día: espera su hora nueva', async () => {
+  const cita = await sola();
+  expect((await cambiar(cita, { hora_inicio: '17:00', hora_fin: '18:30' })).status).toBe(200);
+  await s.vuelta();
+  expect(await s.estado(cita)).toMatchObject({ estado: 'PROGRAMADA', iniciada_sola: false, llegada: null });
+  await s.a(`${f.dia}T17:00:10`);
+  expect(await s.estado(cita)).toMatchObject({ estado: 'EN_CURSO', llegada: '17:00:00' });
+});
+
+it('reprogramada para otro día: la original queda sin clase ni pago', async () => {
+  const cita = await sola();
+  const manana = new Date(Date.parse(f.dia) + 86_400_000).toISOString().slice(0, 10);
+  const { status, body } = await s.actuar('agenda', cita, 'reprogramar', {
+    ...{ version: 2, fecha: manana, hora_inicio: '15:00', hora_fin: '16:30', motivo: 'El tutor no llegó' },
+  });
+  if (status !== 200 && status !== 201) throw new Error(JSON.stringify(body));
+  expect((await s.estado(cita)).estado).toBe('REPROGRAMADA');
+  expect(await clases()).toEqual([{ tutor: s.tutorAna, estado: 'ANULADA', llegada: '15:00' }]);
+  expect(await porPagar()).toBe(0);
+});
+
+it('un choque lo deja todo como estaba', async () => {
+  const cita = await sola();
+  await s.crear({
+    fecha: f.dia,
+    id_tutor: s.tutorBeto,
+    id_aula: s.aula2,
+    alumnos: [s.alumnos[1]],
+    hora_inicio: '15:30',
+  });
+  expect((await cambiar(cita, { id_tutor: s.tutorBeto })).body.error.code).toBe('CHOQUE_DE_AGENDA');
+  expect(await s.estado(cita)).toMatchObject({ estado: 'EN_CURSO', version: 2, llegada: '15:00:00' });
+});
+
+it('después de pasada su hora también se cancela, y no se vuelve a iniciar', async () => {
+  const cita = await sola();
+  await s.reloj(`${f.dia}T19:00:00`);
+  expect((await cancelar(cita)).status).toBe(200);
+  await s.vuelta();
+  expect((await s.estado(cita)).estado).toBe('CANCELADA');
+  expect(await porPagar()).toBe(0);
+});
+
+describe('Deshacer', () => {
+  it('la cancelación: vuelve a estar programada y el reloj la inicia', async () => {
+    const cita = await sola();
+    const { body } = await cancelar(cita);
+    await s.vuelta();
+    expect((await deshacer(body.data.operacion.id)).status).toBe(200);
+    expect(await s.estado(cita)).toMatchObject({ estado: 'PROGRAMADA', iniciada_sola: false, llegada: null });
+    await s.vuelta();
+    expect(await s.estado(cita)).toMatchObject({ estado: 'EN_CURSO', llegada: '15:00:00' });
+    expect((await clases()).map(({ estado }) => estado)).toEqual(['ANULADA', 'ABIERTA']);
+  });
+
+  it('un cambio que el reloj ya volvió a iniciar', async () => {
+    const cita = await sola();
+    const { body } = await cambiar(cita, { id_tutor: s.tutorBeto, id_aula: s.aula2 });
+    await s.vuelta();
+    const vuelta = await deshacer(body.data.operacion.id);
+    if (vuelta.status !== 200) throw new Error(JSON.stringify(vuelta.body));
+    expect(vuelta.body.data.citas[0]).toMatchObject({ estado: 'PROGRAMADA', tutor: { id: s.tutorAna } });
+    await s.vuelta();
+    expect((await clases()).filter(({ estado }) => estado === 'ABIERTA')).toEqual([
+      { tutor: s.tutorAna, estado: 'ABIERTA', llegada: '15:00' },
+    ]);
+  });
+});
+
+it('la que inició el tutor no se cancela, y la base tampoco lo deja', async () => {
+  const cita = await s.crear({ fecha: f.dia });
+  await s.reloj(`${f.dia}T15:00:00`);
+  await s.actuar('tutor', cita, 'iniciar', { version: 1 });
+  expect((await cancelar(cita)).status).toBe(409);
+  await expect(
+    s.e.sql(`UPDATE servicios_educativos.cita SET estado = 'PROGRAMADA', id_clase = NULL WHERE id_cita = $1`, [
+      cita.id_cita,
+    ]),
+  ).rejects.toThrow(/no puede pasar/);
+});
+
+it('registrada después como dictada conserva el número', async () => {
+  const cita = await sola();
+  const { numero: suyo } = await s.estado(cita);
+  await cambiar(cita, { hora_inicio: '15:30', hora_fin: '16:30' });
+  await s.reloj(`${f.dia}T17:00:00`);
+  const { version } = await s.estado(cita);
+  const { status, body } = await s.actuar('agenda', cita, 'registrar-dictada', {
+    ...{ version, hora_inicio_real: `${f.dia}T15:30`, hora_fin_real: `${f.dia}T16:30`, motivo_en_lugar: 'Sin señal' },
+    alumnos: [pago(s.alumnos[0], { efectivo: '70.00' })],
+  });
+  if (status !== 200) throw new Error(JSON.stringify(body));
+  expect(body.data).toMatchObject({ estado: 'POR_CONFIRMAR', numero_clase: suyo });
+});

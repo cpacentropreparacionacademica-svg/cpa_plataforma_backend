@@ -1,4 +1,5 @@
 import type { RecursoPropio } from '../../common/propiedad/recurso-propio.service';
+import { DIAS } from '../registros/dominio/sesiones';
 
 const activo = (alias: string) => `LOWER(COALESCE(${alias}.estado_registro, 'activo')) = 'activo'`;
 const nombreDe = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
@@ -49,7 +50,7 @@ export const MIS_CLASES: RecursoPropio = {
 };
 
 /** De la asistencia sale el pago: el tutor la toma ese día. Después la resuelve coordinación, como una clase. */
-const MOMENTO_ASISTENCIA = `CASE
+export const MOMENTO_ASISTENCIA = `CASE
   WHEN cc.fecha > servicios_educativos.fn_agenda_ahora()::date THEN 'FUTURA'
   WHEN servicios_educativos.fn_agenda_ahora()
        <= servicios_educativos.fn_limite_de_la_clase(cc.fecha + COALESCE(cc.hora_inicio_real, time '00:00')) THEN 'ABIERTA'
@@ -86,7 +87,6 @@ export const MIS_CLASES_CURSO: RecursoPropio = {
   orden: 'cc.fecha DESC, cc.hora_inicio_real DESC',
 };
 
-const DIAS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const DICTO_ESTE_CURSO = `EXISTS (
   SELECT 1 FROM servicios_educativos.clase_curso mia
    WHERE mia.id_curso_version = cv.id_curso_version AND mia.id_tutor = $1 AND mia.estado_registro IS NOT FALSE)`;
@@ -104,6 +104,7 @@ export const MIS_HORARIOS: RecursoPropio = {
     fecha_inicio: 'cv.fecha_inicio::text',
     fecha_fin: 'cv.fecha_fin::text',
     repeticion: 'h.repeticion',
+    cada_semanas: 'cv.cada_semanas',
     dias: `(SELECT json_agg(json_build_object('dia', d.dia, 'desde', d.desde, 'hasta', d.hasta) ORDER BY d.orden)
       FROM (VALUES ${DIAS.map((dia, i) => `(${i}, '${dia}', h.hora_inicio_${dia}::text, h.hora_fin_${dia}::text)`).join(', ')})
         AS d(orden, dia, desde, hasta) WHERE d.desde IS NOT NULL)`,

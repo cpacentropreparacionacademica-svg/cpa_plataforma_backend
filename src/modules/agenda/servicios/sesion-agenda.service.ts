@@ -16,6 +16,13 @@ export interface SesionAgenda {
   puede(permiso: string): boolean;
 }
 
+/**
+ * Quien actúa cuando no hay nadie: el reloj. Ve todo y no tiene permisos. Su «0» no se escribe en
+ * ninguna fila: lo que hace queda sin autor (`autorDe`).
+ */
+export const SISTEMA: SesionAgenda = { idPersona: '0', idTutor: null, soloLoMio: false, puede: () => false };
+export const autorDe = (sesion: SesionAgenda): string | null => (sesion === SISTEMA ? null : sesion.idPersona);
+
 @Injectable()
 export class SesionAgendaService {
   constructor(private readonly dataSource: DataSource) {}

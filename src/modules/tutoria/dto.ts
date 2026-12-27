@@ -23,6 +23,11 @@ export class MarcaAsistenciaDto {
   @IsIn(ESTADOS_ASISTENCIA, { message: `La asistencia debe ser: ${ESTADOS_ASISTENCIA.join(', ')}.` })
   estado_asistencia!: string;
 
+  /** Lo que la persona tenía a la vista; `null`, sin marcar. Sin él no se compara. */
+  @IsOptional()
+  @IsIn(ESTADOS_ASISTENCIA, { message: `La asistencia que veías debe ser: ${ESTADOS_ASISTENCIA.join(', ')}.` })
+  antes?: string | null;
+
   @IsOptional()
   @IsString()
   @MaxLength(255)

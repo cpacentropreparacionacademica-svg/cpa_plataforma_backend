@@ -20,7 +20,7 @@ Todo pasa por `MotorAgendaService.ejecutar`: una transacción con idempotencia q
 
 La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemplazan para fijar el reloj.
 
-`UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar.
+`UnionCobro` y `EstadoCitaService` son lo único que otro módulo debe usar. El reloj (`modules/avisos`) usa además `DictadoService.iniciarSola`.
 
 ## La unión con los cobros
 
@@ -29,6 +29,12 @@ La hora es `fn_agenda_ahora()`: la del servidor, en La Paz. Las pruebas la reemp
 - `registrar` llega con `origen`: `CLASE` al cerrar, corregir o registrar dictada; `FALTA` cuando nadie vino; `CANCELACION_TARDIA` al cancelar fuera de plazo.
 - `retirar` se llama al deshacer una cancelación.
 - Confirmar, observar y devolver mueven la cita con `EstadoCitaService`, dentro de la transacción del asiento. Una cita `CANCELADA` no cambia de estado: se confirma su declaración.
+
+## Inicio automático
+
+A su hora, el reloj inicia la cita con la hora programada, `iniciada_sola` y sin autor. Si el tutor salió después de su clase anterior, empieza a esa salida: no cobra dos veces el mismo rato. No la inicia si el tutor tiene otra abierta o el mes está cerrado. `NADIE_VINO` vale también para la que inició sola, con el mismo cargo.
+
+Que la iniciara el reloj no dice que se esté dando. Mientras el tutor no abra el cierre, que prueba que estuvo, coordinación puede cancelarla, editarla o reprogramarla (`InicioAutomaticoService`): la clase abierta queda anulada, sin pago, y la cita vuelve a programada con su número. Un cierre que coordinación abrió por mirar no lo impide: se descarta. Desde ahí valen las reglas de siempre y, si su hora sigue vigente, el reloj la inicia otra vez. Editarla no puede dejarla en una hora que ya pasó (`HORA_YA_PASO`): nadie la iniciaría y el tutor que sí la dio no podría cerrarla. El tutor no puede.
 
 ## Hora de fin
 
@@ -39,6 +45,19 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - Alumno: `fn_tarifa_clase`. Tutor: `fn_pago_hora_tutor`, que da su pago propio o, si está vacío, el general (`pago_tutor_general`) de la fecha de la clase. Cero es cero a propósito.
 - La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
 - Los montos son datos con vigencia. El código no tiene ninguno.
+
+## Cursos que se repiten
+
+La regla (días, cada cuántas semanas, hasta cuándo, qué fechas se saltan) vive en `curso_version` y `horarios`; cada clase es una fila de `clase_curso`. `clase_curso.fecha_regla` guarda el día que le tocaba a una clase movida sola, y `curso_version.rige_desde` desde cuándo vale la repetición: cambiar «esta y las siguientes» empieza una nueva.
+
+Qué clase responde a cada día, y qué días quedaron sin clase, se deduce de las clases que hay (`reparto.ts`). Por eso vale igual lo que se cambia desde la pantalla «Clases», que no sabe de repeticiones. La regla que no se rompe: **reenviar la repetición que da la ficha no crea, cambia ni cancela nada** (`test/etapa8/repeticion-estable.spec.ts`).
+
+- Solo se cambian las clases por venir, programadas, sin asistencia ni pago (`SE_CAMBIA`). Las demás quedan como están, también con «todas».
+- Una que ya empezó o pasó sin darse la cancela coordinación, de a una (`SE_CANCELA`): no se paga y deja de pedir asistencia.
+- El orden de los candados es: turno de la agenda, curso, clases. Un choque en una sola fecha no guarda ninguna.
+- `momento` se deduce de la hora. No depende de que alguien, o un proceso, inicie la clase.
+- La asistencia se compara con lo que la persona tenía a la vista (`antes`), y la de una clase pagada no cambia entre «con presentes» y «sin presentes» (`trg_exigir_mismos_presentes`).
+- `v_curso_por_terminar` da los cursos sin grupo siguiente, desde 7 días antes de su última clase hasta 14 después.
 
 ## Clases que nadie cerró
 

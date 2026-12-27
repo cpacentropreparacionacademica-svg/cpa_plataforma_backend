@@ -28,6 +28,12 @@ export function conContextoDePeticion(request: Request, siguiente: () => void): 
   almacen.run({ json: JSON.stringify(datos), datos }, siguiente);
 }
 
+/** Lo que hace el servidor por su cuenta: queda como hecho por el sistema, nunca por una persona. */
+export function conContextoDelSistema<T>(operacion: string, trabajo: () => Promise<T>): Promise<T> {
+  const datos: ContextoAuditoria = { operacion, usuario: 'sistema' };
+  return almacen.run({ json: JSON.stringify(datos), datos }, trabajo);
+}
+
 /** Lo llama el guard de sesión: la identidad sale de la sesión, nunca de lo que se envía. */
 export function identificarEnAuditoria(usuario: AuthUser): void {
   const actual = almacen.getStore();

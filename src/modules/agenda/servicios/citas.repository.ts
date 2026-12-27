@@ -46,10 +46,15 @@ export interface CitaFila {
   reprogramacion_motivo: string | null;
   numero: string | null;
   id_clase: string | null;
+  /** La inició el reloj, no una persona. */
+  iniciada_sola: boolean;
   alumnos: AlumnoFila[];
 }
 
-export type CitaNueva = Omit<CitaFila, 'id_cita' | 'version' | 'numero' | 'id_clase' | 'estado' | 'estado_registro'>;
+export type CitaNueva = Omit<
+  CitaFila,
+  'id_cita' | 'version' | 'numero' | 'id_clase' | 'iniciada_sola' | 'estado' | 'estado_registro'
+>;
 export interface SerieFila {
   id_serie: string;
   dias: number[];
@@ -105,7 +110,7 @@ const texto = (alias: string, columnas: string[]) =>
   columnas.map((columna) => `${alias}.${columna}::text AS ${columna}`).join(', ');
 
 const LEER = `
-  SELECT c.version_registro AS version, c.cancelacion_fuera_de_plazo, ${hora('inicio')} AS inicio, ${hora('fin')} AS fin,
+  SELECT c.version_registro AS version, c.cancelacion_fuera_de_plazo, c.iniciada_sola, ${hora('inicio')} AS inicio, ${hora('fin')} AS fin,
          ${texto('c', [
            'id_cita',
            'numero',

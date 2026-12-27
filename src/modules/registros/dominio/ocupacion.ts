@@ -96,17 +96,17 @@ export async function avisosDeFeriados({ manager }: Tarea, sesiones: Sesion[]): 
 export async function exigirGrupoNuevo(
   { manager }: Tarea,
   cuerpo: Cuerpo,
-  grupo: { producto: string; inicio: string; fin: string; turnos: Turno[]; tutor: string | null },
+  grupo: { producto: string; inicio: string; fin: string; turnos: Turno[]; tutor: string | null; cadaSemanas: number },
 ): Promise<void> {
   if (cuerpo.texto('grupo', 100)) return;
   // Los nombres de columna salen de DIAS, no de lo que llegó.
   const horas = grupo.turnos.map(
-    ({ dia }, i) => `h.hora_inicio_${dia} = $${2 * i + 5}::time AND h.hora_fin_${dia} = $${2 * i + 6}::time`,
+    ({ dia }, i) => `h.hora_inicio_${dia} = $${2 * i + 6}::time AND h.hora_fin_${dia} = $${2 * i + 7}::time`,
   );
   const iguales = (await manager.query(
     `SELECT 1 FROM servicios_educativos.curso_version cv JOIN servicios_educativos.horarios h USING (id_horario)
       WHERE cv.id_producto_educativo = $1 AND COALESCE(cv.estado_registro, true)
-        AND cv.fecha_inicio = $2 AND cv.fecha_fin = $3 AND ${horas.join(' AND ')}
+        AND cv.fecha_inicio = $2 AND cv.fecha_fin = $3 AND cv.cada_semanas = $5 AND ${horas.join(' AND ')}
         AND ($4::bigint IS NULL OR EXISTS (
           SELECT 1 FROM servicios_educativos.clase_curso cc
            WHERE cc.id_curso_version = cv.id_curso_version AND (cc.id_tutor IS NULL OR cc.id_tutor = $4)))
@@ -116,6 +116,7 @@ export async function exigirGrupoNuevo(
       grupo.inicio,
       grupo.fin,
       grupo.tutor,
+      grupo.cadaSemanas,
       ...grupo.turnos.flatMap(({ desde, hasta }) => [desde, hasta]),
     ],
   )) as unknown[];

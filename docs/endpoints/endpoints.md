@@ -843,6 +843,10 @@ Rutas bajo `/api/contabilidad/conciliacion`. Las marcadas con 🔑 exigen `Idemp
 | `GET /cuentas/:id/meses`, `/cuentas/:id/resumen?mes=2026-06`, 🔑 `POST /cuentas/:id/cerrar` | `READ` / `GESTIONAR` | Cuadre y cierre del mes |
 | 🔑 `POST /cierres/:id/reabrir` | `REABRIR` | Con `motivo`. Dirección, y nunca quien lo cerró |
 
+## Avisos
+
+Bandeja, preferencias y equipos de la propia sesión (`/api/avisos`): `docs/endpoints/avisos.md`.
+
 ## Agenda
 
 Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda` (todos, según permiso).
@@ -857,6 +861,11 @@ Dos puertas con las mismas formas: `/api/tutor` (solo lo propio) y `/api/agenda`
 | `POST citas/:id/iniciar`, `/nadie-vino`, `/cierre`, `/cerrar`, `/corregir` | Dictado. Exigen `Idempotency-Key`, salvo `/cierre` |
 | `GET` y `PUT disponibilidad`, `GET` y `POST bloqueos`, `DELETE bloqueos/:id` | Horario semanal y bloqueos |
 | Solo `/api/agenda`: `POST citas/:id/registrar-dictada`, `POST citas/:id/rebajas/resolver`, `feriados`, `GET choques-previos` | Coordinación y administración |
+| `GET cursos/sesiones/:id` | Ficha de una clase de curso: cómo se repite, quién vino y, solo en `/api/agenda`, quién debe ese curso |
+| Solo `/api/agenda`: `PUT cursos/sesiones/:id/asistencia` | Coordinación anota la asistencia de hoy o de un día anterior |
+| Solo `/api/agenda`: `POST cursos/sesiones/:id/revisar`, `/cambiar`, `/cancelar` | Mover, cambiar o cancelar una clase, las siguientes o todas (`alcance`). Las dos últimas exigen `Idempotency-Key` |
+| Solo `/api/agenda`: `POST cursos/:idCurso/repeticion/revisar`, `/repeticion` | Cambiar los días del curso, alargarlo o acortarlo. La segunda exige `Idempotency-Key` |
+| Solo `/api/agenda`: `GET cursos/por-terminar`, `POST cursos/:idCurso/no-repetir` | Cursos que terminan, con el grupo siguiente ya armado para `POST registros/curso`, o descartarlo |
 
 Cerrar otro día una `clase-por-hora` sin cita exige `atraso_motivo` y la deja marcada como atrasada.
 
