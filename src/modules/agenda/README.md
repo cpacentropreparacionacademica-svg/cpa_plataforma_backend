@@ -44,7 +44,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 
 - Alumno: `fn_tarifa_clase`. Tutor: `fn_pago_hora_tutor`, que da su pago propio o, si está vacío, el general (`pago_tutor_general`) de la fecha de la clase. Cero es cero a propósito.
 - La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
-- Se puede elegir solo el tema: la 112 dio a cada uno su fila con subtema `General`. Un tema creado después la necesita también.
+- Se puede elegir solo el tema: cada uno tiene su fila con subtema `General`. La 112 se la dio a los que había; la 111 se la da a los que se crean, se reactivan o cambian de nombre.
 - La tarifa es de la materia, no del tema: elegir otro tema ni busca otra tarifa ni vuelve a calcular el precio guardado.
 - Los montos son datos con vigencia. El código no tiene ninguno.
 

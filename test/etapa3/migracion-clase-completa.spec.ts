@@ -106,7 +106,7 @@ describe('Migraciones 110 a 113', () => {
     expect([segunda.status, /^RUN/m.test(segunda.stdout)]).toEqual([0, false]);
     await e.sql(`DELETE FROM infraestructura.schema_migrations WHERE filename ~ '^11[0-3]_'`);
     const otra = migrar();
-    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, 3]);
+    expect([otra.status, otra.stdout.match(/^RUN/gm)?.length]).toEqual([0, 4]);
     expect(await e.sql(FORMA)).toEqual(forma);
     expect(await e.sql(ARBOL)).toEqual(filas);
   });
