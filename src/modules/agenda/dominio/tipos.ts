@@ -10,10 +10,12 @@ export type EstadoCita =
 
 export type AlcanceSerie = 'ESTA' | 'SIGUIENTES' | 'TODAS';
 
-/** Repetición semanal; 1 = lunes. */
+/** Cómo se repite una clase; 1 = lunes. Termina en `termina` o, como antes, en `hasta`. */
 export interface Repeticion {
   dias: number[];
-  hasta: string;
+  cada_semanas?: number;
+  hasta?: string;
+  termina?: { fecha?: string | null; tras?: number | null } | null;
   excepto?: string[];
 }
 

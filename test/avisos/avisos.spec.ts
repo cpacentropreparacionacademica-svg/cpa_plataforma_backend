@@ -114,7 +114,10 @@ it('cancelada o pasada a otro tutor: deja de verse', async () => {
   );
   if (status !== 200) throw new Error(JSON.stringify(body));
   await s.a(`${dia}T17:51:00`);
-  expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([[], ['CLASE_PRONTO']]);
+  expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([
+    ['CLASE_QUITADA'],
+    ['CLASE_ASIGNADA', 'CLASE_PRONTO'],
+  ]);
 });
 
 it('sin cerrar: 15 minutos después avisa a los dos; al día siguiente, solo a coordinación', async () => {

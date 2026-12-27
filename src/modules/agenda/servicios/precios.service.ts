@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { regla } from '../agenda.errores';
 import { aImporte, porcentajeDe, porTiempo } from '../dominio/dinero';
 import type { Plan, Reglas } from '../dominio/tipos';
+import type { MismaMateria, Movimiento } from './cita-plan';
 import type { AlumnoFila } from './citas.repository';
 import type { Db } from './sesion-agenda.service';
 
@@ -53,6 +54,19 @@ export class PreciosService {
         precio_si_falta: aImporte(porcentajeDe(precio, (reglas.get(plan.fecha) as Reglas).porcentaje_cobro_tardio)),
       };
     };
+  }
+
+  /** El precio es de la materia: cambiar solo el tema no lo vuelve a calcular. */
+  async mismaMateria(db: Db, pasos: Movimiento[]): Promise<MismaMateria> {
+    const ids = pasos.flatMap(({ previo: { idMateria: a }, plan: { idMateria: b } }) => (a === b ? [] : [a, b]));
+    const filas = ids.length
+      ? ((await db.query(
+          `SELECT id_tree::text AS id, nombre FROM servicios_educativos.materia_tree WHERE id_tree = ANY ($1::bigint[])`,
+          [[...new Set(ids)]],
+        )) as Array<{ id: string; nombre: string }>)
+      : [];
+    const nombres = new Map(filas.map(({ id, nombre }) => [id, nombre]));
+    return (a, b) => a === b || (nombres.has(a) && nombres.get(a) === nombres.get(b));
   }
 
   /**

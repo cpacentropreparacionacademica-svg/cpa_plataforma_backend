@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { describir, DIAS } from '../../registros/dominio/sesiones';
 import type { EstadoCita } from '../dominio/tipos';
 import { llaveDeSaldo, UnionCobro } from '../union-cobro';
 import { noEncontrado } from '../agenda.errores';
+import type { SerieFila } from './citas.repository';
 import type { Db, SesionAgenda } from './sesion-agenda.service';
 
 export interface Referencia {
@@ -18,8 +20,10 @@ export interface Fila {
   hora_fin: string;
   tutor: Referencia;
   aula: Referencia;
-  materia: Referencia;
+  /** `General` llega como nulo. */
+  materia: Referencia & { tema: string | null; subtema: string | null };
   motivo: string;
+  nota: string | null;
   alumnos: Array<
     Referencia & {
       precio: string;
@@ -37,7 +41,7 @@ export interface Fila {
   iniciada_sola: boolean;
   correccion_fin: object | null;
   pago_tutor_cargo: string | null;
-  serie: object | null;
+  serie: (Omit<SerieFila, 'termina_tras'> & Record<string, unknown> & { tras: number | null }) | null;
   cancelacion: object | null;
   atraso: object | null;
   inicio_por: object | null;
@@ -111,10 +115,11 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        to_char(c.inicio, 'YYYY-MM-DD') AS fecha, to_char(c.inicio, 'HH24:MI') AS hora_inicio, to_char(c.fin, 'HH24:MI') AS hora_fin,
        json_build_object('id', c.id_tutor::text, 'nombre', ${nombre('pt')}) AS tutor,
        json_build_object('id', c.id_aula::text, 'nombre', aula.nombre) AS aula,
-       json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre) AS materia,
-       c.motivo,
+       json_build_object('id', c.id_materia_tree::text, 'nombre', m.nombre, 'tema', NULLIF(m.tema, 'General'),
+         'subtema', NULLIF(m.subtema, 'General')) AS materia,
+       c.motivo, c.nota,
        CASE WHEN es.total - (c.estado = 'PROGRAMADA' AND c.inicio > ahora.t)::int > 0 THEN json_build_object(
-         'id_serie', s.id_serie::text, 'dias', s.dias, 'hasta', s.hasta,
+         'id_serie', s.id_serie::text, 'dias', s.dias, 'hasta', s.hasta, 'cada_semanas', s.cada_semanas, 'tras', s.termina_tras,
          'programadas_desde_esta', es.desde_esta + (c.estado = 'PROGRAMADA' AND c.inicio <= ahora.t)::int,
          'programadas_total', es.total + (c.estado = 'PROGRAMADA' AND c.inicio <= ahora.t)::int) END AS serie,
        COALESCE(alumnos.lista, '[]') AS alumnos,
@@ -201,6 +206,18 @@ export function accionesDe(
     .map(([accion]) => accion);
 }
 
+/** La repetición como la dice un curso. `dias` y `hasta` siguen como antes. */
+function serieVista({ serie, hora_inicio: desde, hora_fin: hasta }: Pick<Fila, 'serie' | 'hora_inicio' | 'hora_fin'>) {
+  if (!serie) return null;
+  const { tras, ...suya } = serie;
+  const turnos = suya.dias.map((dia) => ({ dia: DIAS[dia - 1], desde, hasta }));
+  return {
+    ...suya,
+    termina: tras ? { tras } : { fecha: suya.hasta },
+    texto: describir({ turnos, cadaSemanas: suya.cada_semanas, fin: suya.hasta, tras }),
+  };
+}
+
 @Injectable()
 export class CitasLectura {
   constructor(private readonly union: UnionCobro) {}
@@ -227,8 +244,11 @@ export class CitasLectura {
       this.union.saldos(db, deCadaCita),
       this.union.saldosAFavor(db, deCadaCita),
     ]);
+    const coordina = [`${CITA}.UPDATE`, `${CITA}.DICTAR_POR_TUTOR`].some((permiso) => sesion.puede(permiso));
     return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado, ...cita }) => ({
       ...cita,
+      nota: coordina || id_tutor === sesion.idTutor ? cita.nota : null,
+      serie: serieVista(cita),
       acciones: accionesDe(sesion, {
         ...cita,
         ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado },

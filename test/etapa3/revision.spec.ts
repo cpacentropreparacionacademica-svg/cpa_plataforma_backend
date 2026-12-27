@@ -118,7 +118,7 @@ describe('Lo que encontró la revisión', () => {
       ).toEqual([]);
     });
 
-    it('dos tarifas de la misma materia desde el mismo día: gana la del tema elegido, siempre la misma', async () => {
+    it('dos tarifas de la misma materia desde el mismo día: gana la general, se elija el tema que se elija', async () => {
       const [general] = await s.e.sql(`SELECT nombre FROM servicios_educativos.materia_tree WHERE id_tree = $1`, [
         s.materia,
       ]);
@@ -136,7 +136,7 @@ describe('Lo que encontró la revisión', () => {
       const precio = async (materia: string, hora: string) =>
         (await s.crear({ id_materia: materia, hora_inicio: `${hora}:00`, hora_fin: `${Number(hora) + 1}:00` }))
           .precio_alumno;
-      expect([await precio(s.materia, '10'), await precio(tema.id_tree, '12')]).toEqual(['80.00', '90.00']);
+      expect([await precio(s.materia, '10'), await precio(tema.id_tree, '12')]).toEqual(['80.00', '80.00']);
     });
 
     it('estirar toda la serie respeta la hora propia de cada excepción', async () => {

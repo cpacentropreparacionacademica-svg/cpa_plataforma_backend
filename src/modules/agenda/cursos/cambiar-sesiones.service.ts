@@ -5,6 +5,7 @@ import { correrDia, siguenJuntos } from '../../registros/dominio/sesiones';
 import { falta, noEncontrado, regla, sinTransicion, versionVieja } from '../agenda.errores';
 import { aHora, aMinutos, diasEntre, sumarDias } from '../dominio/fechas';
 import { AHORA } from '../servicios/citas.lectura';
+import { AvisosTutorService } from '../servicios/avisos-tutor.service';
 import { MotorAgendaService, Turno } from '../servicios/motor-agenda.service';
 import { PedidoService } from '../servicios/pedido.service';
 import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
@@ -48,6 +49,7 @@ export class CambiarSesionesService {
     private readonly pedidos: PedidoService,
     private readonly choques: ChoquesDeCursoService,
     private readonly lectura: SesionCursoLectura,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   /** Lo mismo que cambiar, sin guardar. */
@@ -72,6 +74,12 @@ export class CambiarSesionesService {
       if (cambian.length && (corre.dias || corre.inicio || corre.fin)) {
         await this.ajustarRegla(turno, tomada, alcance === 'ESTA' ? null : corre, cambian);
       }
+      const antes = new Map(tomada.alcanzadas.map((una) => [una.id, una]));
+      await this.avisos.avisar(
+        turno,
+        'SESION',
+        cambian.map((una) => ({ antes: ladoDe(antes.get(una.id) as SesionFila), despues: ladoDe(una) })),
+      );
       if (cuerpo.motivo) await anotarMotivo(manager, id, { motivo: cuerpo.motivo, alcance, clases: cambian.length });
       return { total: cambian.length, sesion: await this.lectura.una(manager, sesion, id) };
     });
@@ -264,6 +272,7 @@ function mover(una: SesionFila, corre: Corrimiento, cambios: CambiosSesionDto, s
   };
 }
 
+const ladoDe = ({ id, idTutor, fecha, desde }: SesionFila) => ({ id, tutor: idTutor, inicio: `${fecha}T${desde}` });
 const ocupaDistinto = (a: SesionFila, b: SesionFila) =>
   a.fecha !== b.fecha || a.desde !== b.desde || a.hasta !== b.hasta || a.idTutor !== b.idTutor || a.idAula !== b.idAula;
 const distinta = (a: SesionFila, b: SesionFila) => ocupaDistinto(a, b) || a.modalidad !== b.modalidad;
