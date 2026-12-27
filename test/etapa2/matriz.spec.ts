@@ -15,6 +15,7 @@ const rutas = rutasDe(AppModule);
 const SOLO_SESION = [
   'delete onboarding/tutoriales/progreso',
   'delete onboarding/tutoriales/progreso/:tutorialId',
+  'get auth/privateAuth/equipos',
   'get auth/privateAuth/me',
   'get auth/privateAuth/menu',
   'get avisos',
@@ -23,6 +24,8 @@ const SOLO_SESION = [
   'get catalogos/opciones',
   'get onboarding/tutoriales/progreso',
   'post auth/privateAuth/change-password',
+  'post auth/privateAuth/equipos',
+  'post auth/privateAuth/equipos/:id/quitar',
   'post auth/privateAuth/logout',
   'post auth/privateAuth/me',
   'post auth/privateAuth/refresh-session',

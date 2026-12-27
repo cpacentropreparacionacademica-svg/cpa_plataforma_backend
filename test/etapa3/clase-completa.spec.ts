@@ -194,6 +194,16 @@ describe('Tema, nota, precio por alumno y repetición', () => {
       expect(primera.alumnos[0]).toMatchObject({ total_acordado: '105.00', descuento: null });
     });
 
+    it('dos personas acuerdan otro precio a la vez: queda uno solo, entero', async () => {
+      const cita = await s.crear();
+      const respuestas = await Promise.all(
+        ['100', '95', '90'].map((total) => cambiar(cita, { acuerdos: [acuerdo(total)] })),
+      );
+      expect(respuestas.map(({ status }) => status).sort()).toEqual([200, 409, 409]);
+      const gano = respuestas.find(({ status }) => status === 200)?.body.data.citas[0].alumnos[0].total_acordado;
+      expect((await ver(cita.id_cita)).alumnos[0].total_acordado).toBe(gano);
+    });
+
     it('si la clase se acorta, el acuerdo nuevo vale sobre el precio nuevo', async () => {
       const cita = await s.crear({ acuerdos: [acuerdo('40')] });
       const corta = { hora_fin: '15:45' };

@@ -24,6 +24,8 @@ La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlac
 | `FALTA_ASISTENCIA` | 15 minutos después de una clase de curso con matriculados y sin asistencia | Tutor y coordinación |
 | `FALTA_CERRAR`     | 15 minutos después de una clase por hora que sigue abierta                 | Tutor y coordinación |
 | `CURSO_TERMINA`    | Desde 7 días antes de la última clase, entre las 08:00 y las 20:00         | Coordinación         |
+| `CLASE_ASIGNADA`   | Al pasarle una o varias clases, o al volver a él                           | Tutor que la recibe  |
+| `CLASE_QUITADA`    | Al pasar sus clases a otra persona                                         | Tutor que la deja    |
 | `PRUEBA`           | Al pedirlo                                                                 | Quien lo pide        |
 
 Coordinación es quien puede iniciar o cerrar en lugar del tutor (`SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR`). Quien es tutor y coordina recibe uno solo. Varias clases a la misma hora son un solo aviso.
