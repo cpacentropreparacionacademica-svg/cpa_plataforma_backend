@@ -17,7 +17,7 @@ import { RevisionCobrosService } from './caja/revision-cobros.service';
 import { CastigosService } from './castigos/castigos.service';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { RESPALDO_AL_ANULAR } from './deudas/saldo-respaldado';
-import { citaDe } from './declaraciones/confirmacion.reglas';
+import { citaDe, exigirQueSeCorrija } from './declaraciones/confirmacion.reglas';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
@@ -209,13 +209,13 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   /** El tutor también: mientras se prepara su liquidación, ninguna de sus clases deja de estar confirmada. */
   private async bloquearDeclaracion(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
-    await this.tomarTurno(manager);
-    const { alumnos, tutor } = await this.declaraciones.fila(manager, id);
+    const fila = await this.declaraciones.fila(manager, id);
+    const ids = fila.alumnos.map((alumno) => alumno.id);
     await manager.query(`SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = $1 FOR UPDATE`, [id]);
-    const ids = alumnos.map((alumno) => alumno.id);
     exigirNoSerAlumno(idPersona, ids);
     await bloquearAlumnos(manager, ids);
-    if (tutor) await this.bloquearAjeno(manager, tutor.id, idPersona);
+    if (fila.tutor) await this.bloquearAjeno(manager, fila.tutor.id, idPersona);
+    await exigirQueSeCorrija(manager, fila);
   }
 
   private async bloquearAlumnoAjeno(manager: EntityManager, idAlumno: string, idPersona?: string): Promise<void> {

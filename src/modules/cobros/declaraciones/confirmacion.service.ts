@@ -20,7 +20,14 @@ import { lineasDeDeclaracion } from '../dominio/asiento-declaracion';
 import { conPartidas, elegirSaldoAFavor, juntarSaldos, SaldoElegido } from '../deudas/saldo-a-favor';
 import { ReservasService } from '../paquetes/reservas.service';
 import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
-import { alumnosDe, citaDe, fechaConAnticipo, glosaDe, motivoDeDiferencia } from './confirmacion.reglas';
+import {
+  alumnosDe,
+  citaDe,
+  exigirQueSeCorrija,
+  fechaConAnticipo,
+  glosaDe,
+  motivoDeDiferencia,
+} from './confirmacion.reglas';
 import { claveDeAnticipo, cubrirConLoPagado } from './pagado-en-caja';
 import type { ConfirmarDto, ConfirmarVariasDto, ContarDto, ObservarDto } from './bandeja.dto';
 import {
@@ -70,8 +77,7 @@ export class ConfirmacionService {
     exigirClave(solicitud);
     return this.ejecutar('observar', solicitud, { id, ...cuerpo }, async (manager) => {
       const fila = await this.tomar(manager, sesion, id, cuerpo.version_fila);
-      // Con el mes cerrado el tutor ya no podría corregirla: quedaría observada para siempre.
-      await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fila.fecha]);
+      await exigirQueSeCorrija(manager, fila);
       const contado = this.contado(fila, cuerpo);
       const cita = citaDe(fila);
       if (cita) await this.citas.observar(manager, cita, sesion.idPersona, cuerpo.motivo);

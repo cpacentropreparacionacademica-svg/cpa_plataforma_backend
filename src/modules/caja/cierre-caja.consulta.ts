@@ -1,3 +1,5 @@
+import { YA_NO_PUEDE } from '../../common/permisos/permisos-efectivos';
+
 export const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
 export const nombre = (alias: string) => `NULLIF(CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos), '')`;
 
@@ -17,9 +19,8 @@ export const DESDE_CIERRE = `contabilidad.cierre_caja c
 
 export const REQUIERE_REVISION = `(c.estado = 'CERRADO' OR (c.estado = 'REVISADO' AND pos.cantidad <> c.posteriores_revisados))`;
 
-/** Ya no puede entrar a cerrar su caja. */
-export const DE_BAJA = (persona: string) => `NOT EXISTS (SELECT 1 FROM persona.persona_usuario pu
-   WHERE pu.id_persona = ${persona} AND lower(COALESCE(pu.estado_registro, 'activo')) = 'activo')`;
+/** Se fue, o ya no cierra cajas. */
+export const DE_BAJA = (persona: string) => YA_NO_PUEDE(persona, 'CAJA.MI_CIERRE.CERRAR');
 
 /** Efectivo con que se pagó una compra o una deuda, y el que volvió al anularla. */
 const SALIDAS = `('SALIDA', 'DEVOLUCION')`;

@@ -7,7 +7,7 @@ import { guardarLineas } from '../declaraciones/guardar-lineas';
 import { otraVersion } from '../declaraciones/otra-version';
 import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
-import { cobrarMatriculaEnCaja, deshacerEnCaja } from '../paquetes/caja-paquetes';
+import { cobrarMatriculaEnCaja, corregirEnCaja, deshacerEnCaja } from '../paquetes/caja-paquetes';
 import type { SalidaPedida } from '../paquetes/salida-de-caja';
 import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
 
@@ -112,7 +112,6 @@ export class CobroMatriculaService {
     )) as Array<{ efectivo: string; qr: string }>;
     const hoy = await hoyDe(manager);
     const cambia = antes.efectivo !== linea.efectivo || antes.qr !== linea.qr;
-    if (cambia) await deshacerEnCaja(manager, cobro.id, { fecha: hoy, idPersona }, 'id_declaracion');
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'POR_CONFIRMAR', version = version + 1, declarada_por = $2, declarada_motivo = $3, observacion = NULL,
@@ -122,7 +121,7 @@ export class CobroMatriculaService {
     );
     await guardarLineas(manager, cobro.id, cobro.version + 1, [linea]);
     await this.asignarQr(manager, cobro.numero, idPersona, linea, pago);
-    if (cambia) await cobrarMatriculaEnCaja(manager, cobro.id, hoy, idPersona);
+    if (cambia) await corregirEnCaja(manager, cobro.id, { fecha: hoy, idPersona }, 'id_declaracion');
   }
 
   /** Aprobado es descuento; rechazado, deuda del alumno. */

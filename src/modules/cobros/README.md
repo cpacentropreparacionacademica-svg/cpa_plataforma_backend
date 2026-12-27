@@ -156,3 +156,13 @@ SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0)::numeric(14,2) AS 
 ## Por confirmar con el contador
 
 Las cuentas con `por_confirmar` en `configuracion_cuenta_operativa` y la vigencia de los paquetes (`agenda_regla.vigencia_paquete_dias`). No se calcula ningún impuesto.
+
+## Cuando quien cobró ya no está
+
+- Su cobro observado lo corrige contabilidad, con motivo, y el check lo da una tercera persona.
+- Al corregir cuánto se cobró no sale dinero (`corregirEnCaja`): el cambio entra hoy en la caja de quien cobró, lo corrija quien lo corrija. Si ya no tiene caja, la diferencia queda sin caja y su último cierre no cambia.
+
+## Un cobro de un mes que ya cerró
+
+- Un cobro de caja o una matrícula se corrige igual y se asienta con fecha de un mes abierto.
+- Una clase no: el tutor no puede corregir la de un mes cerrado. Por eso no se observa, no se devuelve y no se revierte su asiento; si hace falta, dirección reabre el mes.

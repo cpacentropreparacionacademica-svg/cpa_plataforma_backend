@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { YA_NO_PUEDE } from '../../../common/permisos/permisos-efectivos';
 import { exigirFecha } from '../../../common/utils/fecha-negocio.util';
 import { parametro } from '../../agenda/agenda.errores';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
@@ -48,6 +49,8 @@ export interface CobroFila {
   cobrado_por: { id: string; nombre: string };
   /** Todos los que lo registraron o corrigieron: ninguno puede revisarlo. */
   cobradores: string[];
+  /** Quien lo cobró se fue o ya no cobra: lo observado lo corrige contabilidad. */
+  cobrador_de_baja: boolean;
   tienda: { id: string; nombre: string } | null;
   alumno: { id: string; nombre: string } | null;
   estado: EstadoCobro;
@@ -79,6 +82,7 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   json_build_object('id', c.id_usuario_creador::text, 'nombre', ${nombreDe('u')}) AS cobrado_por,
   (SELECT json_agg(DISTINCT e.id_usuario::text) FROM contabilidad.cobro_caja_evento e
     WHERE e.id_cobro = c.id_cobro AND e.tipo IN ('REGISTRADO', 'CORREGIDO')) AS cobradores,
+  ${YA_NO_PUEDE('c.id_usuario_creador', 'CAJA.COBRO.REGISTRAR')} AS cobrador_de_baja,
   CASE WHEN t.id_tienda IS NOT NULL THEN json_build_object('id', t.id_tienda::text, 'nombre', t.nombre) END AS tienda,
   CASE WHEN c.id_estudiante IS NOT NULL THEN json_build_object('id', c.id_estudiante::text, 'nombre', ${nombreDe('a')}) END AS alumno,
   c.estado, c.version, c.version_registro AS version_fila, c.total::text, c.efectivo::text, c.vuelto::text, c.qr::text, c.referencia_qr,
@@ -214,7 +218,13 @@ export class CobroLectura {
 /** Los servicios lo vuelven a exigir. */
 export function accionesDeCobro(
   sesion: SesionCobros,
-  { estado, cobrado_por, cobradores, alumno }: Pick<CobroFila, 'estado' | 'cobrado_por' | 'cobradores' | 'alumno'>,
+  {
+    estado,
+    cobrado_por,
+    cobradores,
+    cobrador_de_baja,
+    alumno,
+  }: Pick<CobroFila, 'estado' | 'cobrado_por' | 'cobradores' | 'cobrador_de_baja' | 'alumno'>,
 ): string[] {
   const abierto = estado === 'POR_REVISAR' || estado === 'OBSERVADO';
   const ajeno = alumno?.id !== sesion.idPersona;
@@ -226,7 +236,7 @@ export function accionesDeCobro(
     [
       ['REVISAR', revisa],
       ['OBSERVAR', revisa],
-      ['CORREGIR', abierto && suyo],
+      ['CORREGIR', (abierto && suyo) || (estado === 'OBSERVADO' && cobrador_de_baja && sesion.revisa && ajeno)],
       ['ANULAR', ajeno && anula],
     ] as Array<[string, boolean]>
   )

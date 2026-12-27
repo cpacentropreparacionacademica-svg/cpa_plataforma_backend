@@ -8,6 +8,7 @@ import {
   conflicto,
   exigirClave,
   exigirNoSerAlumno,
+  falta,
   fechaDeDocumento,
   hoyDe,
   noEncontrado,
@@ -19,7 +20,7 @@ import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { conRespaldo } from '../deudas/saldo-respaldado';
 import { cuadrarPago, Pago, repartirDebe } from '../dominio/pago-de-cobro';
 import { asignarQr } from '../pagos-qr/reparto-qr';
-import { cobrarCobroEnCaja, deshacerEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
+import { cobrarCobroEnCaja, corregirEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
 import { exigirSinRepetir } from '../posible-repetido';
 import { CobroAsientoService, deudasDe } from './cobro-asiento.service';
 import type { CobroCajaDto, CorregirCobroDto } from './cobro.dto';
@@ -147,13 +148,16 @@ export class CobroCajaService {
     const { idPersona } = sesion;
     return this.idempotencia.ejecutar('cobro.corregir', solicitud, { id, ...cuerpo }, async (manager) => {
       const previa = await this.lectura.fila(manager, id);
-      if (previa.cobrado_por.id !== idPersona) throw noEncontrado('No se encontró el cobro.');
+      const suyo = previa.cobrado_por.id === idPersona;
+      if (!suyo && !(sesion.revisa && previa.cobrador_de_baja)) throw noEncontrado('No se encontró el cobro.');
+      if (!suyo && !cuerpo.motivo?.trim())
+        throw falta('motivo', 'Escribe qué se corrigió en el cobro de otra persona.');
       await this.tomarTurno(manager, cuerpo);
       const antes = await this.escritura.bloquear(manager, id);
       if (antes.version_fila !== cuerpo.version_fila) {
         throw versionDeFila(await this.lectura.recibo(manager, sesion, id));
       }
-      if (antes.estado !== 'POR_REVISAR' && antes.estado !== 'OBSERVADO') {
+      if (antes.estado !== 'OBSERVADO' && !(suyo && antes.estado === 'POR_REVISAR')) {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${antes.numero} ya no se puede corregir.`);
       }
       this.exigirLoMismo(antes, cuerpo);
@@ -185,8 +189,7 @@ export class CobroCajaService {
     ]);
     // La caja del día en que se cobró puede estar cerrada: el cambio entra hoy.
     if (pago.efectivo !== aCentavos(antes.efectivo) || pago.qr !== aCentavos(antes.qr)) {
-      await deshacerEnCaja(manager, id, { fecha: hoy, idPersona }, 'id_cobro');
-      await cobrarCobroEnCaja(manager, id, hoy, idPersona);
+      await corregirEnCaja(manager, id, { fecha: hoy, idPersona }, 'id_cobro');
     }
   }
 

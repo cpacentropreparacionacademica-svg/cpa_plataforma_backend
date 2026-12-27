@@ -20,7 +20,7 @@ import {
 import { exigirQuedaAFavor, referenciaDeQr } from '../dominio/cuadre';
 import { exigirSinRepetir } from '../posible-repetido';
 import { asignarQr } from '../pagos-qr/reparto-qr';
-import { cobrarEnCaja, deshacerEnCaja, tiendaDeQuienVende } from './caja-paquetes';
+import { cobrarEnCaja, corregirEnCaja, tiendaDeQuienVende } from './caja-paquetes';
 import type { CorregirPaqueteDto, PagoPaqueteDto, VenderPaqueteDto } from './paquetes.dto';
 import { PaquetesLectura } from './paquetes.lectura';
 import { exigirSinCobro, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
@@ -117,7 +117,6 @@ export class VentaPaquetesService {
       ]);
       const hoy = await hoyDe(manager);
       const cambia = pago.efectivo !== aCentavos(fila.efectivo) || pago.qr !== aCentavos(fila.qr);
-      if (cambia) await deshacerEnCaja(manager, id, { fecha: hoy, idPersona });
       await manager.query(
         `UPDATE contabilidad.paquete_alumno SET efectivo = $2, qr = $3, referencia_qr = $4, debe = $5, id_usuario_modificacion = $6, queda_a_favor = $7
           WHERE id_paquete_alumno = $1`,
@@ -126,7 +125,7 @@ export class VentaPaquetesService {
           aImporte(pago.queda),
         ],
       );
-      if (cambia) await cobrarEnCaja(manager, id, hoy, idPersona);
+      if (cambia) await corregirEnCaja(manager, id, { fecha: hoy, idPersona }, 'id_paquete_alumno');
       await manager.query(
         `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, fecha, motivo, id_usuario)
          VALUES ($1, 'CORRECCION', 0, $2, $3, $4)`,

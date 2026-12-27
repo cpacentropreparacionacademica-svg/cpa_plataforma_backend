@@ -20,6 +20,14 @@ export const glosaDe = ({ numero, numero_clase, materia, curso, fecha }: Declara
     .join(' · ')
     .slice(0, 300);
 
+/**
+ * Con el mes cerrado el tutor ya no puede corregir su clase: observada o devuelta, se quedaría así. Una matrícula sí se
+ * corrige, y se asienta con fecha de hoy.
+ */
+export async function exigirQueSeCorrija(manager: EntityManager, { origen, fecha }: DeclaracionFila) {
+  if (origen !== 'MATRICULA') await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [fecha]);
+}
+
 /** La de la clase o la matrícula. Otra solo se admite después, para no reabrir un periodo que ya se cerró. */
 export async function fechaContable(
   manager: EntityManager,
