@@ -12,11 +12,14 @@
 --   * El anticipo de una clase es del alumno. Si la clase se cancela, él se retira o la clase se cobra
 --     de otra manera, vuelve a estar libre como cualquier saldo a favor.
 --   * La clase usa primero su propio anticipo, aunque se haya pagado después de dictarla.
+--   * Mientras una clase o un alumno no están, su anticipo se puede gastar en otra cosa. Si vuelven, por
+--     el camino que sea, se reengancha solo lo que de verdad sigue libre; el resto queda por pagar.
 --
 -- Datos: no cambia nada; sin cobros por revisar todo da lo mismo que antes. Idempotente.
 
 SELECT infraestructura.fn_bloquear_para_migrar(ARRAY['contabilidad.partida_abierta', 'contabilidad.cobro_caja',
-  'contabilidad.cobro_caja_renglon', 'contabilidad.rebaja_deuda'], 'ACCESS EXCLUSIVE');
+  'contabilidad.cobro_caja_renglon', 'contabilidad.rebaja_deuda', 'servicios_educativos.cita', 'servicios_educativos.cita_estudiante'],
+  'ACCESS EXCLUSIVE');
 
 -- ── La deuda ─────────────────────────────────────────────────────────────────────────────
 
@@ -59,15 +62,27 @@ RETURNS bigint LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
      WHERE c.estado_registro = 'Activo' AND k.paso < 100)
   SELECT id_cita FROM cadena ORDER BY paso DESC, id_cita DESC LIMIT 1
 $fn$;
+-- Lo que ya no se pudo reenganchar cuando la clase o el alumno volvieron: se había gastado en otra cosa.
+CREATE TABLE IF NOT EXISTS contabilidad.anticipo_gastado (
+  id_renglon bigint PRIMARY KEY REFERENCES contabilidad.cobro_caja_renglon (id_renglon),
+  importe    numeric(12,2) NOT NULL CHECK (importe >= 0),
+  momento    timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+COMMENT ON TABLE contabilidad.anticipo_gastado IS
+  'De lo pagado por adelantado para una clase, lo que se gastó mientras ella o el alumno no estaban. Lo escribe la base al volver.';
+DO $do$ BEGIN PERFORM seguridad.fn_auditar_tabla('contabilidad.anticipo_gastado'::regclass); END $do$;
+
 -- Anticipos vivos de clases que siguen abiertas para ese alumno. `revisado`: ya está en su cuenta.
 CREATE OR REPLACE VIEW contabilidad.v_anticipo_de_clase AS
-SELECT c.id_estudiante, i.id_cita, r.importe, c.estado = 'REVISADO' AS revisado, c.fecha_contable, c.id_transaccion, c.numero
+SELECT c.id_estudiante, i.id_cita, (r.importe - COALESCE(g.importe, 0))::numeric(12,2) AS importe, c.estado = 'REVISADO' AS revisado, c.fecha_contable,
+       c.id_transaccion, c.numero, r.id_renglon
   FROM contabilidad.cobro_caja_renglon r
   JOIN contabilidad.cobro_caja c USING (id_cobro, version)
   JOIN servicios_educativos.cita o ON o.id_cita = r.id_cita
   JOIN servicios_educativos.cita i ON i.id_cita = CASE o.estado WHEN 'REPROGRAMADA' THEN contabilidad.fn_cita_que_sigue(o.id_cita) ELSE o.id_cita END
   JOIN servicios_educativos.cita_estudiante a ON a.id_cita = i.id_cita AND a.id_estudiante = c.id_estudiante
- WHERE r.tipo = 'CLASE' AND c.estado <> 'ANULADO' AND i.estado NOT IN ('CANCELADA', 'REPROGRAMADA', 'CONFIRMADA')
+  LEFT JOIN contabilidad.anticipo_gastado g ON g.id_renglon = r.id_renglon
+ WHERE r.tipo = 'CLASE' AND r.importe > COALESCE(g.importe, 0) AND c.estado <> 'ANULADO' AND i.estado NOT IN ('CANCELADA', 'REPROGRAMADA', 'CONFIRMADA')
    AND i.estado_registro = 'Activo' AND a.estado <> 'RETIRADO';
 COMMENT ON VIEW contabilidad.v_anticipo_de_clase IS 'Lo pagado por adelantado para una clase que todavía no se cobró. Queda apartado para ella.';
 
@@ -112,20 +127,98 @@ $fn$;
 DROP FUNCTION IF EXISTS contabilidad.fn_elegir_saldo_a_favor(bigint, date, numeric);
 CREATE OR REPLACE FUNCTION contabilidad.fn_elegir_saldo_a_favor(p_estudiante bigint, p_fecha date, p_importe numeric, p_cita bigint DEFAULT NULL)
 RETURNS TABLE (id_partida bigint, importe numeric, en_deuda boolean) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
-  WITH disponibles AS (
-    SELECT p.id_partida, p.fecha, p.en_deuda, p.disponible - COALESCE(a.de_otras, 0) AS disponible,
-           CASE WHEN a.propio THEN 0 WHEN a.propio IS NULL THEN 1 ELSE 2 END AS turno
+  WITH partidas AS (
+    SELECT p.*, COALESCE(a.propio, false) AS propio, CASE WHEN a.propio THEN 0 WHEN a.propio IS NULL THEN 1 ELSE 2 END AS turno,
+           -- Un cobro deja una partida por anticipo, pero es un solo dinero: lo de otras clases se resta una vez.
+           SUM(p.disponible) OVER (PARTITION BY p.id_transaccion) - COALESCE(a.de_otras, 0) AS libre,
+           SUM(p.disponible) OVER (PARTITION BY p.id_transaccion ORDER BY p.id_partida DESC) - p.disponible AS previas
       FROM contabilidad.fn_partidas_a_favor(p_estudiante) p
       -- Primero el anticipo de esta clase; lo pagado por adelantado para otra no se toca.
       LEFT JOIN LATERAL (SELECT bool_or(v.id_cita IS NOT DISTINCT FROM p_cita) AS propio,
                                 SUM(v.importe) FILTER (WHERE v.id_cita IS DISTINCT FROM p_cita) AS de_otras FROM contabilidad.v_anticipo_de_clase v
-                          WHERE v.id_estudiante = p_estudiante AND v.id_transaccion = p.id_transaccion) a ON true
-     WHERE (p.fecha <= p_fecha OR a.propio) AND p.disponible > COALESCE(a.de_otras, 0))
+                          WHERE v.id_estudiante = p_estudiante AND v.id_transaccion = p.id_transaccion) a ON true),
+  disponibles AS (
+    SELECT id_partida, fecha, en_deuda, turno, LEAST(disponible, libre - previas) AS disponible FROM partidas
+     WHERE (fecha <= p_fecha OR propio) AND libre > previas)
   SELECT x.id_partida, LEAST(x.disponible, p_importe - x.antes), x.en_deuda
     FROM (SELECT d.*, COALESCE(SUM(d.disponible) OVER (ORDER BY d.turno, d.fecha DESC, d.id_partida DESC
                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS antes FROM disponibles d) x
    WHERE x.antes < p_importe
 $fn$;
+
+-- Una clase que vuelve (se deshace su cancelación, se devuelve a la bandeja) o un alumno que se vuelve a poner. Se
+-- mira antes de guardar: lo que vuelve todavía no aparta nada, y con el turno del alumno nadie gasta mientras tanto.
+CREATE OR REPLACE FUNCTION contabilidad.fn_reenganchar_anticipo(p_cita bigint, p_estudiante bigint, p_fecha date)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+DECLARE
+  v_renglones bigint[];
+  v_puesto numeric := 0;
+  v_de_otros numeric := 0;
+  v_queda numeric;
+  r record;
+BEGIN
+  WITH RECURSIVE antes AS (
+    SELECT p_cita AS id_cita, 0 AS paso
+    UNION ALL SELECT i.id_cita_anterior, a.paso + 1 FROM antes a JOIN servicios_educativos.cita i USING (id_cita)
+     WHERE i.id_cita_anterior IS NOT NULL AND a.paso < 100)
+  SELECT array_agg(x.id_renglon) INTO v_renglones
+    FROM contabilidad.cobro_caja_renglon x JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+   WHERE x.tipo = 'CLASE' AND c.id_estudiante = p_estudiante AND x.id_cita IN (SELECT id_cita FROM antes);
+  IF v_renglones IS NULL THEN RETURN; END IF;
+  -- La misma clave que usa la API (3702, alumno).
+  PERFORM pg_advisory_xact_lock(3702, p_estudiante::int);
+  FOR r IN
+    SELECT x.id_renglon, x.importe, GREATEST(p_fecha, c.fecha_contable) AS fecha,
+           -- Lo que sigue libre de su propio cobro; de otros solo sirve lo que ya estaba a la fecha de la clase.
+           GREATEST(COALESCE((SELECT SUM(p.disponible) FROM contabilidad.fn_partidas_a_favor(p_estudiante) p WHERE p.id_transaccion = c.id_transaccion), 0)
+             - COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v
+                          WHERE v.id_estudiante = p_estudiante AND v.id_transaccion = c.id_transaccion), 0), 0) AS suyo
+      FROM contabilidad.cobro_caja_renglon x JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+     WHERE x.id_renglon = ANY (v_renglones) AND c.estado = 'REVISADO'
+       -- Lo que ya está enganchado, por ejemplo a la clase que la reemplazaba, sigue igual.
+       AND NOT EXISTS (SELECT 1 FROM contabilidad.v_anticipo_de_clase v WHERE v.id_renglon = x.id_renglon)
+     ORDER BY x.id_renglon
+  LOOP
+    v_queda := GREATEST(LEAST(r.importe, contabilidad.fn_saldo_libre_desde(p_estudiante, r.fecha) - v_puesto,
+                              r.suyo + contabilidad.fn_saldo_libre_desde(p_estudiante, p_fecha) - v_de_otros), 0);
+    v_puesto := v_puesto + v_queda;
+    v_de_otros := v_de_otros + GREATEST(v_queda - r.suyo, 0);
+    INSERT INTO contabilidad.anticipo_gastado AS g (id_renglon, importe) SELECT r.id_renglon, r.importe - v_queda
+     WHERE v_queda < r.importe OR EXISTS (SELECT 1 FROM contabilidad.anticipo_gastado y WHERE y.id_renglon = r.id_renglon)
+    ON CONFLICT (id_renglon) DO UPDATE SET importe = EXCLUDED.importe, momento = clock_timestamp() WHERE g.importe <> EXCLUDED.importe;
+  END LOOP;
+END $fn$;
+
+CREATE OR REPLACE FUNCTION contabilidad.fn_vuelve_la_clase()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  PERFORM contabilidad.fn_reenganchar_anticipo(NEW.id_cita, a.id_estudiante, NEW.inicio::date)
+     FROM (SELECT id_estudiante FROM servicios_educativos.cita_estudiante WHERE id_cita = NEW.id_cita AND estado <> 'RETIRADO'
+            ORDER BY id_estudiante) a;
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_vuelve_la_clase BEFORE UPDATE OF estado, estado_registro ON servicios_educativos.cita FOR EACH ROW
+  WHEN ((OLD.estado IN ('CANCELADA', 'REPROGRAMADA', 'CONFIRMADA') OR OLD.estado_registro <> 'Activo')
+        AND NEW.estado NOT IN ('CANCELADA', 'REPROGRAMADA', 'CONFIRMADA') AND NEW.estado_registro = 'Activo')
+  EXECUTE FUNCTION contabilidad.fn_vuelve_la_clase();
+
+-- También al insertar: cada cambio de una clase guarda a sus alumnos con un alta que encuentra su fila. Quien ya
+-- estaba no vuelve: sigue con lo que tenía.
+CREATE OR REPLACE FUNCTION contabilidad.fn_vuelve_el_alumno()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+BEGIN
+  IF TG_OP = 'INSERT' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_estudiante a
+                                   WHERE a.id_cita = NEW.id_cita AND a.id_estudiante = NEW.id_estudiante AND a.estado <> 'RETIRADO') THEN
+    RETURN NEW;
+  END IF;
+  PERFORM contabilidad.fn_reenganchar_anticipo(c.id_cita, NEW.id_estudiante, c.inicio::date) FROM servicios_educativos.cita c
+    WHERE c.id_cita = NEW.id_cita AND c.estado_registro = 'Activo' AND c.estado NOT IN ('CANCELADA', 'REPROGRAMADA', 'CONFIRMADA');
+  RETURN NEW;
+END $fn$;
+CREATE OR REPLACE TRIGGER trg_vuelve_el_alumno BEFORE INSERT ON servicios_educativos.cita_estudiante FOR EACH ROW
+  WHEN (NEW.estado <> 'RETIRADO') EXECUTE FUNCTION contabilidad.fn_vuelve_el_alumno();
+CREATE OR REPLACE TRIGGER trg_vuelve_el_alumno_al_cambiar BEFORE UPDATE OF estado ON servicios_educativos.cita_estudiante FOR EACH ROW
+  WHEN (OLD.estado = 'RETIRADO' AND NEW.estado <> 'RETIRADO') EXECUTE FUNCTION contabilidad.fn_vuelve_el_alumno();
 
 -- Lo que las clases y matrículas sin confirmar declararon pagado con saldo, sin contar el anticipo de la propia clase.
 CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_declarado(p_estudiante bigint)
@@ -136,17 +229,28 @@ RETURNS TABLE (id_declaracion bigint, numero text, fecha date, sin_anticipo nume
    WHERE a.id_estudiante = p_estudiante AND a.saldo_a_favor > 0 AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
 $fn$;
 
+-- Todo lo que entra (en negativo) y lo que ya está pedido del saldo de un alumno, con su fecha.
+CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_movido(p_estudiante bigint)
+RETURNS TABLE (fecha date, pide numeric) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT p.fecha, -p.disponible AS pide FROM contabilidad.fn_partidas_a_favor(p_estudiante) p
+  UNION ALL SELECT v.fecha_contable, v.importe FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = p_estudiante AND v.revisado
+  UNION ALL SELECT c.fecha, c.saldo_a_favor FROM contabilidad.cobro_caja c
+             WHERE c.id_estudiante = p_estudiante AND c.saldo_a_favor > 0 AND c.estado IN ('POR_REVISAR', 'OBSERVADO')
+  UNION ALL SELECT s.fecha, s.sin_anticipo FROM contabilidad.fn_saldo_declarado(p_estudiante) s
+$fn$;
+-- Lo que se puede apartar desde una fecha sin que después falte para lo ya pedido.
+CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_libre_desde(p_estudiante bigint, p_fecha date)
+RETURNS numeric LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT GREATEST(COALESCE(MIN(x.hay), 0), 0) FROM (
+    SELECT -SUM(SUM(m.pide)) OVER (ORDER BY GREATEST(m.fecha, p_fecha)) AS hay
+      -- Ese mismo día también cuenta, aunque no haya entrado nada hasta entonces.
+      FROM (SELECT * FROM contabilidad.fn_saldo_movido(p_estudiante) UNION ALL SELECT p_fecha, 0) m GROUP BY GREATEST(m.fecha, p_fecha)) x
+$fn$;
 -- Lo que ya prometieron las clases declaradas, los anticipos y los cobros, contra lo que hay. `falta`: lo que no
 -- alcanza para lo prometido hasta esa fecha. Un cobro no se anula ni se corrige si con eso le falta a una clase.
 CREATE OR REPLACE FUNCTION contabilidad.fn_saldo_sin_respaldo(p_estudiante bigint)
 RETURNS TABLE (fecha date, falta numeric) LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
-  WITH movido AS (
-    SELECT p.fecha, -p.disponible AS pide FROM contabilidad.fn_partidas_a_favor(p_estudiante) p
-    UNION ALL SELECT v.fecha_contable, v.importe FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = p_estudiante AND v.revisado
-    UNION ALL SELECT c.fecha, c.saldo_a_favor FROM contabilidad.cobro_caja c
-               WHERE c.id_estudiante = p_estudiante AND c.saldo_a_favor > 0 AND c.estado IN ('POR_REVISAR', 'OBSERVADO')
-    UNION ALL SELECT s.fecha, s.sin_anticipo FROM contabilidad.fn_saldo_declarado(p_estudiante) s)
-  SELECT m.fecha, GREATEST(SUM(SUM(m.pide)) OVER (ORDER BY m.fecha), 0) FROM movido m GROUP BY m.fecha
+  SELECT m.fecha, GREATEST(SUM(SUM(m.pide)) OVER (ORDER BY m.fecha), 0) FROM contabilidad.fn_saldo_movido(p_estudiante) m GROUP BY m.fecha
 $fn$;
 
 -- ── Al asentar, por cualquier camino ─────────────────────────────────────────────────────

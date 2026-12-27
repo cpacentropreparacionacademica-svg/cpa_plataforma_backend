@@ -72,6 +72,8 @@ export class PaquetesService {
     exigirClave(solicitud);
     const ids = [...new Set(cuerpo.paquetes)];
     return this.idempotencia.ejecutar('paquete.vencer', solicitud, cuerpo, async (manager) => {
+      // Son varios alumnos: sin el turno se cruzaría con una serie de clases que vuelve.
+      await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
       const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
       const alumnos = new Set<string>();
       for (const id of ids) alumnos.add((await this.lectura.uno(manager, id)).alumno.id);

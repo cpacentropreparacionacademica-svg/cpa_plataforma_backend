@@ -203,6 +203,52 @@ describe('Carreras por lo mismo', () => {
     },
   );
 
+  it.each(rondas)('una clase por cobrar que cambia, se revisa y se cancela a la vez (%i)', async (ronda) => {
+    const fecha = iso(Date.UTC(2027, 4, 3) + DIA * 7 * ronda);
+    await s.reloj(`${fecha}T08:00:00`);
+    const { id_cita } = await s.crear({ fecha });
+    const deClase = (importe: string) => ({
+      ...{ id_estudiante: s.a, renglones: [{ tipo: 'CLASE', id_cita, importe }], efectivo: importe, es_otra: true },
+    });
+    const coordina = () => ({ usuario: s.coordinacion, clave: clave() });
+    const cambios = [{ id_tutor: s.tutorBeto }, { hora_fin: '16:00' }, { alumnos: [s.b] }][ronda % 3];
+    const cobros = await correr(s.cobrar(deClase('105.00')), s.cobrar(deClase('105.00'), s.cajero2));
+    expect(ganaron(cobros)).toBe(1);
+    const [cobro] = await s.e.sql(
+      `SELECT id_cobro::text AS id FROM contabilidad.cobro_caja ORDER BY id_cobro DESC LIMIT 1`,
+    );
+    await correr(
+      s.revisar(cobro.id),
+      s.e.llamar('patch', `agenda/citas/${id_cita}`, { version: 1, cambios }, coordina()),
+      s.e.llamar('post', `agenda/citas/${id_cita}/cancelar`, { version: 1, motivo: 'AVISO_ALUMNO' }, coordina()),
+      s.cobrar(deClase('20.00')),
+    );
+  });
+
+  it.each(rondas)('una clase que vuelve mientras dos se llevan su anticipo (%i)', async (ronda) => {
+    const alumno = s.alumnos[2];
+    const fecha = iso(Date.UTC(2027, 4, 4) + DIA * 7 * ronda);
+    await s.reloj(`${fecha}T08:00:00`);
+    const { id_cita } = await s.crear({ fecha, alumnos: [alumno] });
+    const renglones = [{ tipo: 'CLASE', id_cita, importe: '105.00' }];
+    const { id } = await s.cobrarOk({ id_estudiante: alumno, renglones, efectivo: '105.00', es_otra: true });
+    expect((await s.revisar(id)).status).toBe(200);
+    const coordina = () => ({ usuario: s.coordinacion, clave: clave() });
+    const cuerpo = { version: 1, motivo: 'AVISO_ALUMNO' };
+    const { operacion } = await s.e.ok('post', `agenda/citas/${id_cita}/cancelar`, cuerpo, coordina());
+    const devolver = { importe: '60.00', motivo, es_otra: true };
+    const [vuelve, ...gastan] = await correr(
+      s.e.llamar('post', `agenda/operaciones/${operacion.id}/deshacer`, undefined, coordina()),
+      s.conta(`deudas/${alumno}/devoluciones`, devolver),
+      s.conta(`deudas/${alumno}/devoluciones`, devolver, s.contador2),
+    );
+    expect(vuelve).toBe('ok');
+    const { clases } = await s.verCaja(`cobrar/alumnos/${alumno}`);
+    const suya = clases.find((clase: Fila) => clase.id_cita === id_cita);
+    expect([ganaron(gastan) <= 1, suya.pagado]).toEqual([true, ganaron(gastan) ? '45.00' : '105.00']);
+    expect((await s.conta(`cobros/${id}/anular`, { motivo }, s.contador2)).status).toBe(ganaron(gastan) ? 409 : 200);
+  });
+
   it.each([0, 1, 2])('cerrar el mes mientras se cobra y se revisa en él (%i)', async (i) => {
     const [mes, siguiente] = [7 + i, 8 + i].map((n) => `2027-${String(n).padStart(2, '0')}`);
     await s.reloj(`${mes}-05T10:00:00`);
