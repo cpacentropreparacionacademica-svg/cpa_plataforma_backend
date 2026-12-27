@@ -81,7 +81,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
   let dia = Date.UTC(2027, 2, 1);
   const ahora = () => s.reloj(`${iso(dia)}T${HORAS[0].inicio}:00`);
   const coordina = () => ({ usuario: s.coordinacion, clave: clave() });
-  const ensena = () => ({ usuario: s.ana, clave: clave() });
+  const ensena = (tutor: string) => ({ usuario: tutor === s.tutorAna ? s.ana : s.beto, clave: clave() });
 
   const renglonesDe = (vista: Fila): Fila[] => {
     const renglones: Fila[] = [];
@@ -146,10 +146,10 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
   /** La primera por fecha: lo que caja dice de ella es lo que se puede declarar, tal cual. */
   const cerrarUna = async () => {
     const [cita] = await s.e.sql(
-      `SELECT c.id_cita::text AS id, c.version_registro AS version, to_char(c.inicio, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
+      `SELECT c.id_cita::text AS id, c.id_tutor::text AS tutor, c.version_registro AS version, to_char(c.inicio, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
               to_char(c.fin, 'YYYY-MM-DD"T"HH24:MI:SS') AS fin, ARRAY(SELECT a.id_estudiante::text FROM servicios_educativos.cita_estudiante a
                 WHERE a.id_cita = c.id_cita AND a.estado <> 'RETIRADO' ORDER BY a.id_cita_estudiante) AS alumnos
-         FROM servicios_educativos.cita c WHERE c.estado = 'PROGRAMADA' ORDER BY c.inicio, c.id_cita LIMIT 1`,
+         FROM servicios_educativos.cita c WHERE c.estado = 'PROGRAMADA' AND c.estado_registro = 'Activo' ORDER BY c.inicio, c.id_cita LIMIT 1`,
     );
     if (!cita) return;
     const vistas: Fila[] = [];
@@ -160,7 +160,12 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       vistas.push(clase);
     }
     await s.reloj(cita.inicio);
-    const inicia = await s.e.llamar('post', `tutor/citas/${cita.id}/iniciar`, { version: cita.version }, ensena());
+    const inicia = await s.e.llamar(
+      'post',
+      `tutor/citas/${cita.id}/iniciar`,
+      { version: cita.version },
+      ensena(cita.tutor),
+    );
     if (!anotar('iniciar', inicia)) {
       const cuerpo = { version: cita.version, motivo: 'AVISO_ALUMNO' };
       anotar('cancelar', await s.e.llamar('post', `agenda/citas/${cita.id}/cancelar`, cuerpo, coordina()));
@@ -168,9 +173,19 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     }
     await s.reloj(cita.fin);
     const cerrar = (lineas: Fila[]) =>
-      s.e.llamar('post', `tutor/citas/${cita.id}/cerrar`, { version: cita.version + 1, alumnos: lineas }, ensena());
-    const prometido = vistas.map(({ cubierta_minutos, pagado, por_pagar }, i) => ({
-      ...{ id: cita.alumnos[i], falta: false, minutos_paquete: cubierta_minutos, saldo_a_favor: pagado },
+      s.e.llamar(
+        'post',
+        `tutor/citas/${cita.id}/cerrar`,
+        { version: cita.version + 1, alumnos: lineas },
+        ensena(cita.tutor),
+      );
+    const prometido = vistas.map(({ cubierta_minutos, pagado, precio, por_pagar }, i) => ({
+      ...{
+        id: cita.alumnos[i],
+        falta: false,
+        minutos_paquete: cubierta_minutos,
+        saldo_a_favor: bs(Math.min(cts(pagado), cts(precio))),
+      },
       debe: por_pagar,
     }));
     const observados = await s.e.sql(
@@ -187,6 +202,29 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       expect(anotar('cerrar debiendo', await cerrar(debiendo))).not.toBeNull();
     }
     await ahora();
+  };
+
+  let ultima: string | null = null;
+  /** Otro tutor, otra duración, otros alumnos, otro día o una rebaja, a una clase que puede estar ya pagada. */
+  const cambiarUna = async () => {
+    const cita = await alguno(
+      `SELECT c.id_cita::text AS id, c.version_registro AS version, c.id_tutor::text AS tutor, to_char(c.inicio, 'HH24') AS hora,
+              a.id_estudiante::text AS alumno, a.precio FROM servicios_educativos.cita c JOIN servicios_educativos.cita_estudiante a USING (id_cita)
+        WHERE c.estado = 'PROGRAMADA' AND c.estado_registro = 'Activo' AND a.estado <> 'RETIRADO'`,
+    );
+    if (!cita) return;
+    const total_acordado = bs(entero(Math.ceil(cts(cita.precio) * 0.8), cts(cita.precio)));
+    const que = uno<Fila>([
+      { id_tutor: cita.tutor === s.tutorAna ? s.tutorBeto : s.tutorAna },
+      { hora_fin: `${String(Number(cita.hora) + entero(1, 2)).padStart(2, '0')}:${uno(['30', '45'])}` },
+      { alumnos: [uno(alumnos)] },
+      { alumnos },
+      { fecha: iso(dia + DIA * entero(0, 6)) },
+      { acuerdos: [{ id_estudiante: cita.alumno, total_acordado, motivo_rebaja: 'PROMOCION' }] },
+    ]);
+    const cuerpo = { version: cita.version, cambios: que };
+    const hecho = await s.e.llamar('patch', `agenda/citas/${cita.id}`, cuerpo, coordina());
+    ultima = anotar(`cambiar ${Object.keys(que)[0]}`, hecho)?.operacion?.id ?? ultima;
   };
 
   const operaciones: Array<[veces: number, () => Promise<unknown>]> = [
@@ -279,11 +317,22 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       1,
       async () => {
         const cita = await alguno(
-          `SELECT id_cita::text AS id, version_registro AS version FROM servicios_educativos.cita WHERE estado = 'PROGRAMADA'`,
+          `SELECT id_cita::text AS id, version_registro AS version FROM servicios_educativos.cita WHERE estado = 'PROGRAMADA' AND estado_registro = 'Activo'`,
         );
         if (!cita) return;
         const cuerpo = { version: cita.version, motivo: 'AVISO_ALUMNO' };
-        anotar('cancelar', await s.e.llamar('post', `agenda/citas/${cita.id}/cancelar`, cuerpo, coordina()));
+        const hecho = await s.e.llamar('post', `agenda/citas/${cita.id}/cancelar`, cuerpo, coordina());
+        ultima = anotar('cancelar', hecho)?.operacion.id ?? ultima;
+      },
+    ],
+    [5, cambiarUna],
+    [
+      3,
+      async () => {
+        if (!ultima) return;
+        const ruta = `agenda/operaciones/${ultima}/deshacer`;
+        ultima = null;
+        anotar('deshacer en agenda', await s.e.llamar('post', ruta, undefined, coordina()));
       },
     ],
     [
@@ -390,13 +439,13 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         await s.contaOk(`declaraciones/${id}/observar`, { motivo, version_fila: vista.version_fila });
       }
       const [cita] = await s.e.sql(
-        `SELECT c.id_cita::text AS id, c.version_registro AS version FROM servicios_educativos.cita c
+        `SELECT c.id_cita::text AS id, c.id_tutor::text AS tutor, c.version_registro AS version FROM servicios_educativos.cita c
            JOIN contabilidad.declaracion_cobro d USING (id_cita) WHERE d.id_declaracion = $1`,
         [id],
       );
       const lineas = vista.alumnos.map((a: Fila) => ({ id: a.id, falta: a.falta, debe: a.total_acordado }));
       const cuerpo = { version: cita.version, alumnos: lineas };
-      const corregida = await s.e.llamar('post', `tutor/citas/${cita.id}/corregir`, cuerpo, ensena());
+      const corregida = await s.e.llamar('post', `tutor/citas/${cita.id}/corregir`, cuerpo, ensena(cita.tutor));
       expect([corregida.status, corregida.body.error]).toEqual([200, undefined]);
     }
   };
