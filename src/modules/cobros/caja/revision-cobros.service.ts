@@ -137,7 +137,13 @@ export class RevisionCobrosService {
     });
   }
 
-  private async anularSinCheck(manager: EntityManager, idPersona: string, fila: CobroFila, motivo: string, salida?: SalidaPedida) {
+  private async anularSinCheck(
+    manager: EntityManager,
+    idPersona: string,
+    fila: CobroFila,
+    motivo: string,
+    salida?: SalidaPedida,
+  ) {
     if (fila.estado !== 'POR_REVISAR' && fila.estado !== 'OBSERVADO') {
       const como = fila.estado === 'REVISADO' ? 'ya tiene el check de contabilidad' : 'ya está anulado';
       throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${fila.numero} ${como}.`);

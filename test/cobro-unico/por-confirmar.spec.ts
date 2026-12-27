@@ -56,6 +56,29 @@ const corregirla = async (declarada: Fila, alumno: Fila) => {
   return s.e.ok('post', `tutor/citas/${id}/corregir`, cuerpo, { usuario: s.ana, clave: clave() });
 };
 
+/** Una matrícula de 400 con 100 pagados. */
+const matricularDebiendo = async () => {
+  const curso = await s.e.ok(
+    'post',
+    'registros/curso',
+    {
+      ...{ curso: { nombre: 'Verano', cupo: 5 }, precio: '400', id_tutor: s.tutorBeto },
+      ...{ fecha_inicio: '2027-03-01', fecha_fin: '2027-03-31' },
+      horario: [{ dia: 'martes', desde: '06:00', hasta: '07:00' }],
+    },
+    { usuario: s.administracion, clave: clave() },
+  );
+  const matricula = { id_curso_version: curso.id_curso_version, id_estudiante: s.a };
+  const cobroInicial = { efectivo: '100.00', debe: '300.00' };
+  const { id_inscripcion } = await s.e.ok(
+    'post',
+    'registros/matricula',
+    { ...matricula, cobro: cobroInicial },
+    { usuario: s.coordinacion, clave: clave() },
+  );
+  return id_inscripcion as string;
+};
+
 describe('Una clase que quedó debiendo y nadie confirmó', () => {
   it('se ve en caja, se cobra ahí y al confirmarla no deja deuda ni saldo', async () => {
     const declarada = await debiendo();
@@ -293,24 +316,7 @@ describe('Lo que no tiene una clase abierta', () => {
   });
 
   it('una matrícula: lo que debía se paga en caja, también en partes, y se puede devolver', async () => {
-    const curso = await s.e.ok(
-      'post',
-      'registros/curso',
-      {
-        ...{ curso: { nombre: 'Verano', cupo: 5 }, precio: '400', id_tutor: s.tutorBeto },
-        ...{ fecha_inicio: '2027-03-01', fecha_fin: '2027-03-31' },
-        horario: [{ dia: 'martes', desde: '06:00', hasta: '07:00' }],
-      },
-      { usuario: s.administracion, clave: clave() },
-    );
-    const matricula = { id_curso_version: curso.id_curso_version, id_estudiante: s.a };
-    const cobroInicial = { efectivo: '100.00', debe: '300.00' };
-    await s.e.ok(
-      'post',
-      'registros/matricula',
-      { ...matricula, cobro: cobroInicial },
-      { usuario: s.coordinacion, clave: clave() },
-    );
+    await matricularDebiendo();
     const [porPagar] = (await ficha()).por_confirmar;
     expect(porPagar).toMatchObject({
       ...{ tipo: 'MATRICULA', debe: '300.00', por_pagar: '300.00', tutor: null },
@@ -328,4 +334,45 @@ describe('Lo que no tiene una clase abierta', () => {
     await confirmarla(porPagar);
     expect(await cuenta()).toEqual(['0.00', '0.00', []]);
   });
+
+  it.each(['anular', 'revertir'])(
+    'devueltas tras gastar lo que se les pagó, no toman dinero de otro cobro, que se puede %s',
+    async (via) => {
+      const declarada = await debiendo();
+      const inscripcion = await matricularDebiendo();
+      const matricula = (await ficha()).por_confirmar.find(({ tipo }: Fila) => tipo === 'MATRICULA');
+      await check(await s.cobrarOk(pagar(declarada.id, '105.00')));
+      await check(await s.cobrarOk(pagar(matricula.id, '300.00')));
+      // Resulta que sí habían pagado: lo de caja queda libre y se les devuelve.
+      await corregirla(declarada, { efectivo: '105.00' });
+      await confirmarla(declarada);
+      const { version_fila } = await actual(matricula);
+      await s.contaOk(`declaraciones/${matricula.id}/observar`, { version_fila, motivo });
+      const corregida = { version_fila: (await actual(matricula)).version_fila, cobro: { efectivo: '400.00' } };
+      await s.e.ok('post', `registros/matriculas/${inscripcion}/corregir-cobro`, corregida, {
+        ...{ usuario: s.coordinacion, clave: clave() },
+      });
+      await confirmarla(matricula);
+      const gastar = { importe: '405.00', motivo, fuera_de_caja: 'Lo entregó dirección' };
+      expect((await s.conta(`deudas/${s.a}/devoluciones`, gastar)).status).toBe(201);
+      const otro = await s.cobrarOk({
+        ...{ id_estudiante: s.a, renglones: [{ tipo: 'ANTICIPO', importe: '405.00' }], efectivo: '405.00' },
+      });
+      await check(otro);
+      expect((await devolver(declarada)).status).toBe(200);
+      expect((await devolver(matricula)).status).toBe(200);
+      const libre = (await cuenta())[1];
+      const [{ asiento }] = await s.e.sql(
+        `SELECT id_transaccion::text AS asiento FROM contabilidad.cobro_caja WHERE id_cobro = $1`,
+        [otro.id],
+      );
+      const ruta = via === 'anular' ? `cobros/${otro.id}/anular` : `transaccion/${asiento}/revert`;
+      expect([libre, (await s.conta(ruta, { motivo }, s.contador2)).status]).toEqual([
+        ...['405.00', via === 'anular' ? 200 : 201],
+      ]);
+      expect((await cuenta())[1]).toBe('0.00');
+      await confirmarla(declarada);
+      await confirmarla(matricula);
+    },
+  );
 });

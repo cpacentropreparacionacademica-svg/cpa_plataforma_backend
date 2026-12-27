@@ -141,7 +141,12 @@ export class CobroMatriculaService {
   }
 
   /** Conserva su número. Suelta el pago por QR y devuelve lo que había entrado en una caja. */
-  async retirar(manager: EntityManager, cobro: Pick<CobroVivo, 'id' | 'numero'>, idPersona: string, salida?: SalidaPedida): Promise<void> {
+  async retirar(
+    manager: EntityManager,
+    cobro: Pick<CobroVivo, 'id' | 'numero'>,
+    idPersona: string,
+    salida?: SalidaPedida,
+  ): Promise<void> {
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'RETIRADA', observacion = NULL, efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL,

@@ -10,6 +10,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
+import { CajaElegidaDto } from '../paquetes/salida-de-caja';
 
 export class AplicarDto {
   @EsId('Uno de los saldos no es válido.')

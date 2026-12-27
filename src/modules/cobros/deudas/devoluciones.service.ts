@@ -83,7 +83,16 @@ export class DevolucionesService {
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.devolucion_saldo (numero, id_estudiante, fecha, importe, motivo, id_transaccion, id_usuario_creador, motivo_sin_caja)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id_devolucion::text AS id`,
-        [numero, idEstudiante, fecha, aImporte(importe), cuerpo.motivo, transaccion.id_transaccion, idPersona, origen.motivo],
+        [
+          numero,
+          idEstudiante,
+          fecha,
+          aImporte(importe),
+          cuerpo.motivo,
+          transaccion.id_transaccion,
+          idPersona,
+          origen.motivo,
+        ],
       )) as Array<{ id: string }>;
       if (origen.cajero) {
         await manager.query(

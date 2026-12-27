@@ -89,7 +89,12 @@ export class RevisionPaquetesService {
     });
   }
 
-  async anularSinConfirmar(manager: EntityManager, idPersona: string, id: string, { motivo, ...salida }: AnularDto): Promise<void> {
+  async anularSinConfirmar(
+    manager: EntityManager,
+    idPersona: string,
+    id: string,
+    { motivo, ...salida }: AnularDto,
+  ): Promise<void> {
     await bloquearAlumnos(manager, [(await this.lectura.uno(manager, id)).alumno.id]);
     const fila = await this.lectura.uno(manager, id);
     exigirSinCobro(fila);

@@ -96,8 +96,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
       const fila = await this.paquetes.uno(manager, id);
       exigirSinCobro(fila);
       if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
-      else if (sinConfirmar(fila))
-        await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo);
+      else if (sinConfirmar(fila)) await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo);
       else throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} ya está anulado.`);
       return this.paquetes.conKardex(manager, sesion, id);
     });
@@ -267,7 +266,12 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     );
   }
 
-  private revertir(manager: EntityManager, idAsiento: string, idPersona: string, { motivo, fecha, ...salida }: AnularDto) {
+  private revertir(
+    manager: EntityManager,
+    idAsiento: string,
+    idPersona: string,
+    { motivo, fecha, ...salida }: AnularDto,
+  ) {
     const cuerpo = { motivo, fecha_transaccion: fecha ?? undefined, ...salida };
     return this.anulacion.revertirEn(manager, idAsiento, cuerpo, idPersona);
   }

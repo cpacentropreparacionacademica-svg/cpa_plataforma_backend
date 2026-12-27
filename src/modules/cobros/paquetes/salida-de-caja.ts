@@ -64,7 +64,11 @@ export async function origenDelEfectivo(
   const dia = fecha ?? (await hoyDe(manager));
   const motivo = typeof fuera_de_caja === 'string' ? fuera_de_caja.trim() : '';
   if (caja && motivo) {
-    throw regla('REGLA_NO_CUMPLIDA', 'fuera_de_caja', 'Elige la caja o escribe por qué no salió de una, no las dos cosas.');
+    throw regla(
+      'REGLA_NO_CUMPLIDA',
+      'fuera_de_caja',
+      'Elige la caja o escribe por qué no salió de una, no las dos cosas.',
+    );
   }
   if (motivo) {
     if (motivo.length >= 3 && motivo.length <= 200) return { cajero: null, tienda: null, motivo };
@@ -86,7 +90,11 @@ export async function origenDelEfectivo(
   if (abiertas.some((una) => una.id_cajero === cajero && una.id_tienda === tienda)) {
     return { cajero, tienda, motivo: null };
   }
-  throw conflicto('CAJA_NO_ABIERTA', 'Esa caja no está abierta ese día. Elige otra o escribe por qué no salió de una.', {
-    cajas: abiertas,
-  });
+  throw conflicto(
+    'CAJA_NO_ABIERTA',
+    'Esa caja no está abierta ese día. Elige otra o escribe por qué no salió de una.',
+    {
+      cajas: abiertas,
+    },
+  );
 }
