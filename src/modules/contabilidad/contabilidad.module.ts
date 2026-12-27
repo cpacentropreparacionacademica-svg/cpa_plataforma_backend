@@ -98,6 +98,13 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
     VentaProductoAsientoService,
     VentaProductoService,
   ],
-  exports: [AnulacionService, AsientoService, CuentasEstudianteService],
+  exports: [
+    AnulacionService,
+    AsientoService,
+    CuentasEstudianteService,
+    VentaProductoAsientoService,
+    VentaProductoRepository,
+    VentaProductoValuacionService,
+  ],
 })
 export class ContabilidadModule {}

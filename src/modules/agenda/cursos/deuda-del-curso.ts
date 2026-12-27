@@ -1,7 +1,9 @@
 import type { Db } from '../servicios/sesion-agenda.service';
 
-/** Lo que queda de lo que cobraron estos asientos. */
-const SALDO_DE = (asientos: string) => `(SELECT SUM(p.saldo) FROM contabilidad.partida_abierta p
+/** Lo que queda de lo que cobraron estos asientos, sin lo que ya se pagó en caja y espera el check. */
+const SALDO_DE = (
+  asientos: string,
+) => `(SELECT SUM(p.saldo - contabilidad.fn_apartado_partida(p.id_partida)) FROM contabilidad.partida_abierta p
   WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = i.id_estudiante AND p.id_transaccion IN (${asientos}))`;
 
 const VENTAS_ANTERIORES = `SELECT v.id_transaccion FROM contabilidad.transaccion_detalle_venta v

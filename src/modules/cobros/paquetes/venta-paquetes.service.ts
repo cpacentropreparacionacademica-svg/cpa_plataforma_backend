@@ -23,7 +23,7 @@ import { asignarQr } from '../pagos-qr/reparto-qr';
 import { cobrarEnCaja, deshacerEnCaja, tiendaDeQuienVende } from './caja-paquetes';
 import type { CorregirPaqueteDto, PagoPaqueteDto, VenderPaqueteDto } from './paquetes.dto';
 import { PaquetesLectura } from './paquetes.lectura';
-import { exigirSuyo, SesionPaquetes } from './sesion-paquetes';
+import { exigirSinCobro, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
 
 /** Como se dice: 48 min, 10 h, 1 h 30 min. */
 function enHoras(minutos: number): string {
@@ -31,13 +31,26 @@ function enHoras(minutos: number): string {
   return [horas ? `${horas} h` : '', resto ? `${resto} min` : ''].filter(Boolean).join(' ');
 }
 
-interface Producto {
+export interface ProductoPaquete {
   id: string | null;
   nombre: string;
   minutos: number;
   precio: number;
   /** 0: no vence. */
   dias: number;
+}
+
+/** Lo que se guarda al vender. Importes en centavos. */
+interface Venta {
+  idEstudiante: string;
+  fecha: string;
+  vence: string | null;
+  idTienda: number | null;
+  observacion: string | null;
+  idPersona: string;
+  pago: { efectivo: number; qr: number; debe: number; queda: number; referencia: string | null };
+  /** El cobro que lo vende: su dinero está ahí y aquí solo se anota lo que queda debiendo. */
+  idCobro?: string;
 }
 
 /** Vender un paquete y corregir una venta observada. Aquí no se asienta nada: lo confirma el contador. */
@@ -73,35 +86,10 @@ export class VentaPaquetesService {
       await asignarQr(manager, numero, idPersona, [
         { referencia: pago.referencia ?? '', importe: pago.qr, total: cuerpo.qr_total },
       ]);
-      const [{ id }] = (await manager.query(
-        `INSERT INTO contabilidad.paquete_alumno
-           (numero, id_estudiante, id_paquete, nombre, minutos, precio, efectivo, qr, referencia_qr, debe, fecha_venta, vence,
-            id_tienda, observacion, id_usuario_creador, queda_a_favor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id_paquete_alumno::text AS id`,
-        [
-          numero,
-          cuerpo.id_estudiante,
-          producto.id,
-          producto.nombre,
-          producto.minutos,
-          aImporte(producto.precio),
-          aImporte(pago.efectivo),
-          aImporte(pago.qr),
-          pago.referencia,
-          aImporte(pago.debe),
-          fecha,
-          vence,
-          idTienda,
-          cuerpo.observacion?.trim() || null,
-          idPersona,
-          aImporte(pago.queda),
-        ],
-      )) as Array<{ id: string }>;
-      await manager.query(
-        `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, valor, fecha, id_usuario)
-         VALUES ($1, 'COMPRA', $2, $3, $4, $5)`,
-        [id, producto.minutos, aImporte(producto.precio), fecha, idPersona],
-      );
+      const id = await this.insertar(manager, numero, producto, {
+        ...{ idEstudiante: cuerpo.id_estudiante, fecha, vence, idTienda, idPersona, pago },
+        observacion: cuerpo.observacion?.trim() || null,
+      });
       await cobrarEnCaja(manager, id, fecha, idPersona);
       return this.lectura.conKardex(manager, sesion, id);
     });
@@ -119,6 +107,7 @@ export class VentaPaquetesService {
       if (fila.version_fila !== cuerpo.version_fila) {
         throw versionDeFila(await this.lectura.conKardex(manager, sesion, id));
       }
+      exigirSinCobro(fila);
       if (fila.estado !== 'OBSERVADO') {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} no está observado: no hay qué corregir.`);
       }
@@ -147,6 +136,45 @@ export class VentaPaquetesService {
     });
   }
 
+  /** Un paquete del catálogo, con el día en que vencería si se vende esa fecha. */
+  async delCatalogo(manager: EntityManager, idPaquete: string, fecha: string) {
+    const producto = await this.producto(manager, { veTodos: false }, { id_paquete: idPaquete }, fecha);
+    return { ...producto, vence: await this.vencimiento(manager, undefined, producto, fecha) };
+  }
+
+  /** Dentro de un cobro de caja. Con el alumno bloqueado; lo revisa quien revise ese cobro. */
+  async venderEnCobro(
+    manager: EntityManager,
+    producto: ProductoPaquete,
+    datos: Omit<Venta, 'pago' | 'idTienda' | 'observacion'> & { debe: number },
+  ): Promise<string> {
+    const { debe, ...venta } = datos;
+    const numero = await siguienteNumero(manager, 'PQ', venta.fecha);
+    const pago = { efectivo: 0, qr: 0, debe, queda: 0, referencia: null };
+    return this.insertar(manager, numero, producto, { ...venta, idTienda: null, observacion: null, pago });
+  }
+
+  private async insertar(manager: EntityManager, numero: string, producto: ProductoPaquete, venta: Venta) {
+    const { pago } = venta;
+    const [{ id }] = (await manager.query(
+      `INSERT INTO contabilidad.paquete_alumno
+         (numero, id_estudiante, id_paquete, nombre, minutos, precio, efectivo, qr, referencia_qr, debe, fecha_venta, vence,
+          id_tienda, observacion, id_usuario_creador, queda_a_favor, id_cobro)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id_paquete_alumno::text AS id`,
+      [
+        ...[numero, venta.idEstudiante, producto.id, producto.nombre, producto.minutos, aImporte(producto.precio)],
+        ...[aImporte(pago.efectivo), aImporte(pago.qr), pago.referencia, aImporte(pago.debe), venta.fecha, venta.vence],
+        ...[venta.idTienda, venta.observacion, venta.idPersona, aImporte(pago.queda), venta.idCobro ?? null],
+      ],
+    )) as Array<{ id: string }>;
+    await manager.query(
+      `INSERT INTO contabilidad.paquete_movimiento (id_paquete_alumno, tipo, minutos, valor, fecha, id_usuario)
+       VALUES ($1, 'COMPRA', $2, $3, $4, $5)`,
+      [id, producto.minutos, aImporte(producto.precio), venta.fecha, venta.idPersona],
+    );
+    return id;
+  }
+
   private pago(cuerpo: PagoPaqueteDto, precio: number) {
     const [efectivo, qr, debe] = [cuerpo.efectivo, cuerpo.qr, cuerpo.debe].map(aCentavos);
     const queda = aCentavos(cuerpo.queda_a_favor);
@@ -163,10 +191,10 @@ export class VentaPaquetesService {
 
   private async producto(
     manager: EntityManager,
-    sesion: SesionPaquetes,
-    cuerpo: VenderPaqueteDto,
+    sesion: Pick<SesionPaquetes, 'veTodos'>,
+    cuerpo: Pick<VenderPaqueteDto, 'id_paquete' | 'minutos' | 'precio'>,
     fecha: string,
-  ): Promise<Producto> {
+  ): Promise<ProductoPaquete> {
     const { vigencia_paquete_dias: porDefecto } = await this.reglas.vigente(manager, fecha);
     if (!cuerpo.id_paquete) {
       if (!sesion.veTodos)
@@ -209,7 +237,7 @@ export class VentaPaquetesService {
   private async vencimiento(
     manager: EntityManager,
     pedido: string | null | undefined,
-    { dias }: Producto,
+    { dias }: ProductoPaquete,
     fecha: string,
   ): Promise<string | null> {
     if (pedido === null || (pedido === undefined && dias === 0)) return null;

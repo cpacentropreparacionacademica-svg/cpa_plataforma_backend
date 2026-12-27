@@ -66,9 +66,10 @@ export class CobrosService {
         ...[esAlumno ? deudor.id : null, esAlumno ? null : deudor.id, fecha, aImporte(efectivo), aImporte(qr)],
         ...[aImporte(aFavor), referencia],
       ]);
+      // Sin lo que ya se cobró en caja y espera el check: eso no se paga dos veces.
       const pendientes = (
         await this.lectura.partidas(manager, esAlumno ? 'ESTUDIANTE_CXC' : 'TUTOR_CXC', deudor.id)
-      ).filter(({ saldo }) => !saldo.startsWith('-'));
+      ).filter(({ saldo }) => !saldo.startsWith('-') && aCentavos(saldo) > 0);
       const elegidas = this.repartir(cuerpo, pendientes, { total, queda, aFavor });
       const reciente = pendientes.filter(({ id }) => elegidas[id]).at(-1);
       if (reciente && fecha < reciente.fecha) {

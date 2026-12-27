@@ -58,6 +58,8 @@ export const MIS_MOVIMIENTOS: RecursoPropio = {
     id_venta: 'm.id_venta',
     /** Un paquete de horas en vez de una venta de tienda. */
     id_paquete: 'm.id_paquete_alumno',
+    /** Un cobro de ventanilla. */
+    id_cobro: 'm.id_cobro',
     fecha: 'm.fecha::text',
     registrado: hora('m.fecha_registro'),
     detalle: 'm.glosa',

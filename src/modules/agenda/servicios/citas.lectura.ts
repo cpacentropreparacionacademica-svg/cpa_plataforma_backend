@@ -219,13 +219,14 @@ export class CitasLectura {
         fecha: hora_inicio_real?.slice(0, 10) ?? fecha,
       })),
     );
-    const [declaraciones, saldos, aFavor] = await Promise.all([
+    const [declaraciones, saldos, aFavor, anticipos] = await Promise.all([
       this.union.leer(
         db,
         filas.map(({ id_cita }) => id_cita),
       ),
       this.union.saldos(db, deCadaCita),
       this.union.saldosAFavor(db, deCadaCita),
+      this.union.anticipos(db, deCadaCita),
     ]);
     return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado, ...cita }) => ({
       ...cita,
@@ -239,6 +240,7 @@ export class CitasLectura {
         ...alumno,
         saldo_paquete_minutos: saldos.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? 0,
         saldo_a_favor_disponible: aFavor.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? '0.00',
+        anticipo: anticipos.get(llaveDeSaldo(cita.id_cita, alumno.id)) ?? '0.00',
       })),
       declaracion: declaraciones.get(cita.id_cita)?.declaracion ?? null,
       numero_asiento: declaraciones.get(cita.id_cita)?.numero_asiento ?? null,

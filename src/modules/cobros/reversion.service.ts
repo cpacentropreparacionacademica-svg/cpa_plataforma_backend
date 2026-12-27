@@ -13,11 +13,14 @@ import {
   exigirOtraPersona,
   hoyDe,
 } from './cobros.comun';
+import { RevisionCobrosService } from './caja/revision-cobros.service';
+import { CastigosService } from './castigos/castigos.service';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { citaDe } from './declaraciones/confirmacion.reglas';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
+import { documentoDelAsiento } from './documento-del-asiento';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
 import { soltarQr } from './pagos-qr/reparto-qr';
@@ -25,14 +28,8 @@ import { deshacerEnCaja } from './paquetes/caja-paquetes';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { ReservasService } from './paquetes/reservas.service';
 import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
-import { SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
-
-type Tipo = 'DECLARACION' | 'PAQUETE' | 'VENCIMIENTO' | 'RECIBO' | 'DEVOLUCION' | 'DEVENGO' | 'PAGO';
-interface Documento {
-  tipo: Tipo;
-  id: string;
-  numero: string;
-}
+import { exigirSinCobro, SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
+import { RebajasService } from './rebajas/rebajas.service';
 
 /**
  * Deshacer un cobro es revertir su asiento. Da igual desde dónde se pida (la bandeja, el libro
@@ -52,6 +49,9 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     private readonly revisionPaquetes: RevisionPaquetesService,
     private readonly reservas: ReservasService,
     private readonly citas: EstadoCitaService,
+    private readonly cobros: RevisionCobrosService,
+    private readonly rebajas: RebajasService,
+    private readonly castigos: CastigosService,
   ) {}
 
   onModuleInit(): void {
@@ -91,6 +91,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     return this.ejecutar('paquete.anular', id, cuerpo, solicitud, async (manager) => {
       await this.bloquearAlumnoAjeno(manager, (await this.paquetes.uno(manager, id)).alumno.id, idPersona);
       const fila = await this.paquetes.uno(manager, id);
+      exigirSinCobro(fila);
       if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
       else if (sinConfirmar(fila))
         await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo.motivo);
@@ -136,12 +137,16 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   /** Antes de tocar el asiento: los bloqueos, en el orden de siempre, y lo que lo impide. */
   async antes(manager: EntityManager, idTransaccion: string, idPersona?: string): Promise<void> {
-    const documento = await this.documento(manager, idTransaccion);
+    const documento = await documentoDelAsiento(manager, idTransaccion);
     if (!documento) return;
     // Revertir cualquier asiento toma el turno de la agenda: si no va primero, se cruza con quien confirma una clase.
     await this.tomarTurno(manager);
     const { tipo, id, numero } = documento;
-    if (tipo === 'DECLARACION') {
+    if (tipo === 'COBRO') await this.cobros.antesDeRevertir(manager, id, idPersona);
+    else if (tipo === 'CASTIGO') await this.castigos.antesDeRevertir(manager, id, idPersona);
+    else if (tipo === 'REBAJA') {
+      exigirNoSerAlumno(idPersona, [(await this.rebajas.bloquear(manager, id)).alumno.id]);
+    } else if (tipo === 'DECLARACION') {
       await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
     } else if (tipo === 'PAQUETE' || tipo === 'VENCIMIENTO') {
@@ -172,11 +177,14 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   }
 
   async despues(manager: EntityManager, idTransaccion: string, anulado: Anulado): Promise<void> {
-    const documento = await this.documento(manager, idTransaccion);
+    const documento = await documentoDelAsiento(manager, idTransaccion);
     // Al anular una devolución, el mayor repone el saldo: no hay nada más que restituir.
     if (!documento || documento.tipo === 'DEVOLUCION') return;
     const { tipo, id, numero } = documento;
-    if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
+    if (tipo === 'COBRO') await this.cobros.alRevertir(manager, id, anulado);
+    else if (tipo === 'REBAJA') await this.rebajas.marcarAnulada(manager, id, anulado.motivo, anulado.idPersona);
+    else if (tipo === 'CASTIGO') await this.castigos.marcarAnulado(manager, id, anulado.motivo, anulado.idPersona);
+    else if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
       await deshacerEnCaja(manager, id, anulado.fecha, anulado.idPersona);
       await this.kardex(manager, id, 'ANULACION', idTransaccion, anulado);
@@ -192,21 +200,6 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
         [id, anulado.idPersona],
       );
     }
-  }
-
-  private async documento(manager: EntityManager, idTransaccion: string): Promise<Documento | undefined> {
-    const [documento] = (await manager.query(
-      `SELECT 'DECLARACION' AS tipo, id_declaracion::text AS id, numero FROM contabilidad.declaracion_cobro WHERE id_transaccion = $1
-       UNION ALL SELECT 'PAQUETE', id_paquete_alumno::text, numero FROM contabilidad.paquete_alumno WHERE id_transaccion = $1
-       UNION ALL SELECT 'VENCIMIENTO', p.id_paquete_alumno::text, p.numero FROM contabilidad.paquete_movimiento k
-                   JOIN contabilidad.paquete_alumno p USING (id_paquete_alumno) WHERE k.id_transaccion = $1 AND k.tipo = 'VENCIMIENTO'
-       UNION ALL SELECT 'RECIBO', id_recibo::text, numero FROM contabilidad.recibo_cobro WHERE id_transaccion = $1
-       UNION ALL SELECT 'DEVOLUCION', id_devolucion::text, numero FROM contabilidad.devolucion_saldo WHERE id_transaccion = $1
-       UNION ALL SELECT 'DEVENGO', id_pago_tutor::text, numero FROM contabilidad.pago_tutor WHERE id_transaccion_devengo = $1
-       UNION ALL SELECT 'PAGO', id_pago_tutor::text, numero FROM contabilidad.pago_tutor WHERE id_transaccion_pago = $1`,
-      [idTransaccion],
-    )) as Documento[];
-    return documento;
   }
 
   /** El tutor también: mientras se prepara su liquidación, ninguna de sus clases deja de estar confirmada. */

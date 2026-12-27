@@ -101,7 +101,11 @@ SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0)::numeric(14,2) AS 
         UNION ALL
         SELECT p.numero, p.fecha_venta, p.efectivo + p.qr
           FROM contabilidad.paquete_alumno p
-         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.fecha_venta BETWEEN $1::date AND $2::date
+         WHERE p.estado IN ('POR_CONFIRMAR', 'OBSERVADO') AND p.id_cobro IS NULL AND p.fecha_venta BETWEEN $1::date AND $2::date
+        UNION ALL
+        SELECT c.numero, c.fecha, c.efectivo + c.qr
+          FROM contabilidad.cobro_caja c
+         WHERE c.estado IN ('POR_REVISAR', 'OBSERVADO') AND c.fecha BETWEEN $1::date AND $2::date
         UNION ALL
         SELECT v.numero, v.fecha, 0 FROM contabilidad.v_clase_sin_declarar v WHERE v.fecha BETWEEN $1::date AND $2::date) x
 ```

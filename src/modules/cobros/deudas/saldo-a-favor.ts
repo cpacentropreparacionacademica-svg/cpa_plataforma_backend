@@ -20,6 +20,17 @@ export async function saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map
   return new Map(filas.map(({ cita, alumno, saldo }) => [llaveDeSaldo(cita, alumno), saldo]));
 }
 
+/** Lo que cada alumno pagó en caja para esa misma clase, con check o sin él. */
+export async function anticiposDeClase(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {
+  if (!alumnos.length) return new Map();
+  const filas = (await db.query(
+    `SELECT id_cita::text AS cita, id_estudiante::text AS alumno, SUM(importe)::numeric(12,2)::text AS importe
+       FROM contabilidad.v_anticipo_de_clase WHERE id_cita = ANY ($1::bigint[]) GROUP BY 1, 2`,
+    [alumnos.map(({ idCita }) => idCita)],
+  )) as Array<{ cita: string; alumno: string; importe: string }>;
+  return new Map(filas.map(({ cita, alumno, importe }) => [llaveDeSaldo(cita, alumno), importe]));
+}
+
 /** Lo que apartó esa clase o esa declaración no cuenta: es la que se está corrigiendo. */
 interface SaldoPedido {
   idEstudiante: string;
@@ -59,12 +70,14 @@ export async function elegirSaldoAFavor(
   idEstudiante: string,
   fecha: string,
   centavos: number,
+  /** La clase que se cobra: su anticipo va primero. */
+  idCita: string | null = null,
 ): Promise<SaldoElegido> {
   const elegido: SaldoElegido = { cobradas: {}, aFavor: {}, enDeuda: 0 };
   if (!centavos) return elegido;
   const partidas = (await db.query(
-    `SELECT id_partida::text AS id, importe::text, en_deuda FROM contabilidad.fn_elegir_saldo_a_favor($1, $2::date, $3::numeric)`,
-    [idEstudiante, fecha, aImporte(centavos)],
+    `SELECT id_partida::text AS id, importe::text, en_deuda FROM contabilidad.fn_elegir_saldo_a_favor($1, $2::date, $3::numeric, $4::bigint)`,
+    [idEstudiante, fecha, aImporte(centavos), idCita],
   )) as Array<{ id: string; importe: string; en_deuda: boolean }>;
   let falta = centavos;
   for (const { id, importe, en_deuda } of partidas) {

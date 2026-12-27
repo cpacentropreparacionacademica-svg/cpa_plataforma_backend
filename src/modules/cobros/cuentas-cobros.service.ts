@@ -23,6 +23,8 @@ export const CONFIGURACION = {
   TRANSFERENCIA: 'CANAL_PAGO_TRANSFERENCIA',
   VENCIDO: 'INGRESO_PAQUETE_VENCIDO',
   HONORARIO: 'GASTO_HONORARIO_TUTOR',
+  INCOBRABLE: 'INCOBRABLES',
+  RECUPERACION: 'RECUPERACION_INCOBRABLES',
 } as const;
 type Operativa = keyof typeof CONFIGURACION;
 
@@ -78,6 +80,7 @@ export class CuentasCobrosService {
       INGRESO: buscar(operativas, CONFIGURACION.INGRESO),
       INGRESO_CURSO: buscar(operativas, CONFIGURACION.INGRESO_CURSO),
       SOBRANTE: buscar(operativas, CONFIGURACION.SOBRANTE),
+      RECUPERACION: buscar(operativas, CONFIGURACION.RECUPERACION),
     };
   }
 

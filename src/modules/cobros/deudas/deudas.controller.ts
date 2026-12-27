@@ -1,9 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
+import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
 import { RebajasLectura } from '../reportes/rebajas.lectura';
@@ -13,6 +15,7 @@ import { CobrosService } from './cobros.service';
 import { CobrarDto, DevolverSaldoDto } from './deudas.dto';
 import { DeudasLectura } from './deudas.lectura';
 import { DevolucionesService } from './devoluciones.service';
+import { QuienDebeLectura } from './quien-debe.lectura';
 
 /** Lo que deben alumnos y tutores, sus cobros y los reportes de cobranza. */
 @ApiTags('cobros')
@@ -22,6 +25,7 @@ export class DeudasController {
   constructor(
     private readonly dataSource: DataSource,
     private readonly lectura: DeudasLectura,
+    private readonly quienDebe: QuienDebeLectura,
     private readonly cobros: CobrosService,
     private readonly reportes: ReportesCobrosService,
     private readonly reversion: ReversionService,
@@ -32,7 +36,15 @@ export class DeudasController {
   @Get('deudas')
   @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
   porAlumno(@Query() query: Record<string, unknown>) {
-    return this.lectura.porAlumno(this.dataSource, query);
+    return this.quienDebe.listar(this.dataSource, query);
+  }
+
+  /** Los mismos filtros, en CSV. Va antes que `deudas/:id`. */
+  @Get('deudas/exportar')
+  @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
+  async exportar(@Query() query: Record<string, unknown>, @Res() response: Response) {
+    const csv = await this.quienDebe.exportarCsv(this.dataSource, query);
+    response.attachment(`quien-debe-${hoyLaPaz()}.csv`).type('text/csv; charset=utf-8').send(csv);
   }
 
   @Get('deudas/:id')

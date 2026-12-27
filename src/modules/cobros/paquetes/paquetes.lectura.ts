@@ -19,6 +19,8 @@ export interface PaqueteFila {
   debe: string;
   /** Lo que se pagó por encima del precio y quedará a favor del alumno al confirmar. */
   queda_a_favor: string;
+  /** El cobro de caja que lo vendió: su dinero y su revisión están ahí. */
+  cobro: { id: string; numero: string } | null;
   referencia_qr: string | null;
   fecha_venta: string;
   vence: string | null;
@@ -49,7 +51,9 @@ const DESDE = `contabilidad.paquete_alumno p JOIN persona.persona alumno ON alum
   LEFT JOIN persona.persona revisor ON revisor.id_persona = p.confirmado_por
   LEFT JOIN infraestructura.tienda ti ON ti.id_tienda = p.id_tienda
   LEFT JOIN contabilidad.asiento_numero n ON n.id_transaccion = p.id_transaccion`;
-const COLUMNAS = `p.id_paquete_alumno::text AS id, p.numero, p.version_registro AS version_fila, json_build_object('id', p.id_estudiante::text, 'nombre', ${nombreDe('alumno')}) AS alumno,
+const COLUMNAS = `p.id_paquete_alumno::text AS id, p.numero, p.version_registro AS version_fila,
+  (SELECT json_build_object('id', cb.id_cobro::text, 'numero', cb.numero) FROM contabilidad.cobro_caja cb WHERE cb.id_cobro = p.id_cobro) AS cobro,
+  json_build_object('id', p.id_estudiante::text, 'nombre', ${nombreDe('alumno')}) AS alumno,
   p.nombre, p.minutos, p.precio::text, p.efectivo::text, p.qr::text, p.debe::text, p.queda_a_favor::text, p.referencia_qr, p.fecha_venta::text, p.vence::text,
   ${ESTADO} AS estado, p.reservados, p.usados, p.vencidos,
   p.motivo_observado,

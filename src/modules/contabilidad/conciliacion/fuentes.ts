@@ -67,6 +67,11 @@ const RESPALDOS: Pista[] = [
            WHERE id_transaccion_pago = ANY ($1::bigint[]) AND referencia_pago IS NOT NULL`,
   },
   {
+    requiere: 'contabilidad.cobro_caja',
+    sql: `SELECT id_transaccion::text AS id, numero, COALESCE(referencia_qr, '') AS referencia, ${CENTIMOS('qr')} AS importe
+            FROM contabilidad.cobro_caja WHERE id_transaccion = ANY ($1::bigint[])`,
+  },
+  {
     requiere: 'contabilidad.paquete_alumno',
     sql: `SELECT id_transaccion::text AS id, numero, referencia_qr AS referencia, ${CENTIMOS('qr')} AS importe
             FROM contabilidad.paquete_alumno WHERE id_transaccion = ANY ($1::bigint[]) AND qr > 0`,
@@ -92,6 +97,16 @@ const DECLARACIONES: Pista = {
                  WHERE v.id_declaracion = d.id_declaracion ORDER BY v.id_evento DESC LIMIT 1) AS devuelta
           FROM contabilidad.declaracion_cobro d JOIN contabilidad.declaracion_alumno a USING (id_declaracion, version)
          WHERE d.estado IN ('POR_CONFIRMAR', 'OBSERVADA') AND a.qr > 0 GROUP BY d.id_declaracion`,
+};
+
+/** Lo mismo, con los cobros de ventanilla que esperan el check. */
+const COBROS_DE_CAJA: Pista = {
+  requiere: 'contabilidad.cobro_caja',
+  sql: `SELECT 'C' || c.id_cobro AS id, c.numero, c.fecha::text AS fecha, ${CENTIMOS('c.qr')} AS importe,
+               array_remove(ARRAY[c.id_estudiante::text], NULL) AS personas,
+               json_build_array(json_build_object('referencia', c.referencia_qr, 'importe', ${CENTIMOS('c.qr')})) AS respaldos,
+               c.estado = 'OBSERVADO' AS devuelta
+          FROM contabilidad.cobro_caja c WHERE c.estado IN ('POR_REVISAR', 'OBSERVADO') AND c.qr > 0`,
 };
 
 async function consultar<T>(manager: EntityManager, pistas: Pista[], parametros: unknown[] = []): Promise<T[]> {
@@ -196,7 +211,7 @@ export async function cargarEntrada(manager: EntityManager, cuenta: CuentaBancar
     personas: string[];
     respaldos: Respaldo[];
     devuelta: boolean | null;
-  }>(manager, libro.some(({ qr }) => qr) || (await cobraPorQr(manager, cuenta)) ? [DECLARACIONES] : []);
+  }>(manager, libro.some(({ qr }) => qr) || (await cobraPorQr(manager, cuenta)) ? [DECLARACIONES, COBROS_DE_CAJA] : []);
   for (const d of declaradas) {
     if (cuenta.desde && d.fecha < cuenta.desde) continue;
     libro.push({

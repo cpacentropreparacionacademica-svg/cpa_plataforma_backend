@@ -1,7 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { leerPaginacion } from '../../../common/utils/payload-columnas.util';
-import { sinTildes } from '../../../common/utils/sql.util';
-import { parametro } from '../../agenda/agenda.errores';
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, noEncontrado, nombreDe } from '../cobros.comun';
 
@@ -13,20 +11,18 @@ export interface Partida {
   concepto: string;
   importe: string;
   pagado: string;
+  /** Lo que falta de verdad: sin lo que ya se cobró o se rebajó y espera el check. */
   saldo: string;
+  por_revisar: string;
 }
 
 const HOY = `${AHORA}::date`;
-const TRAMOS: Array<[nombre: string, condicion: string]> = [
-  ['de_0_a_30', 'dias <= 30'],
-  ['de_31_a_60', 'dias BETWEEN 31 AND 60'],
-  ['de_61_a_90', 'dias BETWEEN 61 AND 90'],
-  ['mas_de_90', 'dias > 90'],
-];
-
 /** De qué documento viene un asiento, para quien lee un estado de cuenta. */
 export const DOCUMENTO = (asiento: string) => `(
   SELECT COALESCE(
+    (SELECT c.numero FROM contabilidad.cobro_caja c WHERE c.id_transaccion = ${asiento}),
+    (SELECT b.numero FROM contabilidad.rebaja_deuda b WHERE b.id_transaccion = ${asiento} LIMIT 1),
+    (SELECT g.numero FROM contabilidad.castigo_deuda g WHERE g.id_transaccion = ${asiento}),
     (SELECT d.numero FROM contabilidad.declaracion_evento v JOIN contabilidad.declaracion_cobro d USING (id_declaracion)
       WHERE v.id_transaccion = ${asiento} AND v.tipo = 'CONFIRMADA' LIMIT 1),
     (SELECT q.numero FROM contabilidad.paquete_alumno q WHERE q.id_transaccion = ${asiento} LIMIT 1),
@@ -38,61 +34,25 @@ export const DOCUMENTO = (asiento: string) => `(
 /** Ese mismo documento, para abrirlo, imprimirlo o anularlo. `ASIENTO`: un asiento manual, sin documento. */
 const ORIGEN = (asiento: string) => `(
   SELECT json_build_object('tipo', o.tipo, 'id', o.id::text) FROM (
-    SELECT 1 AS orden, 'RECIBO' AS tipo, r.id_recibo AS id FROM contabilidad.recibo_cobro r WHERE r.id_transaccion = ${asiento}
+    SELECT 0 AS orden, 'COBRO' AS tipo, c.id_cobro AS id FROM contabilidad.cobro_caja c WHERE c.id_transaccion = ${asiento}
+    UNION ALL SELECT 1, 'REBAJA', b.id_rebaja FROM contabilidad.rebaja_deuda b WHERE b.id_transaccion = ${asiento}
+    UNION ALL SELECT 1, 'CASTIGO', g.id_castigo FROM contabilidad.castigo_deuda g WHERE g.id_transaccion = ${asiento}
+    UNION ALL SELECT 1, 'RECIBO', r.id_recibo FROM contabilidad.recibo_cobro r WHERE r.id_transaccion = ${asiento}
     UNION ALL SELECT 2, 'DEVOLUCION', v.id_devolucion FROM contabilidad.devolucion_saldo v WHERE v.id_transaccion = ${asiento}
     UNION ALL SELECT 3, 'DECLARACION', v.id_declaracion FROM contabilidad.declaracion_evento v
                WHERE v.id_transaccion = ${asiento} AND v.tipo = 'CONFIRMADA'
     UNION ALL SELECT 4, 'PAQUETE', q.id_paquete_alumno FROM contabilidad.paquete_alumno q WHERE q.id_transaccion = ${asiento}
     UNION ALL SELECT 5, 'ASIENTO', ${asiento}) o ORDER BY o.orden LIMIT 1)`;
 
-/** Con el signo de una deuda: lo que el centro le debe al alumno, resta. */
-export const COMO_DEUDA = `CASE p.entidad_tipo WHEN 'ESTUDIANTE_A_FAVOR' THEN -p.saldo ELSE p.saldo END`;
-
 /** Lo que deben los alumnos y los tutores, según sus partidas abiertas. */
 @Injectable()
 export class DeudasLectura {
-  async porAlumno(db: Db, query: Record<string, unknown>) {
-    const { limit, offset } = leerPaginacion(query);
-    for (const nombre of Object.keys(query)) {
-      if (!['search', 'page', 'limit', 'offset'].includes(nombre)) {
-        throw parametro(nombre.slice(0, 40), `El filtro ${nombre.slice(0, 40)} no es válido aquí.`);
-      }
-    }
-    const base = `
-      WITH abiertas AS (
-        SELECT p.id_estudiante, ${COMO_DEUDA} AS saldo, p.fecha, ${HOY} - p.fecha AS dias
-          FROM contabilidad.partida_abierta p JOIN persona.persona alumno ON alumno.id_persona = p.id_estudiante
-         WHERE p.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR') AND p.saldo <> 0 AND strpos(${sinTildes(nombreDe('alumno'))}, ${sinTildes('$1')}) > 0),
-      tramos AS (
-        SELECT id_estudiante, SUM(saldo) AS saldo, MIN(fecha) FILTER (WHERE saldo > 0) AS desde,
-               COALESCE(-SUM(saldo) FILTER (WHERE saldo < 0), 0) AS a_favor,
-               ${TRAMOS.map(([nombre, si]) => `COALESCE(SUM(saldo) FILTER (WHERE saldo > 0 AND ${si}), 0) AS ${nombre}`).join(', ')}
-          FROM abiertas GROUP BY id_estudiante)`;
-    const importes = ['saldo', 'a_favor', ...TRAMOS.map(([nombre]) => nombre)];
-    const texto = typeof query.search === 'string' ? query.search.trim().slice(0, 80) : '';
-    const [[totales], alumnos] = (await Promise.all([
-      db.query(
-        `${base} SELECT COUNT(*)::int AS total, ${importes.map((uno) => `COALESCE(SUM(${uno}), 0)::numeric(14,2)::text AS ${uno}`).join(', ')} FROM tramos`,
-        [texto],
-      ),
-      db.query(
-        `${base} SELECT t.id_estudiante::text AS id, ${nombreDe('p')} AS nombre, t.desde::text, (${HOY} - t.desde) AS dias,
-                ${importes.map((uno) => `t.${uno}::numeric(14,2)::text`).join(', ')}
-           FROM tramos t JOIN persona.persona p ON p.id_persona = t.id_estudiante
-          ORDER BY t.saldo DESC, t.id_estudiante LIMIT ${limit} OFFSET ${offset}`,
-        [texto],
-      ),
-    ])) as [Fila[], Fila[]];
-    const { total, ...sumas } = totales;
-    return { total, totales: sumas, alumnos };
-  }
-
   async partidas(db: Db, entidad: 'ESTUDIANTE_CXC' | 'TUTOR_CXC', titular: string): Promise<Partida[]> {
     return (await db.query(
       `SELECT p.id_partida::text AS id, p.fecha::text, ${HOY} - p.fecha AS dias, ${DOCUMENTO('p.id_transaccion')} AS documento,
               ${ORIGEN('p.id_transaccion')} AS origen, COALESCE(t.glosa, '') AS concepto, p.importe::numeric(12,2)::text, p.aplicado::numeric(12,2)::text AS pagado,
-              p.saldo::numeric(12,2)::text
-         FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
+              (p.saldo - x.apartado)::numeric(12,2)::text AS saldo, x.apartado::numeric(12,2)::text AS por_revisar
+         FROM contabilidad.partida_abierta p CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado) x JOIN contabilidad.transaccion t USING (id_transaccion)
         WHERE p.entidad_tipo = $1 AND COALESCE(p.id_estudiante, p.id_tutor) = $2 AND p.saldo <> 0
         ORDER BY p.fecha, p.id_partida`,
       [entidad, titular],
@@ -145,8 +105,16 @@ export class DeudasLectura {
         [idEstudiante],
       ) as Promise<Array<{ saldo: string }>>,
     ]);
+    const [{ usado }] = (await db.query(
+      `SELECT COALESCE(SUM(saldo_a_favor), 0)::text AS usado FROM contabilidad.cobro_caja WHERE id_estudiante = $1 AND estado IN ('POR_REVISAR', 'OBSERVADO')`,
+      [idEstudiante],
+    )) as Array<{ usado: string }>;
+    const enLibros = movimientos.at(-1)?.saldo ?? '0.00';
+    const porRevisar = pendientes.reduce((suma, { por_revisar }) => suma + aCentavos(por_revisar), 0);
     return {
-      ...{ alumno, saldo: movimientos.at(-1)?.saldo ?? '0.00', saldo_a_favor: aFavor, saldo_a_favor_origen: origenes },
+      // Lo cobrado en caja todavía no está en los libros, pero ya no lo debe.
+      ...{ alumno, saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
+      ...{ por_revisar: aImporte(porRevisar), saldo_a_favor: aFavor, saldo_a_favor_origen: origenes },
       ...{ pendientes, movimientos },
     };
   }

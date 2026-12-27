@@ -104,7 +104,7 @@ alumnos AS (
              THEN contabilidad.fn_saldo_a_favor_sin(a.id_estudiante, e.fecha, e.id_declaracion) ELSE 0 END::numeric(12,2)::text,
            'saldo_en_deuda', CASE WHEN a.saldo_a_favor > 0 AND e.estado IN ('POR_CONFIRMAR', 'OBSERVADA') THEN (
              SELECT COALESCE(SUM(s.importe) FILTER (WHERE s.en_deuda), 0)
-               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor) s) ELSE 0 END::numeric(12,2)::text,
+               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor, e.id_cita) s) ELSE 0 END::numeric(12,2)::text,
            'debe', a.debe::text, 'queda_a_favor', a.queda_a_favor::text, 'descuento', a.descuento::text,
            'por_autorizar', a.por_autorizar::text, 'total_acordado', (a.precio - a.descuento - a.por_autorizar)::text,
            'descuento_motivo', a.descuento_motivo, 'descuento_por', CASE WHEN a.descuento_por IS NOT NULL THEN ${nombreDe('da')} END)
