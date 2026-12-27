@@ -24,6 +24,7 @@ La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlac
 | `FALTA_ASISTENCIA` | 15 minutos después de una clase de curso con matriculados y sin asistencia | Tutor y coordinación |
 | `FALTA_CERRAR`     | 15 minutos después de una clase por hora que sigue abierta                 | Tutor y coordinación |
 | `CURSO_TERMINA`    | Desde 7 días antes de la última clase, entre las 08:00 y las 20:00         | Coordinación         |
+| `PROMESA_VENCE`    | Desde las 16:00 del día en que un alumno prometió pagar, si no pagó        | Quien cobra deudas   |
 | `PRUEBA`           | Al pedirlo                                                                 | Quien lo pide        |
 
 Coordinación es quien puede iniciar o cerrar en lugar del tutor (`SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR`). Quien es tutor y coordina recibe uno solo. Varias clases a la misma hora son un solo aviso.
@@ -32,9 +33,11 @@ Los pendientes se avisan hasta un día después; al tutor, solo mientras puede r
 
 Si la clase se mueve, se cancela o el pendiente se resuelve, el aviso deja de verse y no se envía; si resumía varias, se reescribe con las que quedan sin volver a sonar. Si vuelve a ser cierto, se avisa otra vez.
 
+`PROMESA_VENCE` va a quien tiene `CONTABILIDAD.COBRANZA.GESTIONAR` y `CONTABILIDAD.DEUDA_ALUMNO.READ`, con la preferencia `pendientes`. Uno por promesa y persona. Si el servidor estuvo apagado, sale hasta las 20:00 del día siguiente. Si paga o promete otro día, deja de verse.
+
 ## Enlaces
 
-Siempre una ruta de la web: `/calendario?cita=<id>`, `/calendario?curso=<id de la clase>`, `/tutor/cursos/<id de la clase>` (tutor) y, si resume varias, `/calendario?fecha=AAAA-MM-DD`.
+Siempre una ruta de la web: `/calendario?cita=<id>`, `/calendario?curso=<id de la clase>`, `/tutor/cursos/<id de la clase>` (tutor) y, si resume varias, `/calendario?fecha=AAAA-MM-DD`. El de una promesa: `/contabilidad/deudas/<id del alumno>`.
 
 ## Lo que recibe el equipo
 
