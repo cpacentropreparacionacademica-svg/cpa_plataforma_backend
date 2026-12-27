@@ -71,6 +71,7 @@ export const MENSAJES_RESTRICCION: Record<string, MensajeRestriccion> = {
     message: 'Ya hay reglas que empiezan en esa fecha. Edítalas o elige otra.',
     field: 'vigente_desde',
   },
+  ck_precio_de_la_materia: { code: 'REGLA_NO_CUMPLIDA', status: 409, field: 'nombre' },
   uq_tarifa_clase_vigencia: {
     message: 'Ya hay una tarifa igual que empieza en esa fecha. Edítala o elige otra.',
     field: 'vigente_desde',
