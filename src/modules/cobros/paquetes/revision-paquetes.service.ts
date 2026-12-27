@@ -11,6 +11,7 @@ import { soltarQr } from '../pagos-qr/reparto-qr';
 import { comprobantes, exigirEnBanco } from '../por-revisar/en-banco';
 import { AsientoPaqueteService } from './asiento-paquete.service';
 import { deshacerEnCaja } from './caja-paquetes';
+import type { AnularDto } from './salida-de-caja';
 import type { ConfirmarPaqueteDto, ObservarPaqueteDto } from './paquetes.dto';
 import { PaqueteFila, PaquetesLectura } from './paquetes.lectura';
 import { exigirOtroQueVendio, exigirSinCobro, exigirSinConfirmar, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
@@ -83,12 +84,12 @@ export class RevisionPaquetesService {
     exigirClave(solicitud);
     return this.idempotencia.ejecutar('paquete.retirar', solicitud, { id, ...cuerpo }, async (manager) => {
       exigirSuyo(sesion, await this.lectura.uno(manager, id));
-      await this.anularSinConfirmar(manager, sesion.idPersona, id, cuerpo.motivo);
+      await this.anularSinConfirmar(manager, sesion.idPersona, id, cuerpo);
       return this.lectura.conKardex(manager, sesion, id);
     });
   }
 
-  async anularSinConfirmar(manager: EntityManager, idPersona: string, id: string, motivo: string): Promise<void> {
+  async anularSinConfirmar(manager: EntityManager, idPersona: string, id: string, { motivo, ...salida }: AnularDto): Promise<void> {
     await bloquearAlumnos(manager, [(await this.lectura.uno(manager, id)).alumno.id]);
     const fila = await this.lectura.uno(manager, id);
     exigirSinCobro(fila);
@@ -100,7 +101,7 @@ export class RevisionPaquetesService {
       );
     }
     const hoy = await hoyDe(manager);
-    await deshacerEnCaja(manager, id, hoy, idPersona);
+    await deshacerEnCaja(manager, id, { fecha: hoy, idPersona, salida });
     await this.anotar(manager, id, 'ANULACION', hoy, idPersona, motivo);
     await soltarQr(manager, [fila.numero]);
   }

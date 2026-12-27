@@ -185,7 +185,7 @@ export class CobroCajaService {
     ]);
     // La caja del día en que se cobró puede estar cerrada: el cambio entra hoy.
     if (pago.efectivo !== aCentavos(antes.efectivo) || pago.qr !== aCentavos(antes.qr)) {
-      await deshacerEnCaja(manager, id, hoy, idPersona, 'id_cobro');
+      await deshacerEnCaja(manager, id, { fecha: hoy, idPersona }, 'id_cobro');
       await cobrarCobroEnCaja(manager, id, hoy, idPersona);
     }
   }

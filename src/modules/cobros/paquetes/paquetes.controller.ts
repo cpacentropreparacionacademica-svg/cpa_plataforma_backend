@@ -7,6 +7,7 @@ import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
+import { AnularDto } from './salida-de-caja';
 import { ReversionService } from '../reversion.service';
 import {
   ConfirmarPaqueteDto,
@@ -143,7 +144,7 @@ export class PaquetesController {
   async anular(
     @Req() { user }: Request,
     @Param('id') id: string,
-    @Body(cuerpo(MotivoDto)) datos: Readonly<MotivoDto>,
+    @Body(cuerpo(AnularDto)) datos: Readonly<AnularDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.reversion.anularPaquete(await sesionDePaquetes(this.dataSource, user), id, datos, solicitud);

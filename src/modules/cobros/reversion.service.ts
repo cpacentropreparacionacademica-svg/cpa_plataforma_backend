@@ -29,6 +29,7 @@ import { deshacerEnCaja } from './paquetes/caja-paquetes';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { ReservasService } from './paquetes/reservas.service';
 import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
+import type { AnularDto } from './paquetes/salida-de-caja';
 import { exigirSinCobro, SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
 import { RebajasService } from './rebajas/rebajas.service';
 
@@ -88,7 +89,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   }
 
   /** Antes de confirmarse no hay asiento que revertir: se deshace la venta. */
-  anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: AnularDto, solicitud: SolicitudIdempotente) {
     const { idPersona } = sesion;
     return this.ejecutar('paquete.anular', id, cuerpo, solicitud, async (manager) => {
       await this.bloquearAlumnoAjeno(manager, (await this.paquetes.uno(manager, id)).alumno.id, idPersona);
@@ -96,7 +97,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
       exigirSinCobro(fila);
       if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
       else if (sinConfirmar(fila))
-        await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo.motivo);
+        await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo);
       else throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} ya está anulado.`);
       return this.paquetes.conKardex(manager, sesion, id);
     });
@@ -187,7 +188,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     else if (tipo === 'CASTIGO') await this.castigos.marcarAnulado(manager, id, anulado.motivo, anulado.idPersona);
     else if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
-      await deshacerEnCaja(manager, id, anulado.fecha, anulado.idPersona);
+      await deshacerEnCaja(manager, id, anulado);
       await this.kardex(manager, id, 'ANULACION', idTransaccion, anulado);
       await soltarQr(manager, [numero]);
     } else if (tipo === 'VENCIMIENTO') await this.kardex(manager, id, 'REACTIVACION', idTransaccion, anulado);
@@ -266,8 +267,9 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     );
   }
 
-  private revertir(manager: EntityManager, idAsiento: string, idPersona: string, { motivo, fecha }: MotivoDto) {
-    return this.anulacion.revertirEn(manager, idAsiento, { motivo, fecha_transaccion: fecha ?? undefined }, idPersona);
+  private revertir(manager: EntityManager, idAsiento: string, idPersona: string, { motivo, fecha, ...salida }: AnularDto) {
+    const cuerpo = { motivo, fecha_transaccion: fecha ?? undefined, ...salida };
+    return this.anulacion.revertirEn(manager, idAsiento, cuerpo, idPersona);
   }
 
   private ejecutar<T>(

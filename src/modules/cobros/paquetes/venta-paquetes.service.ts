@@ -117,7 +117,7 @@ export class VentaPaquetesService {
       ]);
       const hoy = await hoyDe(manager);
       const cambia = pago.efectivo !== aCentavos(fila.efectivo) || pago.qr !== aCentavos(fila.qr);
-      if (cambia) await deshacerEnCaja(manager, id, hoy, idPersona);
+      if (cambia) await deshacerEnCaja(manager, id, { fecha: hoy, idPersona });
       await manager.query(
         `UPDATE contabilidad.paquete_alumno SET efectivo = $2, qr = $3, referencia_qr = $4, debe = $5, id_usuario_modificacion = $6, queda_a_favor = $7
           WHERE id_paquete_alumno = $1`,

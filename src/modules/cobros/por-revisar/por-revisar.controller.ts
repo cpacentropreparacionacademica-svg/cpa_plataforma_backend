@@ -13,6 +13,7 @@ import { sesionDeCobros } from '../caja/sesion-cobros';
 import { AprobarCastigoDto, ProponerCastigoDto, RechazarCastigoDto } from '../castigos/castigos.dto';
 import { CastigosService } from '../castigos/castigos.service';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
+import { AnularDto } from '../paquetes/salida-de-caja';
 import { RechazarRebajaDto, ResolverRebajaDto, RevisarRebajaDto } from '../rebajas/rebajas.dto';
 import { RebajasService } from '../rebajas/rebajas.service';
 import { CheckService } from './check.service';
@@ -94,7 +95,7 @@ export class PorRevisarController {
   async anularCobro(
     @Req() { user }: Request,
     @Param('id') id: string,
-    @Body(cuerpo(MotivoDto)) datos: Readonly<MotivoDto>,
+    @Body(cuerpo(AnularDto)) datos: Readonly<AnularDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.cobros.anular(await sesionDeCobros(this.dataSource, user), id, datos, solicitud);

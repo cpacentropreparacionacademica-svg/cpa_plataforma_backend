@@ -18,9 +18,9 @@ import {
   separacion,
   versionDeFila,
 } from '../cobros.comun';
-import type { MotivoDto } from '../declaraciones/bandeja.dto';
 import { conRespaldo } from '../deudas/saldo-respaldado';
 import { deshacerEnCaja } from '../paquetes/caja-paquetes';
+import type { AnularDto, SalidaPedida } from '../paquetes/salida-de-caja';
 import { soltarQr } from '../pagos-qr/reparto-qr';
 import { CobroAsientoService } from './cobro-asiento.service';
 import type { AnularCobroPropioDto, ObservarCobroDto, RevisarCobroDto } from './cobro.dto';
@@ -117,19 +117,19 @@ export class RevisionCobrosService {
   }
 
   /** Con el check dado, revierte su asiento y con él todo lo demás. */
-  anular(sesion: SesionCobros, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  anular(sesion: SesionCobros, id: string, cuerpo: AnularDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('anular', solicitud, { id, ...cuerpo }, async (manager) => {
       const fila = await this.escritura.bloquear(manager, id);
       if (fila.alumno) exigirNoSerAlumno(sesion.idPersona, [fila.alumno.id]);
-      if (fila.estado !== 'REVISADO') await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo);
+      if (fila.estado !== 'REVISADO') await this.anularSinCheck(manager, sesion.idPersona, fila, cuerpo.motivo, cuerpo);
       else {
         if (!sesion.revierte)
           throw separacion('Ese cobro ya está en los libros: lo anula quien puede revertir asientos.');
-        const { motivo, fecha } = cuerpo;
+        const { motivo, fecha, caja, fuera_de_caja } = cuerpo;
         await this.anulacion.revertirEn(
           manager,
           String(fila.id_asiento),
-          { motivo, fecha_transaccion: fecha ?? undefined },
+          { motivo, fecha_transaccion: fecha ?? undefined, caja, fuera_de_caja },
           sesion.idPersona,
         );
       }
@@ -137,14 +137,14 @@ export class RevisionCobrosService {
     });
   }
 
-  private async anularSinCheck(manager: EntityManager, idPersona: string, fila: CobroFila, motivo: string) {
+  private async anularSinCheck(manager: EntityManager, idPersona: string, fila: CobroFila, motivo: string, salida?: SalidaPedida) {
     if (fila.estado !== 'POR_REVISAR' && fila.estado !== 'OBSERVADO') {
       const como = fila.estado === 'REVISADO' ? 'ya tiene el check de contabilidad' : 'ya está anulado';
       throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${fila.numero} ${como}.`);
     }
     const fecha = await hoyDe(manager);
     await conRespaldo(manager, fila.alumno?.id ?? null, () =>
-      this.deshacer(manager, fila, { idReversion: null, fecha, motivo, idPersona }),
+      this.deshacer(manager, fila, { idReversion: null, fecha, motivo, idPersona, salida }),
     );
   }
 
@@ -171,7 +171,7 @@ export class RevisionCobrosService {
   private async deshacer(
     manager: EntityManager,
     fila: CobroFila,
-    { idReversion, fecha, motivo, idPersona }: Omit<Anulado, 'idReversion'> & { idReversion: string | null },
+    { idReversion, fecha, motivo, idPersona, salida }: Omit<Anulado, 'idReversion'> & { idReversion: string | null },
   ): Promise<void> {
     await conDocumento(manager, fila.numero, async () => {
       for (const paquete of await this.escritura.paquetes(manager, fila.id)) {
@@ -183,7 +183,7 @@ export class RevisionCobrosService {
           WHERE id_cobro = $1`,
         [fila.id, motivo, idPersona],
       );
-      await deshacerEnCaja(manager, fila.id, fecha, idPersona, 'id_cobro');
+      await deshacerEnCaja(manager, fila.id, { fecha, idPersona, salida }, 'id_cobro');
       await soltarQr(manager, [fila.numero]);
     });
   }

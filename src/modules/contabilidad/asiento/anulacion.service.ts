@@ -15,6 +15,8 @@ export interface Anulado {
   fecha: string;
   motivo: string;
   idPersona: string;
+  /** De dónde sale el efectivo, como lo pidió quien anula. */
+  salida?: Pick<AnularBody, 'caja' | 'fuera_de_caja'>;
 }
 
 /** Otro módulo que debe deshacer lo suyo cuando se revierte uno de sus asientos. */
@@ -126,7 +128,8 @@ export class AnulacionService {
     const ventaAnulada = venta ? await this.repositorio.anularVenta(manager, id, idReversion, motivo, user) : null;
     const clases = venta ? await this.anularClases(manager, id, body.anular_clase, user) : [];
     const pago = await this.repositorio.anularPagoEmpleado(manager, id, user);
-    const anulado = { idReversion: String(idReversion), fecha, motivo, idPersona: user ?? '0' };
+    const salida = { caja: body.caja, fuera_de_caja: body.fuera_de_caja };
+    const anulado = { idReversion: String(idReversion), fecha, motivo, idPersona: user ?? '0', salida };
     for (const gancho of this.ganchos) await gancho.despues(manager, String(id), anulado);
 
     return {
