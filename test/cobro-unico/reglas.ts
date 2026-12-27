@@ -24,6 +24,11 @@ export const REGLAS: Record<string, string> = {
     SELECT c.numero, c.qr FROM contabilidad.cobro_caja c
       LEFT JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY 1) p ON p.documento = c.numero
      WHERE COALESCE(p.importe, 0) <> CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.qr END`,
+  'una deuda anterior al sistema no llega a ingresos': `
+    SELECT c.numero FROM contabilidad.cobro_caja c JOIN contabilidad.cobro_caja_renglon r USING (id_cobro, version)
+     WHERE c.id_transaccion IS NOT NULL AND r.clase_cargo = 'ANTERIOR' GROUP BY c.id_cobro
+    HAVING SUM(r.importe) <> (SELECT COALESCE(SUM(m.haber), 0) FROM contabilidad.transaccion_movimiento_cuenta m
+       WHERE m.id_transaccion = c.id_transaccion AND m.id_cuenta = (SELECT id_cuenta FROM contabilidad.configuracion_cuenta_operativa WHERE codigo = 'SALDO_ANTERIOR_CXC'))`,
   'de una deuda castigada no se cobra más de lo castigado': `
     SELECT g.numero FROM contabilidad.castigo_deuda g JOIN contabilidad.cobro_caja_renglon r USING (id_castigo)
       JOIN contabilidad.cobro_caja c ON c.id_cobro = r.id_cobro AND c.version = r.version
@@ -36,6 +41,12 @@ export const REGLAS: Record<string, string> = {
           WHERE a.id_estudiante = e.id_persona AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')) AS declarado,
         (SELECT COALESCE(SUM(c.saldo_a_favor), 0) FROM contabilidad.cobro_caja c WHERE c.id_estudiante = e.id_persona AND c.${ABIERTO}) AS cobrado
       FROM persona.persona_estudiante e) x WHERE declarado + cobrado > hay + entra`,
+  // La agenda no calcula el saldo de quien cumple esto: si diera otra cosa, lo mostraría en cero.
+  'sin partida a favor ni anticipo, el saldo es cero en cualquier clase': `
+    SELECT e.id_persona, c.id_cita FROM persona.persona_estudiante e CROSS JOIN servicios_educativos.cita c
+     WHERE NOT EXISTS (SELECT FROM contabilidad.fn_partidas_a_favor(e.id_persona))
+       AND NOT EXISTS (SELECT FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = e.id_persona)
+       AND contabilidad.fn_saldo_a_favor(e.id_persona, c.inicio::date, c.id_cita) <> 0`,
   'lo pagado por adelantado para una clase sigue estando': `
     SELECT * FROM (SELECT v.id_estudiante, SUM(v.importe) AS clases,
         (SELECT COALESCE(SUM(disponible), 0) FROM contabilidad.fn_partidas_a_favor(v.id_estudiante)) AS hay

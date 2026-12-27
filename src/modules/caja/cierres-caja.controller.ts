@@ -21,8 +21,8 @@ export class CierresCajaController {
 
   @Get()
   @RequirePermission('CAJA.CIERRES.VER')
-  listar(@Query() query: Record<string, unknown>) {
-    return this.cierres.listar(query);
+  listar(@Query() query: Record<string, unknown>, @Req() request: Request) {
+    return this.cierres.listar(query, request.user!.idPersona);
   }
 
   /** Va antes de `:id`, que si no la tomaría por un número de cierre. */
@@ -34,8 +34,8 @@ export class CierresCajaController {
 
   @Get(':id')
   @RequirePermission('CAJA.CIERRES.VER')
-  obtener(@Param('id') id: string) {
-    return this.cierres.obtener(id);
+  obtener(@Param('id') id: string, @Req() request: Request) {
+    return this.cierres.obtener(id, request.user!.idPersona);
   }
 
   /** Entra quien ve las cajas; cerrar una ajena es de contabilidad o dirección. */
@@ -46,7 +46,8 @@ export class CierresCajaController {
     @Req() request: Request,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
-    const data = await this.cierres.obtener(await this.caja.cerrarAjena(request.user!.idPersona, dto, solicitud));
+    const actor = request.user!.idPersona;
+    const data = await this.cierres.obtener(await this.caja.cerrarAjena(actor, dto, solicitud), actor);
     return { success: true, message: `Caja cerrada: ${String(data.numero)}.`, data };
   }
 

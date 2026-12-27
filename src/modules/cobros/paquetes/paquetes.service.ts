@@ -83,7 +83,7 @@ export class PaquetesService {
         try {
           await this.vencerUno(manager, idPersona, id, fecha);
         } catch (error) {
-          throw conIndice(error, index);
+          throw ids.length > 1 ? conIndice(error, index) : error;
         }
       }
       await numerarAsientos(manager);

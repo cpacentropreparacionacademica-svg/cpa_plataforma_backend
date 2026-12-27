@@ -28,6 +28,7 @@ it('no vence mientras falte cerrar una clase dada dentro del plazo, y dice cuál
   const pide = await vencer(paquete.id);
   expect(error(pide)).toEqual([409, 'CLASE_SIN_CERRAR']);
   expect(pide.body.message).toContain(paquete.numero);
+  expect(pide.body.message).not.toContain('Fila');
   expect(pide.body.error.clases).toEqual([
     { id_cita, fecha: ULTIMO_DIA, hora: '20:00', tutor: expect.stringMatching(/\w/) },
   ]);

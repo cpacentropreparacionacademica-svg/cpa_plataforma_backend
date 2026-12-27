@@ -5,10 +5,11 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import type { BienVendible } from '../../contabilidad/venta-producto/venta-producto.types';
 import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import { conflicto, falta, regla } from '../cobros.comun';
-import { CONCEPTO_EN_CAJA, DOCUMENTO } from '../deudas/deudas.lectura';
+import { CONCEPTO_EN_CAJA, DE_COBRO, DOCUMENTO } from '../deudas/deudas.lectura';
 import { importeDe } from '../dominio/pago-de-cobro';
 import { ProductoPaquete, VentaPaquetesService } from '../paquetes/venta-paquetes.service';
-import type { RenglonDto, TipoRenglon } from './cobro.dto';
+import { cargo } from './cargo';
+import type { ClaseCargo, RenglonDto, TipoRenglon } from './cobro.dto';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 import { exigirPorPagar, renglonDeClase } from './renglon-clase';
 import { renglonPorConfirmar } from './renglon-por-confirmar';
@@ -25,7 +26,7 @@ export interface Renglon {
   paquete?: ProductoPaquete & { vence: string | null };
   /** El que este cobro ya había vendido: al corregir se conserva. */
   id_paquete_alumno?: string;
-  /** De un paquete, lo que queda debiendo. */
+  /** De un paquete, un producto o un cargo, lo que queda debiendo. */
   debe?: number;
   bien?: BienVendible;
   cantidad?: string;
@@ -33,6 +34,8 @@ export interface Renglon {
   /** El del catálogo, que puede no ser el que se cobra. */
   precioLista?: number;
   id_castigo?: string;
+  clase?: ClaseCargo;
+  fecha_origen?: string | null;
 }
 
 export interface Contexto {
@@ -70,6 +73,7 @@ const CAMPOS: Record<TipoRenglon, string[]> = {
   PAQUETE: ['id_paquete'],
   PRODUCTO: ['id_bien', 'cantidad', 'precio'],
   CASTIGADA: ['id_castigo', 'importe'],
+  CARGO: ['clase', 'concepto', 'importe', 'fecha_origen'],
 };
 
 /**
@@ -141,6 +145,7 @@ export class CobroRenglonesService {
     const importe = aCentavos(pedido.importe);
     if (!importe) throw falta('importe', 'Escribe cuánto paga.', index);
     if (pedido.tipo === 'ANTICIPO') return { tipo: 'ANTICIPO', concepto: 'Anticipo a cuenta', importe };
+    if (pedido.tipo === 'CARGO') return cargo(pedido, importe, contexto.fecha, index);
     if (pedido.tipo === 'DEUDA') return this.deuda(db, pedido, importe, contexto, index);
     if (pedido.tipo === 'CLASE') return renglonDeClase(db, pedido, importe, contexto.alumno, index);
     if (pedido.tipo === 'POR_CONFIRMAR') return renglonPorConfirmar(db, pedido, importe, contexto.alumno ?? '', index);
@@ -203,8 +208,8 @@ export class CobroRenglonesService {
     const [partida] = (await db.query(
       `SELECT p.fecha::text, (p.saldo - contabilidad.fn_apartado_partida(p.id_partida))::numeric(12,2)::text AS libre,
               contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
-              ${DOCUMENTO('p.id_transaccion')} AS documento, ${CONCEPTO_EN_CAJA} AS glosa
-         FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion)
+              ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, ${CONCEPTO_EN_CAJA}) AS glosa
+         FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion) ${DE_COBRO}
         WHERE p.id_partida = $1 AND p.id_estudiante = $2 AND p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0`,
       [id_partida, alumno],
     )) as Array<{ fecha: string; libre: string; por_revisar: string; documento: string; glosa: string }>;

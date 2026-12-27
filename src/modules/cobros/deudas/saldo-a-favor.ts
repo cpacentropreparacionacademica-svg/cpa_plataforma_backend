@@ -8,13 +8,18 @@ import type { Db } from '../cobros.comun';
  * Saldo a favor de un alumno: dinero que pagó de más y todavía no usó. Está en su cuenta de pasivo; lo
  * que dejó un asiento manual, en su cuenta por cobrar. Para quien cobra es uno solo.
  * Nunca se usa solo: quien cobra lo elige. Al declararlo en una clase queda apartado; se gasta al
- * confirmar, y anular el asiento lo devuelve.
+ * confirmar, y anular el asiento lo devuelve. Quien no está en la respuesta no tiene.
  */
 export async function saldosAFavor(db: Db, alumnos: AlumnoDeCita[]): Promise<Map<string, string>> {
   if (!alumnos.length) return new Map();
+  // Casi nadie tiene saldo: sin una partida a favor ni un anticipo da cero, y no hace falta calcularlo en cada clase.
   const filas = (await db.query(
-    `SELECT x.cita, x.alumno, contabilidad.fn_saldo_a_favor(x.alumno::bigint, x.fecha, x.cita::bigint)::text AS saldo
-       FROM unnest($1::text[], $2::text[], $3::date[]) AS x(cita, alumno, fecha)`,
+    `WITH con_dinero AS MATERIALIZED (
+       SELECT a.id FROM (SELECT DISTINCT unnest($2::bigint[]) AS id) a
+        WHERE EXISTS (SELECT FROM contabilidad.fn_partidas_a_favor(a.id))
+           OR EXISTS (SELECT FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = a.id))
+     SELECT x.cita, x.alumno, contabilidad.fn_saldo_a_favor(d.id, x.fecha, x.cita::bigint)::text AS saldo
+       FROM unnest($1::text[], $2::text[], $3::date[]) AS x(cita, alumno, fecha) JOIN con_dinero d ON d.id = x.alumno::bigint`,
     [alumnos.map((a) => a.idCita), alumnos.map((a) => a.idEstudiante), alumnos.map((a) => a.fecha)],
   )) as Array<{ cita: string; alumno: string; saldo: string }>;
   return new Map(filas.map(({ cita, alumno, saldo }) => [llaveDeSaldo(cita, alumno), saldo]));

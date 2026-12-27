@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
+import { leerCuentaDeAcceso } from '../../common/permisos/permisos-efectivos';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
 import { leerPaginacion } from '../../common/utils/payload-columnas.util';
@@ -30,7 +31,7 @@ export class RevisionCierresService {
     private readonly idempotencia: IdempotenciaService,
   ) {}
 
-  async listar(query: Record<string, unknown>) {
+  async listar(query: Record<string, unknown>, actor: string) {
     const { limit, offset } = leerPaginacion(query);
     const { where, valores } = leerFiltros(FILTROS, query);
     // Para contar, mirar lo posterior de cada cierre solo hace falta si se filtra por ello.
@@ -43,11 +44,12 @@ export class RevisionCierresService {
         valores,
       ),
     ])) as [Array<{ total: number }>, Fila[]];
-    return { success: true, message: 'Cierres de caja.', data, total, limit, offset };
+    const cierres = await this.paraQuienMira(data, actor);
+    return { success: true, message: 'Cierres de caja.', data: cierres, total, limit, offset };
   }
 
   /** El cierre con cada venta y anulación de esa caja, y cuáles llegaron después. */
-  async obtener(id: string, db: Pick<EntityManager, 'query'> = this.dataSource): Promise<Fila> {
+  async obtener(id: string, actor: string, db: Pick<EntityManager, 'query'> = this.dataSource): Promise<Fila> {
     const [cierre] = /^[1-9]\d{0,17}$/.test(id)
       ? ((await db.query(`SELECT ${COLUMNAS} FROM ${DESDE_CIERRE} WHERE c.id_cierre = $1`, [id])) as Fila[])
       : [];
@@ -66,14 +68,28 @@ export class RevisionCierresService {
         ORDER BY registrado, id_movimiento`,
       [id, cierre.id_cajero, cierre.id_tienda, cierre.fecha],
     );
-    return { ...cierre, movimientos };
+    const [visto] = await this.paraQuienMira([cierre], actor);
+    return { ...visto, movimientos };
+  }
+
+  /** `puede_revisar`: le falta el check, y quien mira tiene el permiso y no es su cajero ni quien la cerró. */
+  private async paraQuienMira(cierres: Fila[], actor: string): Promise<Fila[]> {
+    const { permisos, superUsuario } = await leerCuentaDeAcceso(this.dataSource, actor);
+    const revisa = superUsuario || permisos.has('CAJA.CIERRES.REVISAR');
+    return cierres.map((cierre) => ({
+      ...cierre,
+      puede_revisar:
+        revisa &&
+        cierre.requiere_revision === true &&
+        ![cierre.id_cajero, cierre.id_cerrado_por].some((id) => id !== null && String(id) === String(actor)),
+    }));
   }
 
   /** También sirve para volver a revisar uno al que le aparecieron movimientos posteriores. */
   async revisar(id: string, dto: RevisarCierreDto, actor: string, solicitud?: SolicitudIdempotente) {
     const data = await this.idempotencia.ejecutar('caja.revisar', solicitud, { id, ...dto }, async (manager) => {
       await this.bloquear(manager, id, actor, true);
-      const { posteriores, requiere_revision } = await this.obtener(id, manager);
+      const { posteriores, requiere_revision } = await this.obtener(id, actor, manager);
       if (!requiere_revision) {
         throw new ErrorNegocio(HttpStatus.CONFLICT, 'Este cierre ya está revisado y nada cambió desde entonces.', {
           code: 'CIERRE_YA_REVISADO',
@@ -91,7 +107,7 @@ export class RevisionCierresService {
                 nota_revision = $3, posteriores_revisados = $4 WHERE id_cierre = $1`,
         [id, actor, dto.nota || null, posteriores],
       );
-      return this.obtener(id, manager);
+      return this.obtener(id, actor, manager);
     });
     return { success: true, message: `Cierre ${String(data.numero)} revisado.`, data };
   }
@@ -105,7 +121,7 @@ export class RevisionCierresService {
                 motivo_reapertura = $3 WHERE id_cierre = $1`,
         [id, actor, motivo],
       );
-      return this.obtener(id, manager);
+      return this.obtener(id, actor, manager);
     });
     return { success: true, message: `Cierre ${String(data.numero)} reabierto. El cajero debe cerrar de nuevo.`, data };
   }

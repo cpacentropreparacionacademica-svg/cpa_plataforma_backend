@@ -37,6 +37,8 @@ describe('Cajeros, contadores y dirección a la vez', () => {
       const filas = await s.e.sql(consulta);
       if (filas.length) mal[regla] = filas.slice(0, 3);
     }
+    const { libros, totales } = await s.leer('deudas');
+    if (!libros.cuadra || libros.por_cobrar !== totales.debe) mal['quién debe y el mayor'] = { libros, totales };
     expect([cuando, mal]).toEqual([cuando, {}]);
   };
 
@@ -66,7 +68,7 @@ describe('Cajeros, contadores y dirección a la vez', () => {
       };
       const dosVeces = (trabajo: (vez: number) => Promise<unknown>) => Promise.all([trabajo(0), trabajo(1)]);
 
-      const renglonesDe = (vista: Fila): Fila[] => {
+      const renglonesDe = (vista: Fila, quien: number): Fila[] => {
         const renglones: Fila[] = [];
         for (const { id_partida, saldo, rebaja_maxima } of vista.pendientes) {
           const libre = cts(saldo);
@@ -85,6 +87,11 @@ describe('Cajeros, contadores y dirección a la vez', () => {
         for (const { id, saldo } of vista.castigadas) {
           if (entero(0, 1)) renglones.push({ tipo: 'CASTIGADA', id_castigo: id, importe: bs(entero(1, cts(saldo))) });
         }
+        // Un cargo lo crea quien puede: el cajero no.
+        if (quien === s.contador2 && entero(0, 1)) {
+          const clase = uno(['OTRO', 'ANTERIOR']);
+          renglones.push({ tipo: 'CARGO', clase, concepto: 'Un cargo', importe: bs(entero(1, 9000)) });
+        }
         if (!entero(0, 3)) renglones.push({ tipo: 'PAQUETE', id_paquete: paquete });
         if (!entero(0, 2)) renglones.push({ tipo: 'PRODUCTO', id_bien: uno(bienes), cantidad: String(entero(1, 6)) });
         if (!renglones.length || !entero(0, 4)) renglones.push({ tipo: 'ANTICIPO', importe: bs(entero(100, 9000)) });
@@ -93,7 +100,7 @@ describe('Cajeros, contadores y dirección a la vez', () => {
       /** Paga con lo que haya: saldo, QR repartido, efectivo con vuelto o algo de más. */
       const cobroPara = async (alumno: string, quien: number): Promise<Fila | null> => {
         const vista = await s.verCaja(`cobrar/alumnos/${alumno}`, quien);
-        const cuerpo: Fila = { id_estudiante: alumno, renglones: renglonesDe(vista) };
+        const cuerpo: Fila = { id_estudiante: alumno, renglones: renglonesDe(vista, quien) };
         const { body, status } = await s.previa(cuerpo, quien);
         if (status !== 200) return null;
         const suma = cts(body.data.total);
@@ -103,11 +110,17 @@ describe('Cajeros, contadores y dirección a la vez', () => {
         const saldo = Math.min(cts(vista.saldo_a_favor.disponible), suma - anticipos);
         const aFavor = saldo > 0 && entero(0, 1) ? entero(1, saldo) : 0;
         const qr = entero(0, 1) ? entero(0, Math.min(suma - aFavor, 15000)) : 0;
-        const queda = !aFavor && !entero(0, 4) ? entero(1, 2000) : 0;
-        const efectivo = suma - aFavor - qr + queda;
+        const fiable = body.data.renglones
+          .filter(({ tipo }: Fila) => ['PAQUETE', 'PRODUCTO', 'CARGO'].includes(tipo))
+          .reduce((t: number, { importe }: Fila) => t + cts(importe), 0);
+        const puede = Math.min(fiable, suma - aFavor - qr);
+        const debe = puede > 0 && entero(0, 1) ? (entero(0, 1) ? puede : entero(1, puede)) : 0;
+        if (debe) total['queda debiendo'] = (total['queda debiendo'] ?? 0) + 1;
+        const queda = !aFavor && !debe && !entero(0, 4) ? entero(1, 2000) : 0;
+        const efectivo = suma - aFavor - qr - debe + queda;
         return {
-          ...{ ...cuerpo, saldo_a_favor: bs(aFavor), queda_a_favor: bs(queda), qr: bs(qr) },
-          efectivo: bs(efectivo && efectivo + (entero(0, 1) ? entero(0, 5000) : 0)),
+          ...{ ...cuerpo, saldo_a_favor: bs(aFavor), queda_a_favor: bs(queda), qr: bs(qr), debe: bs(debe) },
+          efectivo: bs(efectivo && efectivo + (!debe && entero(0, 1) ? entero(0, 5000) : 0)),
           ...(qr ? { referencia_qr: `QR-${entero(1, 15)}`, qr_total: '150.00' } : {}),
         };
       };
@@ -312,5 +325,6 @@ describe('Cajeros, contadores y dirección a la vez', () => {
     const pasos = ['cobrar', 'reenviar', 'revisar', 'observar', 'corregir', 'anular propio', 'anular', 'rebajar'];
     pasos.push('aprobar rebaja', 'revisar rebaja', 'rechazar rebaja', 'castigar', 'cobrar antes', 'revertir', 'check');
     expect([pasos.filter((paso) => !total[`${paso} ok`]), total]).toEqual([[], total]);
+    expect(total['queda debiendo']).toBeGreaterThan(5);
   });
 });

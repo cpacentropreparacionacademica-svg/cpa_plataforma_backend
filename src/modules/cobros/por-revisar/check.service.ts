@@ -93,7 +93,7 @@ export class CheckService {
     if (tipo === 'CIERRE_CAJA') {
       this.exigir(sesion.revisaCajas, 'No tienes permiso para revisar cierres de caja.');
       // La diferencia no cambia: un cierre no se edita.
-      const { numero, diferencia } = await this.cierres.obtener(id);
+      const { numero, diferencia } = await this.cierres.obtener(id, idPersona);
       if (Number(diferencia)) {
         throw conflicto(
           'CIERRE_CON_DIFERENCIA',

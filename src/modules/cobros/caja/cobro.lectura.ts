@@ -4,7 +4,7 @@ import { exigirFecha } from '../../../common/utils/fecha-negocio.util';
 import { parametro } from '../../agenda/agenda.errores';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
-import type { TipoRenglon } from './cobro.dto';
+import type { ClaseCargo, TipoRenglon } from './cobro.dto';
 import type { SesionCobros } from './sesion-cobros';
 
 export type EstadoCobro = 'POR_REVISAR' | 'OBSERVADO' | 'REVISADO' | 'ANULADO';
@@ -39,6 +39,8 @@ export interface RenglonFila {
   /** De un producto, el del catálogo cuando se cobró. Nulo si no tenía. */
   precio_lista: string | null;
   id_castigo: string | null;
+  clase: ClaseCargo | null;
+  fecha_origen: string | null;
 }
 
 export interface CobroFila {
@@ -93,8 +95,9 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
     'efectivo_recibido', c.efectivo_recibido::text, 'motivo_diferencia', c.motivo_diferencia) END AS revisado,
   c.fecha_contable::text, c.id_transaccion::text AS id_asiento, n.numero AS numero_asiento,
   (SELECT json_agg(json_build_object('tipo', CASE WHEN r.id_declaracion IS NULL THEN r.tipo ELSE 'POR_CONFIRMAR' END, 'concepto', r.concepto, 'importe', r.importe::text, 'id_partida', r.id_partida::text,
-            'id_cita', r.id_cita::text, 'id_declaracion', r.id_declaracion::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', q.debe::text,
-            'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'precio_lista', r.precio_lista::text, 'id_castigo', r.id_castigo::text)
+            'id_cita', r.id_cita::text, 'id_declaracion', r.id_declaracion::text, 'id_paquete', q.id_paquete::text, 'id_paquete_alumno', r.id_paquete_alumno::text, 'debe', COALESCE(q.debe, r.debe)::text,
+            'minutos', q.minutos, 'vence', q.vence, 'id_bien', r.id_bien::text, 'cantidad', trim_scale(r.cantidad)::text, 'precio', r.precio_unitario::text, 'precio_lista', r.precio_lista::text, 'id_castigo', r.id_castigo::text,
+            'clase', r.clase_cargo, 'fecha_origen', r.fecha_origen::text)
             ORDER BY r.orden)
      FROM contabilidad.cobro_caja_renglon r LEFT JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)
     WHERE r.id_cobro = c.id_cobro AND r.version = c.version) AS renglones,
@@ -190,6 +193,8 @@ export class CobroLectura {
     const { rebajas, renglones, debe, queda_a_favor, ...cobro } = resto;
     return {
       ...cobro,
+      /** No entró dinero: el comprobante es de una deuda, no de un pago. */
+      solo_deuda: debe === cobro.total,
       pago: { efectivo, vuelto, qr, referencia_qr, qr_total, saldo_a_favor, debe, queda_a_favor },
       renglones: renglones.map((renglon) => ({
         ...renglon,

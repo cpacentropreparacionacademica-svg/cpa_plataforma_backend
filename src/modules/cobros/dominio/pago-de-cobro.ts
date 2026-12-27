@@ -14,7 +14,8 @@ export interface PagoEscrito {
 /** Lo que hay que pagar, en centavos. */
 export interface PorPagar {
   total: number;
-  paquetes: number;
+  /** De lo anterior, lo que puede quedar debiendo: paquetes, productos y cargos. */
+  fiable: number;
   anticipos: number;
   tieneAlumno: boolean;
 }
@@ -39,17 +40,17 @@ const noCuadra = (mensaje: string, campo: string, datos?: Record<string, string>
  * sobra de otra manera solo queda a favor si se confirma cuánto. Con `parcial` lo que falta se informa.
  */
 export function cuadrarPago(escrito: PagoEscrito, porPagar: PorPagar, parcial = false): Pago {
-  const { total, paquetes, anticipos, tieneAlumno } = porPagar;
+  const { total, fiable, anticipos, tieneAlumno } = porPagar;
   const [entregado, qr, aFavor] = [escrito.efectivo, escrito.qr, escrito.saldo_a_favor].map(aCentavos);
   const [debe, queda] = [escrito.debe, escrito.queda_a_favor].map(aCentavos);
   if (!tieneAlumno && aFavor + debe + queda > 0) {
     const campo = aFavor ? 'saldo_a_favor' : debe ? 'debe' : 'queda_a_favor';
     throw regla('REGLA_NO_CUMPLIDA', campo, 'Elige al alumno: sin alumno solo se cobra en efectivo o por QR.');
   }
-  if (debe > paquetes) {
-    const mensaje = paquetes
-      ? `Solo puede quedar debiendo los paquetes: hasta Bs ${aImporte(paquetes)}.`
-      : 'Solo un paquete puede quedar debiendo. Lo demás ya es su deuda.';
+  if (debe > fiable) {
+    const mensaje = fiable
+      ? `De este cobro solo puede quedar debiendo hasta Bs ${aImporte(fiable)}: lo demás se paga ahora.`
+      : 'Aquí no hay nada que pueda quedar debiendo: un anticipo se paga ahora y una deuda ya la debe.';
     throw regla('REGLA_NO_CUMPLIDA', 'debe', mensaje);
   }
   if (aFavor > total - anticipos) {
@@ -91,14 +92,25 @@ export function cuadrarPago(escrito: PagoEscrito, porPagar: PorPagar, parcial = 
   return { efectivo: entregado - vuelto, vuelto, qr, referencia, aFavor, debe, queda, faltan: 0 };
 }
 
-/** Qué parte de lo que queda debiendo lleva cada paquete, en orden. */
-export function repartirDebe(precios: number[], debe: number): number[] {
+/** Lo que ya debía sigue debiéndose antes que lo que se lleva hoy. */
+const ORDEN_DEL_DEBE = ['ANTERIOR', 'OTRO', 'PAQUETE', 'PRODUCTO'];
+
+/** Qué parte de lo que queda debiendo lleva cada renglón. Lo que no puede quedar debiendo no lleva nada. */
+export function repartirDebe(
+  renglones: Array<{ tipo: string; clase?: string; importe: number }>,
+  debe: number,
+): Array<number | undefined> {
+  const partes: Array<number | undefined> = renglones.map(() => undefined);
   let resto = debe;
-  return precios.map((precio) => {
-    const parte = Math.min(precio, resto);
-    resto -= parte;
-    return parte;
-  });
+  for (const cual of ORDEN_DEL_DEBE) {
+    renglones.forEach(({ tipo, clase, importe }, i) => {
+      if ((clase ?? tipo) !== cual) return;
+      const parte = Math.min(importe, resto);
+      partes[i] = parte;
+      resto -= parte;
+    });
+  }
+  return partes;
 }
 
 /** Cantidad con tres decimales por un precio en centavos, al centavo. */

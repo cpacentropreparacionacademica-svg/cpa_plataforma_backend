@@ -35,7 +35,7 @@ async function exigirRespaldo(
   manager: EntityManager,
   alumno: string,
   antes: Hueco[],
-  soloTotal = false,
+  { soloTotal = false, revisa = true } = {},
 ): Promise<void> {
   const despues = await huecos(manager, alumno);
   const faltan = [...new Set([...antes, ...despues].map(({ fecha }) => fecha))]
@@ -64,25 +64,29 @@ async function exigirRespaldo(
   const clases = [...elegidas].map(({ id_declaracion, numero }) => ({ id_declaracion, numero }));
   const numeros = clases.map(({ numero }) => numero).join(', ');
   const mayor = aImporte(Math.max(...faltan.map(({ falta }) => falta)));
+  const [la, corrija] = clases.length > 1 ? ['las', 'corrijan'] : ['la', 'corrija'];
   throw conflicto(
     'SALDO_YA_DECLARADO',
-    clases.length > 1
-      ? `Bs ${mayor} de este dinero ya se usaron en ${numeros}: obsérvalas primero para que se corrijan a «debe».`
-      : `Bs ${mayor} de este dinero ya se usaron en ${numeros}: obsérvala primero para que se corrija a «debe».`,
+    `Bs ${mayor} de este dinero ya se usaron en ${numeros}: ${
+      revisa
+        ? `obsérva${la} primero para que se ${corrija} a «debe».`
+        : `avisa a contabilidad para que ${la} observe y se ${corrija} a «debe». Después lo intentas otra vez.`
+    }`,
     { clases },
   );
 }
 
-/** Deshacer o corregir un cobro sin dejar a una clase declarada sin su dinero. */
+/** Deshacer o corregir un cobro sin dejar a una clase declarada sin su dinero. Quien no `revisa` no puede observarla: se le dice a quién avisar. */
 export async function conRespaldo<T>(
   manager: EntityManager,
   alumno: string | null,
+  revisa: boolean,
   trabajo: () => Promise<T>,
 ): Promise<T> {
   if (!alumno) return trabajo();
   const antes = await huecos(manager, alumno);
   const hecho = await trabajo();
-  await exigirRespaldo(manager, alumno, antes);
+  await exigirRespaldo(manager, alumno, antes, { revisa });
   return hecho;
 }
 
@@ -124,7 +128,7 @@ export const RESPALDO_AL_ANULAR: GanchoAnulacion = {
       antes: string | null;
     }>;
     for (const visto of JSON.parse(antes || '[]') as Visto[]) {
-      await exigirRespaldo(manager, visto.alumno, visto.huecos, visto.soloTotal);
+      await exigirRespaldo(manager, visto.alumno, visto.huecos, { soloTotal: visto.soloTotal });
     }
   },
 };

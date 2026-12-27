@@ -289,8 +289,10 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     [
       2,
       async () => {
-        const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'`);
-        const cuerpo = { motivo, ...(entero(0, 1) && { qr_a_favor: true }) };
+        const aFavor = !entero(0, 1);
+        const suelto = ` AND id_estudiante IS NOT NULL AND qr > 0`;
+        const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'${aFavor ? suelto : ''}`);
+        const cuerpo = { motivo, ...(aFavor && { qr_a_favor: true }) };
         const que = cuerpo.qr_a_favor ? 'anular y dejar el QR a favor' : 'anular';
         if (cobro) anotar(que, await s.contaConCaja(`cobros/${cobro.id}/anular`, cuerpo, otro(cobro.quien)));
       },

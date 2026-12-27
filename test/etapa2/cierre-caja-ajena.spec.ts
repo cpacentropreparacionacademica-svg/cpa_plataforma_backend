@@ -42,8 +42,18 @@ it('contabilidad cierra la de quien ya no está, con motivo, y el check lo da ot
   expect((await t.sinCerrar(`&id_cajero=${seFue}`)).body.data).toEqual([]);
   expect(error(await cerrar(caja))).toEqual([409, 'CAJA_YA_CERRADA', 'fecha']);
   const { id_cierre } = cierre.body.data;
+  const otra = await crearUsuario(t.e, ['CONTADOR']);
+  for (const [quien, puede] of [
+    [t.contador, false],
+    [t.direccion, false],
+    [otra, true],
+  ] as const) {
+    const una = await t.e.ok('get', `cierres-caja/${id_cierre}`, undefined, { usuario: quien });
+    const { body } = await t.e.llamar('get', `cierres-caja?id_cajero=${seFue}`, undefined, { usuario: quien });
+    expect([una.puede_revisar, body.data[0].puede_revisar]).toEqual([puede, puede]);
+  }
   expect(error(await t.revisar(id_cierre))[1]).toBe('SEPARACION_DE_FUNCIONES');
-  expect((await t.revisar(id_cierre, await crearUsuario(t.e, ['CONTADOR']))).status).toBe(201);
+  expect((await t.revisar(id_cierre, otra)).status).toBe(201);
 });
 
 it('dirección también; nunca la propia, ni quien solo mira', async () => {

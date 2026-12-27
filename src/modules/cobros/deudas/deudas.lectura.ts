@@ -2,10 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, noEncontrado, nombreDe } from '../cobros.comun';
+import { Responsable, RESPONSABLE } from './responsable';
 
 export interface Partida {
   id: string;
+  /** Desde cuándo lo debe. */
   fecha: string;
+  /** La de su asiento: un pago no puede ser anterior. */
+  fecha_contable: string;
   dias: number;
   documento: string;
   concepto: string;
@@ -60,18 +64,44 @@ const ORIGEN = (asiento: string) => `(
     UNION ALL SELECT 4, 'PAQUETE', q.id_paquete_alumno FROM contabilidad.paquete_alumno q WHERE q.id_transaccion = ${asiento}
     UNION ALL SELECT 5, 'ASIENTO', ${asiento}) o ORDER BY o.orden LIMIT 1)`;
 
+/** El renglón que la originó, si nació en un cobro: sabe desde cuándo se debe y qué es. */
+export const DE_COBRO = `LEFT JOIN contabilidad.v_deuda_de_cobro k ON k.id_partida = p.id_partida`;
+export const DESDE = `COALESCE(k.desde, p.fecha)`;
+
+/** Lo que quedó debiendo en cobros sin check. No está en los libros ni en sus partidas. */
+export interface DeudaPorRevisar {
+  /** Vacío si es un paquete vendido aparte. */
+  id_cobro: string | null;
+  id_paquete_alumno: string | null;
+  tipo: 'PAQUETE' | 'PRODUCTO' | 'CARGO';
+  clase: 'OTRO' | 'ANTERIOR' | null;
+  documento: string;
+  concepto: string;
+  fecha: string;
+  dias: number;
+  total: string;
+  debe: string;
+}
+export const porRevisarDe = (db: Db, idEstudiante: string) =>
+  db.query(
+    `SELECT d.id_cobro::text, d.id_paquete_alumno::text, d.tipo, d.clase_cargo AS clase, d.numero AS documento, d.concepto, d.desde::text AS fecha, ${HOY} - d.desde AS dias, d.total::text, d.debe::text
+       FROM contabilidad.v_deuda_por_revisar d WHERE d.id_estudiante = $1 ORDER BY d.desde, d.numero, d.id_renglon`,
+    [idEstudiante],
+  ) as Promise<DeudaPorRevisar[]>;
+
 /** Lo que deben los alumnos y los tutores, según sus partidas abiertas. */
 @Injectable()
 export class DeudasLectura {
   async partidas(db: Db, entidad: 'ESTUDIANTE_CXC' | 'TUTOR_CXC', titular: string): Promise<Partida[]> {
     return (await db.query(
-      `SELECT p.id_partida::text AS id, p.fecha::text, ${HOY} - p.fecha AS dias, ${DOCUMENTO('p.id_transaccion')} AS documento,
-              ${ORIGEN('p.id_transaccion')} AS origen, COALESCE(t.glosa, '') AS concepto, p.importe::numeric(12,2)::text, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO},
+      `SELECT p.id_partida::text AS id, ${DESDE}::text AS fecha, p.fecha::text AS fecha_contable, ${HOY} - ${DESDE} AS dias, ${DOCUMENTO('p.id_transaccion')} AS documento,
+              ${ORIGEN('p.id_transaccion')} AS origen, COALESCE(k.concepto, t.glosa, '') AS concepto, p.importe::numeric(12,2)::text, p.aplicado::numeric(12,2)::text AS pagado, ${APLICADO},
               (p.saldo - x.apartado)::numeric(12,2)::text AS saldo, x.apartado::numeric(12,2)::text AS por_revisar,
               (x.apartado - x.rebajado)::numeric(12,2)::text AS por_revisar_pagado, x.rebajado::numeric(12,2)::text AS por_revisar_rebajado
          FROM contabilidad.partida_abierta p CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado, ${REBAJA_POR_REVISAR('p.id_partida')} AS rebajado) x ${DE_APLICADO} JOIN contabilidad.transaccion t USING (id_transaccion)
+         ${DE_COBRO}
         WHERE p.entidad_tipo = $1 AND COALESCE(p.id_estudiante, p.id_tutor) = $2 AND p.saldo <> 0
-        ORDER BY p.fecha, p.id_partida`,
+        ORDER BY 2, p.id_partida`,
       [entidad, titular],
     )) as Partida[];
   }
@@ -79,13 +109,14 @@ export class DeudasLectura {
   /** Lo que debe hoy, documento por documento, y todo lo que pasó con su cuenta. */
   async estadoDeCuenta(db: Db, idEstudiante: string) {
     const que = 'No se encontró al alumno.';
-    const [alumno] = (await db.query(
-      `SELECT e.id_persona::text AS id, ${nombreDe('p')} AS nombre FROM persona.persona_estudiante e
+    const [persona] = (await db.query(
+      `SELECT e.id_persona::text AS id, ${nombreDe('p')} AS nombre, NULLIF(btrim(p.telefono), '') AS telefono, ${RESPONSABLE('e.id_persona')} AS responsable FROM persona.persona_estudiante e
          JOIN persona.persona p USING (id_persona) WHERE e.id_persona = $1`,
       [exigirId(idEstudiante, que)],
-    )) as Array<{ id: string; nombre: string }>;
-    if (!alumno) throw noEncontrado(que);
-    const [pendientes, [aFavor], origenes, movimientos] = await Promise.all([
+    )) as Array<{ id: string; nombre: string; telefono: string | null; responsable: Responsable }>;
+    if (!persona) throw noEncontrado(que);
+    const { telefono, responsable, ...alumno } = persona;
+    const [pendientes, [aFavor], origenes, deudasPorRevisar, movimientos] = await Promise.all([
       this.partidas(db, 'ESTUDIANTE_CXC', idEstudiante),
       // Lo apartado es lo que ya se eligió usar en clases que todavía no se confirmaron.
       db.query(
@@ -104,10 +135,11 @@ export class DeudasLectura {
           ORDER BY p.fecha, p.id_partida`,
         [idEstudiante],
       ) as Promise<Fila[]>,
+      porRevisarDe(db, idEstudiante),
       db.query(
         `SELECT m.fecha_transaccion::text AS fecha, ${DOCUMENTO('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS documento,
                 ${ORIGEN('COALESCE(m.id_transaccion_revertida, m.id_transaccion)')} AS origen,
-                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.es_reversion AS anulacion,
+                n.numero AS numero_asiento, m.id_transaccion::text AS id_asiento, m.id_movimiento::text, m.es_reversion AS anulacion,
                 EXISTS (SELECT 1 FROM contabilidad.transaccion x WHERE x.id_transaccion_revertida = m.id_transaccion) AS anulado, m.glosa AS concepto,
                 m.debe::numeric(12,2)::text AS cargo, m.haber::numeric(12,2)::text AS abono,
                 (SUM(m.debe - m.haber) OVER (ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento))::numeric(14,2)::text AS saldo
@@ -120,7 +152,7 @@ export class DeudasLectura {
                           WHERE x.id_transaccion = m.id_transaccion AND x.id_movimiento = m.id_movimiento))
           ORDER BY m.fecha_transaccion, m.id_transaccion, m.id_movimiento`,
         [idEstudiante],
-      ) as Promise<Array<{ saldo: string }>>,
+      ) as Promise<Array<Record<'id_movimiento' | 'fecha' | 'cargo' | 'abono' | 'saldo', string>>>,
     ]);
     const [{ usado }] = (await db.query(
       `SELECT COALESCE(SUM(saldo_a_favor), 0)::text AS usado FROM contabilidad.cobro_caja WHERE id_estudiante = $1 AND estado IN ('POR_REVISAR', 'OBSERVADO')`,
@@ -132,12 +164,16 @@ export class DeudasLectura {
     const porRevisar = sumar('por_revisar');
     return {
       // Lo cobrado en caja todavía no está en los libros, pero ya no lo debe.
-      ...{ alumno, saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
+      ...{ alumno, telefono, responsable },
+      ...{ saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
       ...{
         por_revisar_pagado: aImporte(sumar('por_revisar_pagado')),
         por_revisar_rebajado: aImporte(sumar('por_revisar_rebajado')),
       },
       ...{ por_revisar: aImporte(porRevisar), saldo_a_favor: aFavor, saldo_a_favor_origen: origenes },
+      // Todavía no está en los libros: no se suma al saldo.
+      debe_por_revisar: aImporte(deudasPorRevisar.reduce((suma, { debe }) => suma + aCentavos(debe), 0)),
+      deudas_por_revisar: deudasPorRevisar,
       ...{ pendientes, movimientos },
     };
   }

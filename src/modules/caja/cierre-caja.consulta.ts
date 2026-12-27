@@ -72,6 +72,7 @@ export const COLUMNAS_CIERRE_DE_TODOS: Record<string, string> = {
   ...COLUMNAS_CIERRE,
   id_cajero: 'c.id_cajero',
   cajero: nombre('ca'),
+  id_cerrado_por: 'c.cerrado_por',
 };
 
 export const seleccionar = (columnas: Record<string, string>): string =>

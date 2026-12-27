@@ -8,6 +8,8 @@ export interface SesionCobros {
   /** Cierra una caja: lo que cobre entra en ella. */
   tieneCaja: boolean;
   cobra: boolean;
+  /** Cobra algo fuera del catálogo o registra una deuda anterior. */
+  creaCargos: boolean;
   /** Ve los de todos. Sin esto, solo los que cobró. */
   veTodos: boolean;
   revisa: boolean;
@@ -28,6 +30,7 @@ export async function sesionDeCobros(dataSource: DataSource, usuario: AuthUser |
     idPersona,
     tieneCaja: permisos.has('CAJA.MI_CIERRE.CERRAR'),
     cobra: puede('CAJA.COBRO.REGISTRAR'),
+    creaCargos: puede('CAJA.CARGO.CREAR'),
     veTodos: puede('CONTABILIDAD.DECLARACION.READ'),
     revisa: puede('CONTABILIDAD.DECLARACION.CONFIRMAR'),
     revierte: puede('CONTABILIDAD.TRANSACCION.REVERT'),

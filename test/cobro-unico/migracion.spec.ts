@@ -14,6 +14,9 @@ const TABLAS = {
   eventos: 'contabilidad.cobro_caja_evento',
   rebajas: 'contabilidad.rebaja_deuda',
   castigos: 'contabilidad.castigo_deuda',
+  gestiones: 'contabilidad.gestion_cobranza',
+  promesas: 'contabilidad.v_promesa_de_pago',
+  porRevisar: 'contabilidad.v_deuda_por_revisar',
   partidas: 'contabilidad.partida_abierta',
   asientos: 'contabilidad.transaccion',
   lineas: 'contabilidad.transaccion_movimiento_cuenta',
@@ -37,7 +40,7 @@ const repetir = () => {
 };
 const OLVIDAR = `DELETE FROM infraestructura.schema_migrations WHERE filename >= '106'`;
 
-it('volver a aplicar las cuatro sobre una base con cobros no cambia nada, ni lo que eligió el contador', async () => {
+it('volver a aplicar todas sobre una base con cobros no cambia nada, ni lo que eligió el contador', async () => {
   const s = await abrirVentanilla('cobro_migracion');
   try {
     const [una, otra] = [await s.deber(s.a, HORAS[0]), await s.deber(s.a, HORAS[1])];
@@ -56,6 +59,19 @@ it('volver a aplicar las cuatro sobre una base con cobros no cambia nada, ni lo 
     });
     await s.conta('castigos', {
       ...{ id_estudiante: s.a, motivo: 'No paga', partidas: [{ id_partida: otra.id_partida, importe: '5.00' }] },
+    });
+    const cargo = {
+      tipo: 'CARGO',
+      clase: 'ANTERIOR',
+      concepto: 'Diciembre',
+      importe: '90.00',
+      fecha_origen: '2026-12-01',
+    };
+    await s.cobrarOk({ id_estudiante: s.b, renglones: [cargo], debe: '90.00' }, s.contador2);
+    await s.contaOk(`deudas/${s.b}/gestiones`, {
+      medio: 'LLAMADA',
+      resultado: 'PROMETIO',
+      promesa_fecha: '2027-03-05',
     });
     // El contador eligió otra cuenta y dirección otro límite: se respetan.
     await s.e.sql(

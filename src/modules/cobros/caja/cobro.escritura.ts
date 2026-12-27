@@ -97,13 +97,17 @@ export class CobroEscritura {
           : (renglon.id_paquete_alumno ?? null);
       await manager.query(
         `INSERT INTO contabilidad.cobro_caja_renglon (id_cobro, version, orden, tipo, concepto, importe, id_partida, id_cita, id_paquete_alumno,
-           id_bien, cantidad, precio_unitario, id_castigo, precio_lista, id_declaracion, saldo_declarado) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+           id_bien, cantidad, precio_unitario, id_castigo, clase_cargo, fecha_origen, debe, precio_lista, id_declaracion, saldo_declarado)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
            (SELECT a.saldo_a_favor FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
-             WHERE a.id_declaracion = $15 AND a.id_estudiante = $16))`,
+             WHERE a.id_declaracion = $18 AND a.id_estudiante = $19))`,
         [
           ...[cobro.id, cobro.version, orden, tipo, renglon.concepto, aImporte(renglon.importe)],
           ...[renglon.id_partida ?? null, renglon.id_cita ?? null, idPaquete, renglon.bien?.idBien ?? null],
           ...[renglon.cantidad ?? null, renglon.precio ? aImporte(renglon.precio) : null, renglon.id_castigo ?? null],
+          ...[renglon.clase ?? null, renglon.fecha_origen ?? null],
+          // Lo que debe un paquete está en el paquete.
+          renglon.tipo === 'PAQUETE' || renglon.debe === undefined ? null : aImporte(renglon.debe),
           renglon.precioLista ? aImporte(renglon.precioLista) : null,
           renglon.id_declaracion ?? null,
           cobro.alumno,
