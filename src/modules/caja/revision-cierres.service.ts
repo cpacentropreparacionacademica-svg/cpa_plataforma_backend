@@ -20,7 +20,7 @@ const FILTROS: Filtros = {
   requiere_revision: { sql: `${REQUIERE_REVISION} = $?::boolean`, valido: /^(true|false)$/ },
 };
 const COLUMNAS = seleccionar(COLUMNAS_CIERRE_DE_TODOS);
-const ESTADO_ACTUAL = `c.estado, c.id_cajero, c.id_tienda, c.fecha::text AS fecha`;
+const ESTADO_ACTUAL = `c.estado, c.id_cajero, c.cerrado_por, c.id_tienda, c.fecha::text AS fecha`;
 
 /** Los cierres de todas las cajas, para quien los controla. */
 @Injectable()
@@ -72,7 +72,7 @@ export class RevisionCierresService {
   /** También sirve para volver a revisar uno al que le aparecieron movimientos posteriores. */
   async revisar(id: string, dto: RevisarCierreDto, actor: string, solicitud?: SolicitudIdempotente) {
     const data = await this.idempotencia.ejecutar('caja.revisar', solicitud, { id, ...dto }, async (manager) => {
-      await this.bloquear(manager, id, actor);
+      await this.bloquear(manager, id, actor, true);
       const { posteriores, requiere_revision } = await this.obtener(id, manager);
       if (!requiere_revision) {
         throw new ErrorNegocio(HttpStatus.CONFLICT, 'Este cierre ya está revisado y nada cambió desde entonces.', {
@@ -111,7 +111,7 @@ export class RevisionCierresService {
   }
 
   /** Toma el turno de la caja y después el cierre, en el mismo orden que quien cierra. */
-  private async bloquear(manager: EntityManager, id: string, actor: string): Promise<void> {
+  private async bloquear(manager: EntityManager, id: string, actor: string, revisa = false): Promise<void> {
     if (!/^[1-9]\d{0,17}$/.test(id)) throw noEncontrado();
     const leer = async (bloqueo: string) =>
       (
@@ -124,6 +124,11 @@ export class RevisionCierresService {
     if (!caja) throw noEncontrado();
     if (String(caja.id_cajero) === String(actor)) {
       throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'Es tu propia caja: debe revisarla o reabrirla otra persona.', {
+        code: 'SEPARACION_DE_FUNCIONES',
+      });
+    }
+    if (revisa && String(caja.cerrado_por) === String(actor)) {
+      throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'Tú cerraste esta caja: el check lo da otra persona.', {
         code: 'SEPARACION_DE_FUNCIONES',
       });
     }

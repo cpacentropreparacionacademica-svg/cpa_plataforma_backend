@@ -4,7 +4,8 @@ import { Request } from 'express';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { Idempotente, SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { CajasSinCerrarService } from './cajas-sin-cerrar.service';
-import { ReabrirCierreDto, RevisarCierreDto } from './dto/cierre-caja.dto';
+import { CierreCajaService } from './cierre-caja.service';
+import { CerrarCajaAjenaDto, ReabrirCierreDto, RevisarCierreDto } from './dto/cierre-caja.dto';
 import { RevisionCierresService } from './revision-cierres.service';
 
 /** Las cajas de todos. La propia se cierra en `/caja/cierres`. */
@@ -15,6 +16,7 @@ export class CierresCajaController {
   constructor(
     private readonly cierres: RevisionCierresService,
     private readonly pendientes: CajasSinCerrarService,
+    private readonly caja: CierreCajaService,
   ) {}
 
   @Get()
@@ -34,6 +36,18 @@ export class CierresCajaController {
   @RequirePermission('CAJA.CIERRES.VER')
   obtener(@Param('id') id: string) {
     return this.cierres.obtener(id);
+  }
+
+  /** Entra quien ve las cajas; cerrar una ajena es de contabilidad o dirección. */
+  @Post('cerrar')
+  @RequirePermission('CAJA.CIERRES.VER')
+  async cerrar(
+    @Body() dto: CerrarCajaAjenaDto,
+    @Req() request: Request,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    const data = await this.cierres.obtener(await this.caja.cerrarAjena(request.user!.idPersona, dto, solicitud));
+    return { success: true, message: `Caja cerrada: ${String(data.numero)}.`, data };
   }
 
   @Post(':id/revisar')

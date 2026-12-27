@@ -105,7 +105,7 @@ const HORAS = (
 const CIERRES = (
   en: Cuando,
 ) => `SELECT 'CIERRE_CAJA', c.id_cierre, c.numero, c.fecha, ${nombre('ca')}, NULL, 'Cierre de caja · ' || ti.nombre, c.efectivo_cobrado + c.qr_esperado,
-    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, ARRAY[c.id_cajero::text], NULL, ARRAY[c.id_cajero], ${CUANDO.CIERRES.check}
+    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, array_remove(ARRAY[c.id_cajero, c.cerrado_por]::text[], NULL), NULL, ARRAY[c.id_cajero, c.cerrado_por], ${CUANDO.CIERRES.check}
   FROM ${DESDE_CIERRE} WHERE ${CUANDO.CIERRES[en]}`;
 
 const ORDEN = { pendiente: 'fecha, tipo, id', revisado: 'revisado_en DESC, tipo, id DESC' };

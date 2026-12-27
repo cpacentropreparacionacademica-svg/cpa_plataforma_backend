@@ -20,6 +20,9 @@ El efectivo de la caja con el que se pagó una compra o una deuda (`caja_salida`
 Un cierre no se edita. Se revisa, y vuelve a pedir revisión si aparecen más movimientos posteriores. O se reabre con motivo: queda como `REABIERTO` y el cajero cierra con otro documento. Reabrir es solo de dirección, como los periodos. Nadie revisa ni reabre su propia caja.
 
 `cierres-caja/sin-cerrar` lista las cajas con movimientos y sin cierre vigente, por día. Sale de los movimientos: nadie la mantiene.
+Sin decir desde cuándo trae los últimos 31 días y, más atrás, las que tengan efectivo desde el primer cierre que se hizo.
+
+La caja de quien ya no está la cierra contabilidad o dirección (`POST cierres-caja/cerrar`), con motivo y nunca la propia. Queda escrito quién fue (`cerrado_por`), y el check lo da otra persona. Mientras su cajero pueda entrar, la de hoy la cierra él; la de un día pasado, cualquiera de los dos.
 
 ## Punto de unión con contabilidad
 

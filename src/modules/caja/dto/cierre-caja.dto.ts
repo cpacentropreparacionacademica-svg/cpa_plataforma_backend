@@ -48,6 +48,19 @@ export class CerrarCajaDto {
   motivo_diferencia?: string;
 }
 
+/** La caja de quien ya no está. */
+export class CerrarCajaAjenaDto extends CerrarCajaDto {
+  @Transform(comoTexto)
+  @Matches(/^[1-9]\d{0,17}$/, { message: 'Elige de quién es la caja.' })
+  id_cajero!: string;
+
+  @Transform(recortar)
+  @IsString({ message: 'Escribe por qué no la cierra su cajero.' })
+  @Matches(EXPLICA, { message: 'Escribe por qué no la cierra su cajero, en 3 a 500 letras.' })
+  @MaxLength(500, { message: 'El motivo admite hasta 500 letras.' })
+  motivo!: string;
+}
+
 export class RevisarCierreDto {
   /** Cuántos movimientos posteriores vio quien revisa. Si ya hay otros, no se da por revisado. */
   @IsOptional()
