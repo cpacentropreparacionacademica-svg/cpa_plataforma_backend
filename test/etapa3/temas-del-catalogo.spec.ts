@@ -186,29 +186,21 @@ describe('Cada tema del catálogo se puede elegir solo', () => {
       ];
       expect(await forma()).toEqual(queda);
       expect([await idDe('Tcla'), await idDe('Tecla')]).toEqual([vieja, nueva]);
-      // Las dos materias son la misma: ninguna tarifa se queda en la fila de baja ni pierde su fecha.
+      // La tarifa va con la fila que queda; la que coincide en fecha con otra suya no la pisa.
       const tarifas = await s.e.sql(
-        `SELECT t.precio_hora::int AS precio, m.estado_registro AS activa FROM servicios_educativos.tarifa_clase t
-           JOIN servicios_educativos.materia_tree m ON m.id_tree = t.id_materia_tree WHERE m.nombre = $1 ORDER BY 1`,
-        [materia],
+        `SELECT id_materia_tree::text AS id, precio_hora::int AS precio FROM servicios_educativos.tarifa_clase
+          WHERE id_materia_tree = ANY ($1::bigint[]) ORDER BY 2`,
+        [[vieja, nueva]],
       );
-      expect(tarifas).toEqual([60, 65, 70].map((precio) => ({ precio, activa: true })));
-      // Renombrarla a mano hacia una en uso, o de baja, avisa que ya existe y no cambia nada.
-      const rechazo = async (id: unknown) => {
-        const antes = await arbol();
-        const { status, body } = await editar(id, { tema: 'Tecla' });
-        expect([status, body.error.code]).toEqual([409, 'DUPLICADO']);
-        expect(await arbol()).toEqual(antes);
-      };
-      await rechazo(vieja);
-      await alta('Techo', 'Uno');
-      await rechazo(await idDe('Techo'));
-      await bien(nueva, { estado_registro: false });
-      await rechazo(await idDe('Techo'));
-      await bien(nueva, { estado_registro: true });
-      await bien(await idDe('Techo'), { estado_registro: false });
-      // Repetir un cambio que ya está hecho no falla.
-      for (let i = 0; i < 2; i += 1) await bien(nueva, { tema: 'Tecla' });
+      expect(tarifas).toEqual([
+        { id: nueva, precio: 60 },
+        { id: nueva, precio: 65 },
+        { id: vieja, precio: 70 },
+      ]);
+      // Renombrarla después a mano deja lo mismo, y se puede repetir.
+      for (let i = 0; i < 2; i += 1)
+        expect(await bien(vieja, { tema: 'Tecla' })).toMatchObject({ tema: 'Tcla', estado_registro: false });
+      expect(await forma()).toEqual(queda);
       // La clase conserva su materia aunque la pantalla la mande de nuevo; ponerla en otra clase, no.
       const cambio = (id: string, cambios: Fila, version = 1) =>
         s.e.llamar('patch', `agenda/citas/${id}`, { version, cambios }, { usuario: s.coordinacion });

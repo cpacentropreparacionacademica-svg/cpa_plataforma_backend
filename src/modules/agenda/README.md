@@ -46,8 +46,7 @@ De la hora real de fin se paga al tutor. Vale la primera vez que alguien tocó t
 - La cita guarda los dos valores al crearse. Solo se recalcula el pago si cambian la fecha o el tutor.
 - Se puede elegir solo el tema: cada uno tiene su fila con subtema `General`. La 112 se la dio a los que había; la 111 se la da a los que se crean, se reactivan o cambian de nombre.
   - Al renombrar un tema o una materia, la fila general cambia con ellos y conserva su `id_tree`, también de a una fila.
-  - Si el nombre nuevo ya tiene la suya en uso, queda esa y la anterior pasa a baja con sus clases, que se siguen pudiendo editar. Renombrar a mano una fila general hacia una en uso o de baja da 409.
-  - Renombrar o mover no cambia el precio de ninguna materia, tampoco a mitad de camino. Si la anterior sigue, sus tarifas se quedan en ella y la que nace lleva una copia; al pasar la última fila, van con ella. Si se une entera a otra que ya existe, vale el precio de esa y sus tarifas pasan a baja. El precio y las fechas de una tarifa no se tocan.
+  - Si el nombre nuevo ya tiene la suya en uso, queda esa y la anterior pasa a baja con sus clases, que se siguen pudiendo editar; sus tarifas activas pasan a la que queda.
   - Una fila general dada de baja no vuelve sola. Si se dio de baja el tema entero y se reactiva un subtema, la general sigue de baja: hay que reactivarla para volver a elegir el tema sin subtema.
 - La tarifa es de la materia, no del tema: elegir otro tema ni busca otra tarifa ni vuelve a calcular el precio guardado.
 - Los montos son datos con vigencia. El código no tiene ninguno.
