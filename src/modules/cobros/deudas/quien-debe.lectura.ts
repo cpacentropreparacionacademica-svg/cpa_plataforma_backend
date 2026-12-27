@@ -6,7 +6,7 @@ import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { LLAMAR, PROMESA, SEGUIMIENTO } from '../cobranza/gestiones.sql';
 import { Db, Fila, nombreDe } from '../cobros.comun';
-import { DE_COBRO, DESDE } from './deudas.lectura';
+import { DE_COBRO, DESDE, REBAJA_POR_REVISAR } from './deudas.lectura';
 import { enLibros } from './en-libros';
 import { RESPONSABLE } from './responsable';
 
@@ -18,11 +18,13 @@ export const TRAMOS: Record<string, string> = {
   mas_de_90: 'dias > 90',
 };
 const ORDENES: Record<string, string> = {
-  deuda: 't.saldo DESC',
-  antiguedad: 't.desde NULLS LAST, t.saldo DESC',
+  deuda: 't.debe DESC',
+  antiguedad: 't.desde NULLS LAST, t.debe DESC',
   nombre: `${nombreDe('p')}`,
 };
-const IMPORTES = ['saldo', 'a_favor', 'por_revisar', 'castigado', 'debe', 'debe_por_revisar', ...Object.keys(TRAMOS)];
+/** `debe`: lo que hay que cobrarle. `saldo`: eso menos lo que tiene a favor. `debe_por_revisar` no está en ninguno. */
+const POR_REVISAR = ['por_revisar', 'por_revisar_pagado', 'por_revisar_rebajado', 'debe_por_revisar'];
+const IMPORTES = ['debe', 'saldo', 'a_favor', ...POR_REVISAR, 'castigado', ...Object.keys(TRAMOS)];
 const FILTROS = ['search', 'page', 'limit', 'offset', 'tramo', 'desde_dias', 'tutor', 'castigadas', 'orden', 'llamar'];
 
 /** Con el signo de una deuda: lo que el centro le debe al alumno, resta. Sin lo cobrado que espera el check. */
@@ -32,20 +34,21 @@ const SALDO = `CASE WHEN p.entidad_tipo = 'ESTUDIANTE_A_FAVOR' THEN -p.saldo WHE
 /** Alumnos, cada uno con lo que debe por antigüedad. $1 nombre, $2 tutor. */
 const BASE = `WITH abiertas AS (
     SELECT p.id_estudiante, ${SALDO} AS saldo, 0::numeric AS usado, ${DESDE} AS fecha, ${HOY} - ${DESDE} AS dias,
-           CASE WHEN p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0 THEN contabilidad.fn_apartado_partida(p.id_partida) ELSE 0 END AS apartado, 0::numeric AS castigado, 0::numeric AS debe_por_revisar,
+           CASE WHEN p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0 THEN contabilidad.fn_apartado_partida(p.id_partida) ELSE 0 END AS apartado,
+           CASE WHEN p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0 THEN ${REBAJA_POR_REVISAR('p.id_partida')} ELSE 0 END AS rebajado, 0::numeric AS castigado, 0::numeric AS debe_por_revisar,
            $2::bigint IS NOT NULL AND p.saldo > 0 AND p.entidad_tipo = 'ESTUDIANTE_CXC' AND EXISTS (SELECT 1 FROM contabilidad.declaracion_cobro d
              WHERE d.id_transaccion = p.id_transaccion AND d.id_tutor = $2) AS del_tutor
       FROM contabilidad.partida_abierta p ${DE_COBRO} WHERE p.entidad_tipo IN ('ESTUDIANTE_CXC', 'ESTUDIANTE_A_FAVOR') AND p.saldo <> 0
     -- Saldo a favor que ya se gastó en un cobro sin check.
-    UNION ALL SELECT c.id_estudiante, 0, c.saldo_a_favor, NULL, NULL, 0, 0, 0, false FROM contabilidad.cobro_caja c
+    UNION ALL SELECT c.id_estudiante, 0, c.saldo_a_favor, NULL, NULL, 0, 0, 0, 0, false FROM contabilidad.cobro_caja c
      WHERE c.estado IN ('POR_REVISAR', 'OBSERVADO') AND c.saldo_a_favor > 0
-    UNION ALL SELECT g.id_estudiante, 0, 0, NULL, NULL, 0, g.importe - ${RECUPERADO}, 0, false FROM contabilidad.castigo_deuda g WHERE g.estado = 'APROBADO'
+    UNION ALL SELECT g.id_estudiante, 0, 0, NULL, NULL, 0, 0, g.importe - ${RECUPERADO}, 0, false FROM contabilidad.castigo_deuda g WHERE g.estado = 'APROBADO'
     -- Lo que quedó debiendo en un cobro sin check: no está en los libros, así que no entra en el saldo ni en los tramos.
-    UNION ALL SELECT d.id_estudiante, 0, 0, NULL, NULL, 0, 0, d.debe, false FROM contabilidad.v_deuda_por_revisar d),
+    UNION ALL SELECT d.id_estudiante, 0, 0, NULL, NULL, 0, 0, 0, d.debe, false FROM contabilidad.v_deuda_por_revisar d),
   tramos AS (
-    SELECT a.id_estudiante, SUM(a.saldo + a.usado) AS saldo, MIN(a.fecha) FILTER (WHERE a.saldo > 0) AS desde,
-           COALESCE(-SUM(a.saldo) FILTER (WHERE a.saldo < 0), 0) - SUM(a.usado) AS a_favor, SUM(a.apartado) AS por_revisar, SUM(a.castigado) AS castigado,
-           COALESCE(SUM(a.saldo) FILTER (WHERE a.saldo > 0), 0) AS debe, SUM(a.debe_por_revisar) AS debe_por_revisar,
+    SELECT a.id_estudiante, SUM(a.saldo + a.usado) AS saldo, COALESCE(SUM(a.saldo) FILTER (WHERE a.saldo > 0), 0) AS debe, MIN(a.fecha) FILTER (WHERE a.saldo > 0) AS desde,
+           COALESCE(-SUM(a.saldo) FILTER (WHERE a.saldo < 0), 0) - SUM(a.usado) AS a_favor, SUM(a.apartado) AS por_revisar,
+           SUM(a.apartado - a.rebajado) AS por_revisar_pagado, SUM(a.rebajado) AS por_revisar_rebajado, SUM(a.castigado) AS castigado, SUM(a.debe_por_revisar) AS debe_por_revisar,
            bool_or(a.del_tutor) AS del_tutor, bool_or(a.saldo <> 0 OR a.apartado > 0 OR a.debe_por_revisar > 0) AS con_cuenta,
            ${Object.entries(TRAMOS)
              .map(([nombre, si]) => `COALESCE(SUM(a.saldo) FILTER (WHERE a.saldo > 0 AND ${si}), 0) AS ${nombre}`)
@@ -69,10 +72,16 @@ const ULTIMO_PAGO = `(SELECT json_build_object('fecha', x.fecha::text, 'importe'
 export class QuienDebeLectura {
   async listar(db: Db, query: Record<string, unknown>) {
     const { limit, offset } = leerPaginacion(query);
-    const { donde, orden, valores } = this.filtros(query);
+    const { base, enTramo, orden, valores } = this.filtros(query);
+    const donde = `${base} AND ${enTramo}`;
+    // Los tramos se suman enteros: elegir uno no deja en cero a los demás.
+    const columnas = IMPORTES.map((uno) => {
+      const cuales = uno in TRAMOS ? 'true' : enTramo;
+      return `COALESCE(SUM(t.${uno}) FILTER (WHERE ${cuales}), 0)::numeric(14,2)::text AS ${uno}`;
+    });
     const [[totales], alumnos, libros] = (await Promise.all([
       db.query(
-        `${BASE} SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE ${LLAMAR})::int AS por_llamar, ${IMPORTES.map((uno) => `COALESCE(SUM(t.${uno}), 0)::numeric(14,2)::text AS ${uno}`).join(', ')} FROM tramos t ${SEGUIMIENTO} WHERE ${donde}`,
+        `${BASE} SELECT COUNT(*) FILTER (WHERE ${enTramo})::int AS total, COUNT(*) FILTER (WHERE ${enTramo} AND ${LLAMAR})::int AS por_llamar, ${columnas.join(', ')} FROM tramos t ${SEGUIMIENTO} WHERE ${base}`,
         valores,
       ),
       this.filas(db, donde, orden, valores, `LIMIT ${limit} OFFSET ${offset}`),
@@ -109,13 +118,13 @@ export class QuienDebeLectura {
     if (llamar && llamar !== 'hoy') throw parametro('llamar', 'Usa llamar=hoy.');
     const partes = [
       castigadas === 'true' ? 't.castigado > 0' : 't.con_cuenta',
-      ...(tramo ? [`t.${tramo} > 0`] : []),
       ...(dias ? [`${HOY} - t.desde >= $3::int`] : ['$3::int IS NULL']),
       ...(tutor ? ['t.del_tutor'] : []),
       ...(llamar ? [LLAMAR] : []),
     ];
     return {
-      donde: partes.join(' AND '),
+      base: partes.join(' AND '),
+      enTramo: tramo ? `t.${tramo} > 0` : 'true',
       orden: ORDENES[orden || 'deuda'],
       valores: [texto('search').slice(0, 80), tutor || null, dias || null],
     };

@@ -57,6 +57,8 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - El anticipo de una clase queda apartado para ella (`v_anticipo_de_clase`) y se propone al cerrarla. Si la clase se cancela, vuelve a su saldo a favor.
 - Si llegó menos efectivo se observa. Si llegó más, se explica y es sobrante.
 - Un QR que el extracto de ese día no trae (`en_banco: false`) no recibe el check: 409 `QR_NO_ESTA_EN_EL_BANCO`, y se observa. Sin extracto todavía (`null`) sí. En `por-revisar/check` vale para todo documento con QR.
+- **Un paquete da derecho a horas, no es dinero.** Su venta va a la cuenta de paquetes del alumno, nunca a su saldo a favor, y el ingreso nace al consumirlas. `paquetes/cobertura.ts` reparte las horas libres entre todas sus clases pendientes, con las reglas de `reservas.service.ts`: una clase cubierta no se paga por adelantado (409 `CUBIERTA_POR_PAQUETE`) y una cubierta en parte, solo por lo que falta (`por_pagar`). Vale también si el paquete va en el mismo cobro.
+- Con `total_visto`, un cobro cuyo total cambió no se registra (409 `TOTAL_CAMBIO`). No se da vuelto mientras un paquete queda debiendo.
 - Corregir guarda otra versión; no cambia alumno, fecha ni tienda. Solo corrige quien cobró, y nadie que lo registró o corrigió puede revisarlo.
 - Anular antes del check suelta todo. Después, revierte el asiento y con él la deuda, el saldo, el paquete, las existencias, el QR y la caja; hace falta `TRANSACCION.REVERT`. No se puede si el paquete ya se usó o el anticipo ya se gastó.
 
@@ -67,7 +69,7 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 
 ## La bandeja única
 
-`GET contabilidad/por-revisar` junta cobros, clases, matrículas, paquetes, rebajas, castigos y cierres de caja (`por-revisar/`). Con `estado=REVISADO`, lo que ya tiene el check, quién lo dio y cuándo. `POST …/check` revisa hasta 100: cada documento en su propia transacción, por su mismo servicio y con su propio permiso.
+`GET contabilidad/por-revisar` junta cobros, clases, matrículas, paquetes, rebajas, castigos y cierres de caja (`por-revisar/`). Con `estado=REVISADO`, lo que ya tiene el check, quién lo dio y cuándo. `POST …/check` revisa hasta 100: cada documento en su propia transacción, por su mismo servicio y con su propio permiso. Un cierre de caja que no cuadra se revisa solo (`CIERRE_CON_DIFERENCIA`).
 
 ## Las horas de curso en el pago al tutor
 

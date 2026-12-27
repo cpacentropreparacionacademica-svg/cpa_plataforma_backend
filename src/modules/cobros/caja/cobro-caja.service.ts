@@ -200,6 +200,11 @@ export class CobroCajaService {
     const suma = (...tipos: string[]) =>
       renglones.filter(({ tipo }) => tipos.includes(tipo)).reduce((total, { importe }) => total + importe, 0);
     const total = renglones.reduce((acumulado, { importe }) => acumulado + importe, 0);
+    // Antes que el pago: si cambió el precio, decir que faltan billetes no explica nada.
+    if (!soloLeer && cuerpo.total_visto && aCentavos(cuerpo.total_visto) !== total) {
+      const mensaje = `El total cambió: ahora son Bs ${aImporte(total)}. Revísalo con el alumno antes de cobrar.`;
+      throw conflicto('TOTAL_CAMBIO', mensaje, { total: aImporte(total) });
+    }
     const fiable = suma('PAQUETE', 'PRODUCTO', 'CARGO');
     const porPagar = { total, fiable, anticipos: suma('ANTICIPO'), tieneAlumno: alumno !== null };
     const pago = cuadrarPago(cuerpo, porPagar, soloLeer);

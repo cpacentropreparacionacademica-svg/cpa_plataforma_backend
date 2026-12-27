@@ -3,9 +3,10 @@ import { DataSource } from 'typeorm';
 import { RegistroAuditoriaService } from '../../../common/auditoria/registro-auditoria.service';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { celdaCsv } from '../../../common/propiedad/recurso-propio.service';
+import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import type { Db } from '../cobros.comun';
-import { DE_COBRO, DESDE, DOCUMENTO } from './deudas.lectura';
+import { DE_COBRO, DESDE, DOCUMENTO, REBAJA_POR_REVISAR } from './deudas.lectura';
 import { enLibros } from './en-libros';
 import { QuienDebeLectura, TRAMOS } from './quien-debe.lectura';
 
@@ -19,7 +20,16 @@ const NOMBRE_DEL_TRAMO: Record<string, string> = {
 };
 const COLUMNAS = [
   ...['alumno', 'telefono', 'responsable', 'telefono_responsable', 'documento', 'concepto', 'fecha', 'dias', 'total'],
-  ...['pagado', 'por_revisar', 'saldo', 'tramo', 'ultimo_pago', 'importe_ultimo_pago', 'ultima_gestion'],
+  ...[
+    'pagado',
+    'por_revisar_pagado',
+    'por_revisar_rebajado',
+    'saldo',
+    'tramo',
+    'ultimo_pago',
+    'importe_ultimo_pago',
+    'ultima_gestion',
+  ],
   ...['resultado_gestion', 'promesa', 'importe_promesa', 'estado_promesa'],
 ];
 
@@ -31,7 +41,8 @@ interface Documento {
   dias: number;
   total: string;
   pagado: string;
-  por_revisar: string;
+  por_revisar_pagado: string;
+  por_revisar_rebajado: string;
   saldo: string;
   tramo: string;
 }
@@ -47,9 +58,9 @@ interface Alumno {
 
 /** Los documentos de esos alumnos: los que están en los libros y los que nacieron en un cobro sin check. */
 const DOCUMENTOS = `SELECT x.id_estudiante::text, x.documento, x.concepto, x.fecha::text, x.dias, x.total::numeric(14,2)::text, x.pagado::numeric(14,2)::text,
-       x.por_revisar::numeric(14,2)::text, x.saldo::numeric(14,2)::text, x.tramo
+       (x.apartado - x.rebajado)::numeric(14,2)::text AS por_revisar_pagado, x.rebajado::numeric(14,2)::text AS por_revisar_rebajado, x.saldo::numeric(14,2)::text, x.tramo
   FROM (SELECT p.id_estudiante, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, t.glosa, '') AS concepto, ${DESDE} AS fecha, d.dias,
-               p.importe AS total, p.aplicado AS pagado, a.apartado AS por_revisar, p.saldo - a.apartado AS saldo,
+               p.importe AS total, p.aplicado AS pagado, a.apartado, ${REBAJA_POR_REVISAR('p.id_partida')} AS rebajado, p.saldo - a.apartado AS saldo,
                CASE ${Object.entries(TRAMOS)
                  .map(([tramo, si]) => `WHEN ${si.replace('dias', 'd.dias')} THEN '${tramo}'`)
                  .join(' ')} END AS tramo, 0 AS orden, p.id_partida AS id
@@ -57,7 +68,7 @@ const DOCUMENTOS = `SELECT x.id_estudiante::text, x.documento, x.concepto, x.fec
          CROSS JOIN LATERAL (SELECT ${HOY} - ${DESDE} AS dias) d CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado) a
          WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.saldo > 0
         UNION ALL
-        SELECT r.id_estudiante, r.numero, r.concepto, r.desde, ${HOY} - r.desde, r.total, r.total - r.debe, 0, r.debe, 'POR_REVISAR', 1, r.id_renglon
+        SELECT r.id_estudiante, r.numero, r.concepto, r.desde, ${HOY} - r.desde, r.total, r.total - r.debe, 0, 0, r.debe, 'POR_REVISAR', 1, r.id_renglon
           FROM contabilidad.v_deuda_por_revisar r) x
  WHERE x.id_estudiante = ANY ($1::bigint[]) ORDER BY array_position($1::bigint[], x.id_estudiante::bigint), x.orden, x.fecha, x.id LIMIT ${MAXIMO + 1}`;
 
@@ -83,10 +94,10 @@ export class ExportarDeudas {
   }
 
   private async leer(db: Db, query: Record<string, unknown>) {
-    const { donde, orden, valores } = this.quienDebe.filtros(query);
+    const { base, enTramo, orden, valores } = this.quienDebe.filtros(query);
     const alumnos = (await this.quienDebe.filas(
       db,
-      donde,
+      `${base} AND ${enTramo}`,
       orden,
       valores,
       `LIMIT ${MAXIMO + 1}`,
@@ -105,7 +116,7 @@ export class ExportarDeudas {
       const { responsable, ultimo_pago: pago, ultima_gestion: gestion, promesa } = alumno;
       return [
         ...[alumno.nombre, alumno.telefono, responsable?.nombre, responsable?.telefono, uno.documento, uno.concepto],
-        ...[uno.fecha, uno.dias, uno.total, uno.pagado, uno.por_revisar, uno.saldo],
+        ...[uno.fecha, uno.dias, uno.total, uno.pagado, uno.por_revisar_pagado, uno.por_revisar_rebajado, uno.saldo],
         NOMBRE_DEL_TRAMO[uno.tramo] ?? 'Por revisar',
         ...[pago?.fecha, pago?.importe, gestion?.fecha, gestion?.resultado],
         ...[promesa?.fecha, promesa?.importe, promesa?.estado],
@@ -118,11 +129,15 @@ export class ExportarDeudas {
   /** Primero lo que se descargó; después, todos los alumnos contra los libros. */
   private resumen(documentos: Documento[], totales: Record<string, unknown>, libros: Record<string, unknown>) {
     const cuantos = (tramo: string) => documentos.filter((uno) => uno.tramo === tramo).length;
+    // De las filas de arriba, no de los totales de la pantalla: esos muestran todos los tramos aunque se elija uno.
+    const suma = (tramo: string) =>
+      aImporte(documentos.reduce((total, uno) => total + (uno.tramo === tramo ? aCentavos(uno.saldo) : 0), 0));
     return [
       ['Resumen de este reporte', 'documentos', 'importe'],
-      ...Object.keys(TRAMOS).map((tramo) => [NOMBRE_DEL_TRAMO[tramo], cuantos(tramo), totales[tramo]]),
+      ...Object.keys(TRAMOS).map((tramo) => [NOMBRE_DEL_TRAMO[tramo], cuantos(tramo), suma(tramo)]),
       ['Total por cobrar', documentos.length - cuantos('POR_REVISAR'), totales.debe],
-      ['Ya cobrado o rebajado, por revisar', '', totales.por_revisar],
+      ['Ya cobrado, por revisar', '', totales.por_revisar_pagado],
+      ['Rebajado, por revisar', '', totales.por_revisar_rebajado],
       ['Quedó debiendo, por revisar (no está en los libros)', cuantos('POR_REVISAR'), totales.debe_por_revisar],
       ['A favor de estos alumnos', '', totales.a_favor],
       [],

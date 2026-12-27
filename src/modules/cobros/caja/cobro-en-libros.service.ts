@@ -3,6 +3,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { aCentavos } from '../../agenda/dominio/dinero';
 import { VentaProductoRepository } from '../../contabilidad/venta-producto/venta-producto.repository';
 import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from '../declaraciones/asiento-real';
+import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
 import { enBanco, qrSinBanco } from '../por-revisar/en-banco';
 import { CobroAsientoService, CobroCompleto, deudasDe } from './cobro-asiento.service';
 import { CobroFila, CobroLectura, RebajaDelCobro } from './cobro.lectura';
@@ -17,6 +18,7 @@ export class CobroEnLibrosService {
     private readonly lectura: CobroLectura,
     private readonly asiento: CobroAsientoService,
     private readonly inventario: VentaProductoRepository,
+    private readonly pagosQr: PagosQrService,
   ) {}
 
   /** El recibo con lo que hace falta para dar el check. */
@@ -29,6 +31,7 @@ export class CobroEnLibrosService {
         ...recibo,
         acciones: recibo.acciones.filter((accion) => accion !== 'REVISAR' || en_banco !== false),
         en_banco,
+        qr_compartido: await this.compartido(manager, fila),
         asiento: await this.asientoDe(manager, fila),
       };
     });
@@ -58,6 +61,13 @@ export class CobroEnLibrosService {
         ...{ renglones, productos: await this.productos(manager, fila), deudas: deudasDe(renglones) },
       },
     };
+  }
+
+  /** El pago por QR entero con todo lo que cubre, si no es solo de este cobro. */
+  private async compartido(manager: EntityManager, { referencia_qr }: CobroFila): Promise<PagoQr | null> {
+    if (!referencia_qr) return null;
+    const [pago] = (await this.pagosQr.de(manager, [referencia_qr])).values();
+    return pago && pago.partes.length > 1 ? pago : null;
   }
 
   private async enBanco(manager: EntityManager, { fecha, qr, referencia_qr }: CobroFila): Promise<boolean | null> {

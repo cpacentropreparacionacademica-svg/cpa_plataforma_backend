@@ -24,8 +24,23 @@ export interface ConsumoDePaquete {
  * Un paquete sirve para clases desde el día en que se vendió hasta el día en que vence, también
  * mientras se confirma su dinero. Observado no: nadie sabe todavía si se cobró.
  */
-const SIRVE = (paquete: string, fecha: string) =>
-  `${paquete}.estado IN ('VIGENTE', 'POR_CONFIRMAR') AND ${paquete}.fecha_venta <= ${fecha} AND COALESCE(${paquete}.vence, ${fecha}) >= ${fecha}`;
+export const EN_USO = (paquete: string) => `${paquete}.estado IN ('VIGENTE', 'POR_CONFIRMAR')`;
+export const VALE = (paquete: string, fecha: string) =>
+  `${paquete}.fecha_venta <= ${fecha} AND COALESCE(${paquete}.vence, ${fecha}) >= ${fecha}`;
+const SIRVE = (paquete: string, fecha: string) => `${EN_USO(paquete)} AND ${VALE(paquete, fecha)}`;
+export const PRIMERO_EL_QUE_VENCE = 'p.vence NULLS LAST, p.id_paquete_alumno';
+
+/** Toma `minutos` de los paquetes en el orden en que vienen. `faltan`: lo que no alcanzaron. */
+export function repartirMinutos(paquetes: Array<{ id: string; libres: number }>, minutos: number) {
+  const partes: Array<{ id: string; minutos: number }> = [];
+  let faltan = minutos;
+  for (const { id, libres } of paquetes) {
+    const parte = Math.min(libres, faltan);
+    if (parte > 0) partes.push({ id, minutos: parte });
+    faltan -= Math.max(parte, 0);
+  }
+  return { partes, faltan };
+}
 
 const NETO = (que: 'minutos' | 'valor') =>
   `SUM(CASE WHEN k.tipo IN ('RESERVA', 'DEVOLUCION') THEN k.${que} ELSE -k.${que} END)`;
@@ -62,28 +77,22 @@ export class ReservasService {
     for (const { idEstudiante, minutos, index } of pedidos) {
       if (minutos === 0) continue;
       const paquetes = (await manager.query(
-        `SELECT p.id_paquete_alumno, p.minutos - p.reservados - p.usados - p.vencidos AS libres
+        `SELECT p.id_paquete_alumno::text AS id, p.minutos - p.reservados - p.usados - p.vencidos AS libres
            FROM contabilidad.paquete_alumno p
           WHERE p.id_estudiante = $1 AND ${SIRVE('p', '$2::date')} AND p.minutos > p.reservados + p.usados + p.vencidos
-          ORDER BY p.vence NULLS LAST, p.id_paquete_alumno FOR UPDATE`,
+          ORDER BY ${PRIMERO_EL_QUE_VENCE} FOR UPDATE`,
         [idEstudiante, declaracion.fecha],
-      )) as Array<{ id_paquete_alumno: string; libres: number }>;
-      const disponibles = paquetes.reduce((total, { libres }) => total + libres, 0);
-      if (disponibles < minutos) {
+      )) as Array<{ id: string; libres: number }>;
+      const { partes, faltan } = repartirMinutos(paquetes, minutos);
+      if (faltan) {
         throw regla(
           'SALDO_PAQUETE_INSUFICIENTE',
           'minutos_paquete',
-          `Al alumno le quedan ${disponibles} minutos de paquete para esta fecha y pusiste ${minutos}. Cobra la diferencia o anótala en «Debe».`,
+          `Al alumno le quedan ${minutos - faltan} minutos de paquete para esta fecha y pusiste ${minutos}. Cobra la diferencia o anótala en «Debe».`,
           index,
         );
       }
-      let faltan = minutos;
-      for (const { id_paquete_alumno, libres } of paquetes) {
-        if (faltan === 0) break;
-        const parte = Math.min(libres, faltan);
-        await this.mover(manager, 'RESERVA', id_paquete_alumno, parte, declaracion);
-        faltan -= parte;
-      }
+      for (const parte of partes) await this.mover(manager, 'RESERVA', parte.id, parte.minutos, declaracion);
     }
   }
 

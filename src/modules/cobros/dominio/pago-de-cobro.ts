@@ -83,6 +83,12 @@ export function cuadrarPago(escrito: PagoEscrito, porPagar: PorPagar, parcial = 
       { sobran },
     );
   }
+  if (vuelto && debe) {
+    const sobran = aImporte(vuelto);
+    throw noCuadra(`No se da vuelto si queda debiendo: sobran Bs ${sobran}. Baja lo que queda debiendo.`, 'debe', {
+      sobran,
+    });
+  }
   return { efectivo: entregado - vuelto, vuelto, qr, referencia, aFavor, debe, queda, faltan: 0 };
 }
 

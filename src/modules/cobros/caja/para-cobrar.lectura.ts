@@ -6,7 +6,8 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { RECUPERADO } from '../castigos/castigos.lectura';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../cobros.comun';
-import { DE_COBRO, DESDE, DOCUMENTO, porRevisarDe } from '../deudas/deudas.lectura';
+import { DE_COBRO, DESDE, DOCUMENTO, porRevisarDe, REBAJA_POR_REVISAR } from '../deudas/deudas.lectura';
+import { coberturaDeClases } from '../paquetes/cobertura';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 
 const HOY = `${AHORA}::date`;
@@ -24,6 +25,8 @@ interface Pendiente {
   total: string;
   saldo: string;
   por_revisar: string;
+  por_revisar_pagado: string;
+  por_revisar_rebajado: string;
 }
 
 /** Lo que hay que ver de un alumno para cobrarle, y nada más: es lo único de contabilidad que ve un cajero. */
@@ -60,11 +63,13 @@ export class ParaCobrarLectura {
       [exigirId(id, que)],
     )) as Array<{ id: string; nombre: string; codigo: string | null }>;
     if (!alumno) throw noEncontrado(que);
-    const [filas, castigadas, [aFavor], clases, paquetes, porRevisar] = await Promise.all([
+    const [filas, castigadas, [aFavor], clases, paquetes, porRevisar, cobertura] = await Promise.all([
       this.db.query(
         `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, t.glosa, '') AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
                 p.importe::numeric(12,2)::text AS total, ${LIBRE}::numeric(12,2)::text AS saldo,
-                contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar
+                contabilidad.fn_apartado_partida(p.id_partida)::numeric(12,2)::text AS por_revisar,
+                (contabilidad.fn_apartado_partida(p.id_partida) - ${REBAJA_POR_REVISAR('p.id_partida')})::numeric(12,2)::text AS por_revisar_pagado,
+                ${REBAJA_POR_REVISAR('p.id_partida')}::numeric(12,2)::text AS por_revisar_rebajado
            FROM contabilidad.partida_abierta p JOIN contabilidad.transaccion t USING (id_transaccion) ${DE_COBRO}
           WHERE p.entidad_tipo = 'ESTUDIANTE_CXC' AND p.id_estudiante = $1 AND p.saldo > 0 ORDER BY 4, p.id_partida`,
         [id],
@@ -90,14 +95,17 @@ export class ParaCobrarLectura {
           WHERE a.id_estudiante = $1 AND a.estado <> 'RETIRADO' AND c.estado IN ('PROGRAMADA', 'EN_CURSO') AND c.estado_registro = 'Activo'
             AND c.inicio >= ${HOY} - 1 AND a.precio > 0 ORDER BY c.inicio, c.id_cita LIMIT 30`,
         [id],
-      ) as Promise<unknown[]>,
+      ) as Promise<Array<{ id_cita: string }>>,
       this.db.query(
-        `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.vence::text FROM contabilidad.paquete_alumno q
+        `SELECT q.nombre, q.minutos - q.reservados - q.usados - q.vencidos AS minutos_libres, q.minutos AS minutos_totales, q.usados AS minutos_usados,
+                q.reservados AS minutos_reservados, q.estado = 'POR_CONFIRMAR' AS por_revisar, q.vence::text FROM contabilidad.paquete_alumno q
           WHERE q.id_estudiante = $1 AND q.estado IN ('VIGENTE', 'POR_CONFIRMAR') AND COALESCE(q.vence, 'infinity') >= ${HOY}
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,
         [id],
       ) as Promise<unknown[]>,
       porRevisarDe(this.db, id),
+      // Mira todas sus clases pendientes, no solo las que se muestran.
+      coberturaDeClases(this.db, id),
     ]);
     const hoy = await hoyDe(this.db);
     const pendientes = [];
@@ -114,7 +122,7 @@ export class ParaCobrarLectura {
       deudas_por_revisar: porRevisar,
       castigadas,
       saldo_a_favor: aFavor,
-      clases,
+      clases: clases.map((clase) => ({ ...clase, ...cobertura.get(clase.id_cita) })),
       paquetes_vigentes: paquetes,
     };
   }

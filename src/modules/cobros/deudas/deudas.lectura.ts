@@ -17,9 +17,14 @@ export interface Partida {
   /** Lo que falta de verdad: sin lo que ya se cobró o se rebajó y espera el check. */
   saldo: string;
   por_revisar: string;
+  por_revisar_pagado: string;
+  por_revisar_rebajado: string;
 }
 
 const HOY = `${AHORA}::date`;
+/** De lo apartado de una deuda, lo que es rebaja y no pago. */
+export const REBAJA_POR_REVISAR = (partida: string) => `COALESCE((SELECT SUM(w.importe) FROM contabilidad.rebaja_deuda w
+  WHERE w.id_partida = ${partida} AND w.estado = 'POR_REVISAR'), 0)`;
 /** De qué documento viene un asiento, para quien lee un estado de cuenta. */
 export const DOCUMENTO = (asiento: string) => `(
   SELECT COALESCE(
@@ -75,8 +80,9 @@ export class DeudasLectura {
     return (await db.query(
       `SELECT p.id_partida::text AS id, ${DESDE}::text AS fecha, p.fecha::text AS fecha_contable, ${HOY} - ${DESDE} AS dias, ${DOCUMENTO('p.id_transaccion')} AS documento,
               ${ORIGEN('p.id_transaccion')} AS origen, COALESCE(k.concepto, t.glosa, '') AS concepto, p.importe::numeric(12,2)::text, p.aplicado::numeric(12,2)::text AS pagado,
-              (p.saldo - x.apartado)::numeric(12,2)::text AS saldo, x.apartado::numeric(12,2)::text AS por_revisar
-         FROM contabilidad.partida_abierta p CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado) x JOIN contabilidad.transaccion t USING (id_transaccion)
+              (p.saldo - x.apartado)::numeric(12,2)::text AS saldo, x.apartado::numeric(12,2)::text AS por_revisar,
+              (x.apartado - x.rebajado)::numeric(12,2)::text AS por_revisar_pagado, x.rebajado::numeric(12,2)::text AS por_revisar_rebajado
+         FROM contabilidad.partida_abierta p CROSS JOIN LATERAL (SELECT contabilidad.fn_apartado_partida(p.id_partida) AS apartado, ${REBAJA_POR_REVISAR('p.id_partida')} AS rebajado) x JOIN contabilidad.transaccion t USING (id_transaccion)
          ${DE_COBRO}
         WHERE p.entidad_tipo = $1 AND COALESCE(p.id_estudiante, p.id_tutor) = $2 AND p.saldo <> 0
         ORDER BY 2, p.id_partida`,
@@ -136,10 +142,16 @@ export class DeudasLectura {
       [idEstudiante],
     )) as Array<{ usado: string }>;
     const enLibros = movimientos.at(-1)?.saldo ?? '0.00';
-    const porRevisar = pendientes.reduce((suma, { por_revisar }) => suma + aCentavos(por_revisar), 0);
+    const sumar = (campo: 'por_revisar' | 'por_revisar_pagado' | 'por_revisar_rebajado') =>
+      pendientes.reduce((suma, fila) => suma + aCentavos(fila[campo]), 0);
+    const porRevisar = sumar('por_revisar');
     return {
       // Lo cobrado en caja todavía no está en los libros, pero ya no lo debe.
       ...{ alumno, saldo: aImporte(aCentavos(enLibros) - porRevisar + aCentavos(usado)), saldo_en_libros: enLibros },
+      ...{
+        por_revisar_pagado: aImporte(sumar('por_revisar_pagado')),
+        por_revisar_rebajado: aImporte(sumar('por_revisar_rebajado')),
+      },
       ...{ por_revisar: aImporte(porRevisar), saldo_a_favor: aFavor, saldo_a_favor_origen: origenes },
       // Todavía no está en los libros: no se suma al saldo.
       debe_por_revisar: aImporte(deudasPorRevisar.reduce((suma, { debe }) => suma + aCentavos(debe), 0)),

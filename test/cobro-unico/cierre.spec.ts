@@ -82,6 +82,29 @@ describe('Lo cobrado y el cierre de caja', () => {
     expect((await check(cierre)).fallidos).toHaveLength(1);
     expect((await check(otraVez)).hechos).toHaveLength(1);
   });
+
+  it('un cierre que no cuadra dice por cuánto y por qué, y no pasa entre varios', async () => {
+    const cajero = await crearUsuario(s.e, ['CAJERO']);
+    expect((await anticipo('30.00', cajero)).status).toBe(201);
+    expect((await cerrar(cajero, '25.00')).status).toBe(201);
+    const [cierre] = (await s.leer(`por-revisar?tipo=CIERRE_CAJA&persona=${cajero}`)).documentos;
+    expect(cierre).toMatchObject({ diferencia: '-5.00', motivo: 'Prueba' });
+    const { id, version_fila } = cierre;
+    const { data } = (await s.conta('por-revisar/check', { documentos: [{ tipo: 'CIERRE_CAJA', id, version_fila }] }))
+      .body;
+    expect(data).toMatchObject({ hechos: [], fallidos: [{ id, code: 'CIERRE_CON_DIFERENCIA' }] });
+    // Los demás documentos no tienen diferencia que mostrar.
+    const [cobro] = (await s.leer(`por-revisar?tipo=COBRO&persona=${cajero}`)).documentos;
+    expect(cobro).toMatchObject({ diferencia: null, motivo: null });
+    // Solo, sí.
+    const solo = await s.e.llamar(
+      'post',
+      `cierres-caja/${id}/revisar`,
+      { posteriores: 0 },
+      { usuario: s.contador, clave: clave() },
+    );
+    expect(solo.status).toBeLessThan(300);
+  });
 });
 
 it('una matrícula se revisa desde la misma bandeja', async () => {
