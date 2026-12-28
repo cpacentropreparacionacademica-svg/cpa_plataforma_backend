@@ -6,12 +6,18 @@ import { AuthService } from './auth.service';
 import { EquiposController } from './equipos/equipos.controller';
 import { EquiposRepository } from './equipos/equipos.repository';
 import { EquiposService } from './equipos/equipos.service';
+import { LlavesController } from './equipos/llaves.controller';
+import { LlavesRepository } from './equipos/llaves.repository';
+import { LlavesService } from './equipos/llaves.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { SesionAbiertaService } from './sesion-abierta.service';
 
 @Module({
   imports: [CommonModule],
-  controllers: [AuthController, EquiposController],
-  providers: [AuthRepository, AuthService, EquiposRepository, EquiposService, LoginThrottleService, SesionAbiertaService],
+  controllers: [AuthController, EquiposController, LlavesController],
+  providers: [
+    AuthRepository, AuthService, EquiposRepository, EquiposService, LlavesRepository, LlavesService, LoginThrottleService,
+    SesionAbiertaService,
+  ],
 })
 export class AuthModule {}

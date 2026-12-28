@@ -22,6 +22,12 @@ GET  /api/auth/privateAuth/equipos
 POST /api/auth/privateAuth/equipos/:id/quitar
 POST /api/auth/publicAuth/login-equipo          {credencial} → lo del login, más {credencial}
 GET  /api/auth/usuarios/:idPersona/equipos      SISTEMA.USUARIOS.RESET_PASSWORD
+
+POST /api/auth/privateAuth/equipos/llave/opciones
+POST /api/auth/privateAuth/equipos/llave          {nombre, respuesta} → {credencial, vence}
+POST /api/auth/privateAuth/equipos/llave/renovar  {credencial} → {vence}
+POST /api/auth/publicAuth/login-llave/opciones
+POST /api/auth/publicAuth/login-llave             {respuesta} → lo del login
 ```
 
 La app guarda `credencial` en el llavero, tras el rostro, y la reemplaza por la que recibe en cada ingreso. Con `401 EQUIPO_NO_VALIDO` la borra y pide la contraseña; con otro error la conserva. Detalle en `src/modules/auth/README.md`.

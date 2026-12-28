@@ -130,6 +130,8 @@ describe('Qué se guarda', () => {
       'infraestructura.schema_migrations',
       'seguridad.action_log',
       'seguridad.auditoria',
+      // Números al azar que duran minutos; el ingreso que resulta sí queda.
+      'seguridad.reto_llave',
       'seguridad.usuario_token_accion',
       // De la agenda: su propio historial y lo que la base calcula a partir de las citas.
       'servicios_educativos.agenda_choque_previo',

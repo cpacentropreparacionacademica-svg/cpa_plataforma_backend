@@ -53,6 +53,8 @@ export function validateEnvironment(input: Environment): Environment {
     PUBLIC_RATE_LIMIT_MAX: readPositiveInteger(input, 'PUBLIC_RATE_LIMIT_MAX', 300),
     RATE_LIMIT_FALLBACK_MAX_BUCKETS: readPositiveInteger(input, 'RATE_LIMIT_FALLBACK_MAX_BUCKETS', 10000),
     EQUIPO_CONFIANZA_DIAS: readRangeInteger(input, 'EQUIPO_CONFIANZA_DIAS', 30, 1, 90),
+    WEBAUTHN_ORIGEN: readString(input, 'WEBAUTHN_ORIGEN', ''),
+    WEBAUTHN_RP_ID: readString(input, 'WEBAUTHN_RP_ID', ''),
     LOGIN_RATE_LIMIT_WINDOW_MS: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_WINDOW_MS', 900000),
     LOGIN_RATE_LIMIT_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_MAX', 10),
     LOGIN_RATE_LIMIT_IP_MAX: readPositiveInteger(input, 'LOGIN_RATE_LIMIT_IP_MAX', 30),
@@ -62,6 +64,7 @@ export function validateEnvironment(input: Environment): Environment {
 
   readEnum(environment, 'NODE_ENV', 'development', NODE_ENVIRONMENTS);
   parseCorsOrigins(String(environment.CORS_ORIGINS));
+  validarLlaves(String(environment.WEBAUTHN_ORIGEN), String(environment.WEBAUTHN_RP_ID));
   if (Number(environment.DB_POOL_MIN) > Number(environment.DB_POOL_MAX)) throw new Error('DB_POOL_MIN cannot exceed DB_POOL_MAX.');
   if (environment.SESSION_SAME_SITE === 'none' && environment.SESSION_COOKIE_SECURE !== 'true') {
     throw new Error('SESSION_SAME_SITE=none requires SESSION_COOKIE_SECURE=true.');
@@ -100,6 +103,17 @@ export function parseCorsOrigins(value: string): string[] {
     }
   }
   return [...new Set(origins)];
+}
+
+/** Las dos o ninguna. El navegador solo acepta el propio dominio o uno que lo contenga, y siempre por HTTPS. */
+function validarLlaves(origen: string, rpId: string): void {
+  if (!origen && !rpId) return;
+  if (!origen || !rpId) throw new Error('WEBAUTHN_ORIGEN and WEBAUTHN_RP_ID must be set together.');
+  if (origen.includes(',') || origen === ORIGEN_APP_IPHONE) throw new Error('WEBAUTHN_ORIGEN must be a single web origin.');
+  parseCorsOrigins(origen);
+  const { protocol, hostname } = new URL(origen);
+  if (protocol !== 'https:' && hostname !== 'localhost') throw new Error('WEBAUTHN_ORIGEN must use HTTPS.');
+  if (hostname !== rpId && !hostname.endsWith(`.${rpId}`)) throw new Error('WEBAUTHN_RP_ID must be the domain of WEBAUTHN_ORIGEN.');
 }
 
 function readString(input: Environment, key: string, fallback: string): string {

@@ -79,6 +79,10 @@ services:
       - LOGIN_RATE_LIMIT_MAX=${LOGIN_RATE_LIMIT_MAX:-10}
       - LOGIN_RATE_LIMIT_IP_MAX=${LOGIN_RATE_LIMIT_IP_MAX:-30}
 
+      # Entrar con la huella desde el navegador. Sin las dos, no se ofrece.
+      - WEBAUTHN_ORIGEN=${WEBAUTHN_ORIGEN:-}
+      - WEBAUTHN_RP_ID=${WEBAUTHN_RP_ID:-}
+
       # Reloj de la agenda y avisos. Sin llaves, los avisos quedan en la bandeja de CPA.
       - RELOJ_ACTIVO=${RELOJ_ACTIVO:-si}
       - AVISOS_WEB_PUBLICA=${AVISOS_WEB_PUBLICA:-}
