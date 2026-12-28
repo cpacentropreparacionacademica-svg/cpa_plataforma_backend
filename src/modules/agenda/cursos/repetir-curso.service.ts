@@ -13,7 +13,7 @@ import {
 import { clasesDe, turnoDe } from '../../registros/dominio/sesiones';
 import { noEncontrado, regla as incumple, versionVieja } from '../agenda.errores';
 import { AHORA } from '../servicios/citas.lectura';
-import { AvisosTutorService } from '../servicios/avisos-tutor.service';
+import { AvisosTutorService, esNueva } from '../servicios/avisos-tutor.service';
 import { MotorAgendaService } from '../servicios/motor-agenda.service';
 import { PedidoService } from '../servicios/pedido.service';
 import type { Db, SesionAgenda } from '../servicios/sesion-agenda.service';
@@ -90,17 +90,16 @@ export class RepetirCursoService {
       const salen = { SESION: cancelar.filter((una) => !sigue(una)).map(ladoDe) };
       await this.avisos.avisarCancelacion(turno, salen);
       await this.avisos.avisarCancelacion(turno, { SESION: cancelar.filter(sigue).map(ladoDe) }, 'OTROS_DIAS');
-      // A quien ya se le dijo que mire los días nuevos no se le cuentan otra vez.
+      // A quien ya se le dijo que mire los días nuevos no se le cuenta otra vez.
       const avisado = new Set(cancelar.map(({ idTutor }) => idTutor));
-      await this.avisos.avisarNuevas(
-        turno,
-        'SESION',
-        nuevas.filter(({ tutor }) => !avisado.has(tutor)),
-      );
+      const movidas = cambiar.map((una) => ({
+        antes: ladoDe(plan.previas.get(una.id) as SesionFila),
+        despues: ladoDe(una),
+      }));
       await this.avisos.avisar(
         turno,
         'SESION',
-        cambiar.map((una) => ({ antes: ladoDe(plan.previas.get(una.id) as SesionFila), despues: ladoDe(una) })),
+        [...movidas, ...nuevas.map(esNueva)].filter(({ despues }) => !avisado.has(despues.tutor)),
       );
       return { ...this.cuentas(plan), version_curso: (await leerCurso(manager, curso.id))?.version };
     });

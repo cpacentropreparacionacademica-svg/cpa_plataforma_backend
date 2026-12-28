@@ -7,7 +7,7 @@ import { correrDias, diasEntre, sumarDias } from '../dominio/fechas';
 import type { AlcanceSerie, Plan, Reglas } from '../dominio/tipos';
 import type { CambiarCitaAgendaDto, CambiosCitaAgendaDto } from '../dto/citas.dto';
 import { AcuerdosService } from './acuerdos.service';
-import { AvisosTutorService } from './avisos-tutor.service';
+import { AvisosTutorService, esNueva } from './avisos-tutor.service';
 import {
   alumnoNuevo,
   cambiaPago,
@@ -120,16 +120,13 @@ export class CambiarCitasService {
         }),
       );
       const creadas = altas.length ? await this.repositorio.crear(manager, sesion.idPersona, altas) : [];
-      await this.avisos.avisar(
-        turno,
-        'CITA',
-        citas.map((antes, i) => ({ antes: ladoDe(antes), despues: ladoDe(despues[i]) })),
+      const sumadas = altas.map(({ id_tutor: tutor, inicio, fin }, i) =>
+        esNueva({ id: creadas[i], tutor, inicio, fin }),
       );
-      await this.avisos.avisarNuevas(
-        turno,
-        'CITA',
-        altas.map(({ id_tutor: tutor, inicio, fin }, i) => ({ id: creadas[i], tutor, inicio, fin })),
-      );
+      await this.avisos.avisar(turno, 'CITA', [
+        ...citas.map((antes, i) => ({ antes: ladoDe(antes), despues: ladoDe(despues[i]) })),
+        ...sumadas,
+      ]);
       const operacion = await this.operaciones.anotar(
         turno,
         'CAMBIAR',

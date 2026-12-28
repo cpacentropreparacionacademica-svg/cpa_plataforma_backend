@@ -122,16 +122,42 @@ describe('clase particular', () => {
     await mover(cita, tresLunes);
     expect(await titulos()).toEqual(['Tienes 2 clases nuevas']);
   });
+
+  it('en un solo cambio, un solo aviso: a otra hora y repetida, o además con otro tutor', async () => {
+    const [una, otra] = [await s.crear(), await s.crear({ fecha: '2027-03-02' })];
+    await mover(una, { ...tresLunes, hora_inicio: '16:00', hora_fin: '17:30' });
+    expect(await avisos(s.ana)).toMatchObject([
+      { titulo: 'Tu clase cambió de hora', texto: expect.stringMatching(/ Además, tienes 2 clases nuevas\.$/) },
+    ]);
+    await mover(otra, { repeticion: { dias: [2], termina: { tras: 3 } }, id_tutor: s.tutorBeto });
+    expect(await titulos(s.beto)).toEqual(['Tienes 3 clases nuevas']);
+  });
+
+  it('movida a una hora que ya empezó: se dice ahí y no se repite; a una que ya terminó, nada', async () => {
+    const [una, otra] = [await s.crear(), await s.crear({ hora_inicio: '18:00', hora_fin: '19:00' })];
+    await s.reloj('2027-03-01T12:00:30');
+    const atraso = { motivo_atraso: 'Empezó antes' };
+    await mover(una, { hora_inicio: '12:00', hora_fin: '13:00', ...atraso });
+    await s.a('2027-03-01T12:01:00');
+    expect(await avisos(s.ana)).toMatchObject([{ texto: expect.stringMatching(/ Ya empezó\.$/) }]);
+    await mover(otra, { hora_inicio: '09:00', hora_fin: '10:00', ...atraso });
+    expect(await s.tipos(s.ana)).toEqual(['CLASE_MOVIDA']);
+  });
 });
 
 describe('curso', () => {
-  const repetir = async (id: string, horario: Fila, hasta: string) => {
+  const repetir = async (id: string, horario: Fila | Fila[], hasta: string) => {
     const [{ version }] = await s.e.sql(
       `SELECT version_registro AS version FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
       [id],
     );
     const repeticion = { cada_semanas: 1, termina: { fecha: hasta } };
-    return s.e.ok('post', `agenda/cursos/${id}/repeticion`, { version, horario: [horario], repeticion }, coord());
+    return s.e.ok(
+      'post',
+      `agenda/cursos/${id}/repeticion`,
+      { version, horario: [horario].flat(), repeticion },
+      coord(),
+    );
   };
   const martes = { dia: 'martes', desde: '08:00', hasta: '10:00' };
 
@@ -175,6 +201,21 @@ describe('curso', () => {
     await s.limpiar();
     // Las nuevas no se cuentan aparte: ese aviso ya manda a mirarlas.
     await repetir(curso, { dia: 'jueves', desde: '09:00', hasta: '11:00' }, '2027-04-13');
+    expect(await titulos()).toEqual(['Cambiaron los días de tu curso']);
+  });
+
+  it('otra hora y un día más, o un día por otro: también un solo aviso', async () => {
+    const curso = await s.curso();
+    const a = (dia: string, desde: string) => ({ dia, desde, hasta: `${Number(desde.slice(0, 2)) + 2}:00` });
+    await repetir(curso, [a('martes', '09:00'), a('jueves', '09:00')], '2027-03-31');
+    expect(await avisos(s.ana)).toMatchObject([
+      {
+        titulo: '5 clases tuyas cambiaron de hora',
+        texto: expect.stringMatching(/ Además, tienes 4 clases nuevas\.$/),
+      },
+    ]);
+    await s.limpiar();
+    await repetir(curso, [a('martes', '10:00'), a('viernes', '10:00')], '2027-03-31');
     expect(await titulos()).toEqual(['Cambiaron los días de tu curso']);
   });
 

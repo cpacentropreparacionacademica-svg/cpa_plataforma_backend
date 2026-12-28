@@ -64,20 +64,24 @@ export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null
 }
 
 /** Sigue siendo suya, a otra hora o en otro día. */
-export function redactarMovida(nombre: string, movidas: Traspaso[]) {
+export function redactarMovida(nombre: string, movidas: Traspaso[], sumadas = 0, empezo = false) {
   const [{ antes, despues }] = movidas;
   const cual = recortar(nombre, 80);
   const mismoDia = movidas.every((una) => una.antes.inicio.slice(0, 10) === una.despues.inicio.slice(0, 10));
   const cambio = mismoDia ? 'de hora' : 'de día';
   const horas = ({ inicio, fin }: Lado) => `de ${inicio.slice(11, 16)} a ${fin.slice(11, 16)}`;
   const ahora = `el ${dia(despues.inicio)}, ${horas(despues)}`;
+  const mas = sumadas ? ` Además, tienes ${sumadas === 1 ? 'una clase nueva' : `${sumadas} clases nuevas`}.` : '';
   if (movidas.length === 1) {
     const era = mismoDia ? horas(antes) : `el ${dia(antes.inicio)}, ${horas(antes)}`;
-    return { titulo: `Tu clase cambió ${cambio}`, texto: `${cual}: ahora es ${ahora}. Antes era ${era}.` };
+    return {
+      titulo: `Tu clase cambió ${cambio}`,
+      texto: `${cual}: ahora es ${ahora}. Antes era ${era}.${empezo ? ' Ya empezó.' : ''}${mas}`,
+    };
   }
   return {
     titulo: `${movidas.length} clases tuyas cambiaron ${cambio}`,
-    texto: `${cual}: la primera ahora es ${ahora}. Mira las demás en el calendario.`,
+    texto: `${cual}: la primera ahora es ${ahora}. Mira las demás en el calendario.${mas}`,
   };
 }
 
@@ -111,6 +115,9 @@ export function redactarCancelacion(nombres: string[], inicios: string[], que: Q
   };
 }
 
+/** Una que no existía: nadie la deja. */
+export const esNueva = (despues: Lado): Traspaso => ({ antes: { ...despues, tutor: null }, despues });
+
 /** Al minuto: unas horas llegan con segundos y otras sin ellos. */
 const seMovio = ({ antes, despues }: Traspaso) =>
   antes.inicio.slice(0, 16) !== despues.inicio.slice(0, 16) || antes.fin.slice(0, 16) !== despues.fin.slice(0, 16);
@@ -123,12 +130,10 @@ const seMovio = ({ antes, despues }: Traspaso) =>
 @Injectable()
 export class AvisosTutorService {
   async avisar(turno: Quien, origen: Origen, traspasos: Traspaso[]): Promise<void> {
-    await this.avisarMovidas(
-      turno,
-      origen,
-      traspasos.filter((uno) => uno.antes.tutor === uno.despues.tutor && seMovio(uno)),
-    );
     const deVerdad = traspasos.filter(({ antes, despues }) => antes.tutor !== despues.tutor);
+    const movidas = traspasos.filter((uno) => uno.antes.tutor === uno.despues.tutor && seMovio(uno));
+    // A quien le mueven unas y le dan otras se le dice todo junto.
+    const yaSabe = await this.avisarMovidas(turno, origen, movidas, deVerdad);
     if (!deVerdad.length) return;
     const lados: Array<[Tipo, Lado[]]> = [
       ['CLASE_QUITADA', deVerdad.map(({ antes }) => antes)],
@@ -142,24 +147,27 @@ export class AvisosTutorService {
       const porVenir = todos.filter(({ fin }) => fin > turno.ahora);
       for (const [tutor, persona] of personas) {
         const suyos = porVenir.filter((lado) => lado.tutor === tutor);
-        if (suyos.length) await this.guardar(turno, origen, tipo, persona, suyos);
+        if (suyos.length && !(tipo === 'CLASE_ASIGNADA' && yaSabe.has(tutor)))
+          await this.guardar(turno, origen, tipo, persona, suyos);
       }
     }
   }
 
   /** Clases recién creadas: para su tutor son nuevas. */
   avisarNuevas(turno: Quien, origen: Origen, clases: Lado[]): Promise<void> {
-    return this.avisar(
-      turno,
-      origen,
-      clases.map((despues) => ({ antes: { ...despues, tutor: null }, despues })),
-    );
+    return this.avisar(turno, origen, clases.map(esNueva));
   }
 
-  private async avisarMovidas(turno: Quien, origen: Origen, movidas: Traspaso[]): Promise<void> {
-    // Corregir la hora de una que ya terminó no le cambia nada a nadie.
+  /** Devuelve los tutores avisados. */
+  private async avisarMovidas(
+    turno: Quien,
+    origen: Origen,
+    movidas: Traspaso[],
+    recibidas: Traspaso[],
+  ): Promise<Set<string>> {
+    // Corregir la hora de una que ya terminó, o registrarla tarde, no le cambia nada a nadie.
     const suyas = movidas
-      .filter(({ antes, despues }) => antes.fin > turno.ahora || despues.fin > turno.ahora)
+      .filter(({ despues }) => despues.fin > turno.ahora)
       .sort((a, b) => a.despues.inicio.localeCompare(b.despues.inicio));
     const personas = await this.personas(
       turno,
@@ -169,12 +177,14 @@ export class AvisosTutorService {
       const deEl = suyas.filter(({ despues }) => despues.tutor === tutor);
       const [{ id, inicio }] = deEl.map(({ despues }) => despues);
       const [{ nombre }] = (await turno.manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string }>;
+      const sumadas = recibidas.filter(({ despues: { tutor: de, fin } }) => de === tutor && fin > turno.ahora).length;
       await this.escribir(turno, persona, {
         tipo: 'CLASE_MOVIDA',
         enlace: deEl.length === 1 ? enlaceDe(origen, id) : `/calendario?fecha=${inicio.slice(0, 10)}`,
-        ...redactarMovida(nombre, deEl),
+        ...redactarMovida(nombre, deEl, sumadas, inicio <= turno.ahora),
       });
     }
+    return new Set(personas.keys());
   }
 
   /** Un solo aviso por tutor, aunque un paro cancele clases particulares y de curso. */
