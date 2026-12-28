@@ -144,8 +144,8 @@ describe('Entrar con la huella desde el navegador', () => {
       const { c } = await activar(u.ana);
       const { token } = await login(u.beto);
       const r = await mandarActivar(token, c.crear((await pedirActivar(token)).challenge));
-      expect(r.status).toBeGreaterThanOrEqual(400);
-      expect(r.status).toBeLessThan(500);
+      expect(r).toMatchObject(LLAVE_MALA);
+      expect(JSON.stringify(r.body)).not.toMatch(/selector|credencial|equipo_/i);
       expect(await equipos(IDS.beto)).toHaveLength(0);
       expect((await entrar(c)).body.data.user.id_persona).toBe(String(IDS.ana));
     });

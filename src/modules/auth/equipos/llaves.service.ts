@@ -7,7 +7,7 @@ import {
 } from '@simplewebauthn/server';
 import { decodeClientDataJSON } from '@simplewebauthn/server/helpers';
 import { Response } from 'express';
-import { EntityManager } from 'typeorm';
+import { EntityManager, QueryFailedError } from 'typeorm';
 import { RegistroAuditoriaService } from '../../../common/auditoria/registro-auditoria.service';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { OpaqueSessionService } from '../../../common/services/opaque-session.service';
@@ -79,9 +79,7 @@ export class LlavesService {
       supportedAlgorithmIDs: ALGORITMOS,
     }).catch(() => ({ registrationInfo: undefined }));
     if (!registrationInfo || registrationInfo.credential.id.length > LARGO_MAXIMO_ID) {
-      throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'El celular no confirmó tu huella o tu rostro. Intenta de nuevo.', {
-        code: 'LLAVE_NO_VALIDA',
-      });
+      throw llaveNoValida();
     }
     const { credential, credentialDeviceType } = registrationInfo;
     return this.equipos.transaccion(async (db) => {
@@ -97,6 +95,9 @@ export class LlavesService {
         credentialDeviceType === 'multiDevice',
       );
       return { credencial: credential.id, vence };
+    }).catch((error: unknown) => {
+      // Una llave ya registrada, de quien sea: ningún celular en regla la repite, y no se dice de más.
+      throw esRepetida(error) ? llaveNoValida() : error;
     });
   }
 
@@ -198,6 +199,15 @@ export class LlavesService {
     throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Pasó mucho tiempo. Intenta de nuevo.', { code: 'RETO_NO_VALIDO' });
   }
 }
+
+function llaveNoValida(): ErrorNegocio {
+  return new ErrorNegocio(HttpStatus.BAD_REQUEST, 'El celular no confirmó tu huella o tu rostro. Intenta de nuevo.', {
+    code: 'LLAVE_NO_VALIDA',
+  });
+}
+
+const esRepetida = (error: unknown): boolean =>
+  error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505';
 
 function retoFirmado(respuesta: Record<string, unknown>): string | null {
   try {
