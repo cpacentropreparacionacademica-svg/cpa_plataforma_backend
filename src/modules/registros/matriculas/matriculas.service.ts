@@ -18,6 +18,7 @@ import {
   tomarMatricula,
 } from './acuerdo';
 import { cursoAbierto, lugar, nombreDelEstudiante } from './lugar-en-curso';
+import { entrar, ingresoAnterior, volver } from './ingreso';
 import { avisosDeHorario } from './otras-clases';
 import { suGrupo } from './su-grupo';
 import { precioBase } from './proporcional';
@@ -51,6 +52,7 @@ export class MatriculasService {
         estudiante,
         cupo: Number(curso.cupo),
       });
+      const antes = await ingresoAnterior(manager, idCurso, idEstudiante);
       const [inscripcion] = (await manager.query(
         `INSERT INTO servicios_educativos.inscripcion_curso
            (id_curso_version, id_estudiante, fecha_inscripcion, observaciones, id_usuario_creador)
@@ -66,6 +68,8 @@ export class MatriculasService {
         const mensaje = `${estudiante} ya tiene el cobro ${vivo.numero} por este curso. Confirma si vuelve con ese mismo cobro.`;
         throw cuerpo.error('reincorporar', mensaje, 'MATRICULA_CON_COBRO', 409);
       }
+      if (vivo && antes) await volver(manager, inscripcion.id, antes);
+      else await entrar(manager, inscripcion.id);
       const numero = vivo ? vivo.numero : await this.primerCobro(tarea, cuerpo, inscripcion.id);
       return {
         id_inscripcion: inscripcion.id,
@@ -86,7 +90,7 @@ export class MatriculasService {
   async cobrar(id: string, datos: unknown, solicitud: SolicitudIdempotente) {
     return this.sobre('cobrar', id, datos, solicitud, async (tarea, cuerpo, matricula, vivo) => {
       if (vivo) throw conflicto('MATRICULA_CON_COBRO', `Esta matrícula ya tiene el cobro ${vivo.numero}.`);
-      const numero = await this.cobroNuevo(tarea, cuerpo, matricula, matricula.fecha_inscripcion);
+      const numero = await this.cobroNuevo(tarea, cuerpo, matricula);
       return {
         mensaje: numero ? `Se registró el cobro ${numero}.` : 'El curso es gratuito: no hay nada que cobrar.',
         numero,
@@ -102,8 +106,7 @@ export class MatriculasService {
       }
       const parte = cuerpo.parte('cobro') ?? cuerpo.falta('cobro', 'Anota cómo paga.');
       // Un curso que se canceló a la mitad: lo que le corresponde es menos, y lo que sobre queda a su favor.
-      const curso = { id: matricula.id_curso_version, desde: matricula.fecha_inscripcion };
-      const base = await precioBase(tarea.manager, parte, String(matricula.precio), curso);
+      const base = await precioBase(tarea.manager, parte, String(matricula.precio), id);
       const { registro, reglas } = this;
       const acordado = await acordar(registro, reglas, tarea, parte, matricula, base.precio, base.parte);
       const motivo = cuerpo.texto('motivo', 200);
@@ -225,28 +228,21 @@ export class MatriculasService {
 
   private async primerCobro(tarea: Tarea, cuerpo: Cuerpo, id: string): Promise<string | null> {
     const matricula = await tomarMatricula(tarea, id);
-    if (matricula.precio === null) return this.cobroNuevo(tarea, cuerpo, matricula, undefined, PANTALLA_ANTERIOR);
+    if (matricula.precio === null) return this.cobroNuevo(tarea, cuerpo, matricula, PANTALLA_ANTERIOR);
     // Vuelve a entrar después de anularse: el acuerdo anterior ya no rige.
     await escribirAcuerdo(tarea.manager, id, SIN_ACUERDO);
     const nueva = { ...matricula, ...SIN_ACUERDO };
-    return this.cobroNuevo(tarea, cuerpo, nueva, undefined, PANTALLA_ANTERIOR);
+    return this.cobroNuevo(tarea, cuerpo, nueva, PANTALLA_ANTERIOR);
   }
 
-  /** `desde`: el día en que entró, si no es ahora. */
-  private async cobroNuevo(
-    tarea: Tarea,
-    cuerpo: Cuerpo,
-    matricula: MatriculaFila,
-    desde?: string,
-    falta = 'Anota cómo paga.',
-  ) {
+  private async cobroNuevo(tarea: Tarea, cuerpo: Cuerpo, matricula: MatriculaFila, falta = 'Anota cómo paga.') {
     const precio = matricula.precio_del_curso;
     if (precio === null) {
       const mensaje = 'Este curso no tiene precio. Pónselo antes de matricular; si es gratuito, escribe 0.';
       throw cuerpo.error('id_curso_version', mensaje, 'CURSO_SIN_PRECIO', UNPROCESSABLE_ENTITY);
     }
     const parte = cuerpo.parte('cobro') ?? cuerpo.falta('cobro', falta);
-    const base = await precioBase(tarea.manager, parte, precio, { id: matricula.id_curso_version, desde });
+    const base = await precioBase(tarea.manager, parte, precio, matricula.id);
     const acordado = await acordar(this.registro, this.reglas, tarea, parte, matricula, base.precio, base.parte);
     if (acordado.precio === 0) return null;
     const caja = await cajaDeQuienCobra(tarea, parte);

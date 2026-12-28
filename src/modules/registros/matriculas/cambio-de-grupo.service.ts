@@ -4,6 +4,7 @@ import { conflicto, hoyDe } from '../../cobros/cobros.comun';
 import { grupoDe } from '../dominio/grupo';
 import { RegistroService } from '../registro.service';
 import { tomarMatricula } from './acuerdo';
+import { salirDelGrupo } from './ingreso';
 import { cursoAbierto, lugar } from './lugar-en-curso';
 import { avisosDeHorario } from './otras-clases';
 
@@ -58,6 +59,7 @@ export class CambioDeGrupoService {
           throw cuerpo.error('id_curso_version', mensaje, 'YA_ESTUVO_EN_EL_GRUPO', 409);
         }
         const inscritos = await lugar(tarea, cuerpo, { idCurso, idEstudiante, estudiante, cupo: Number(curso.cupo) });
+        await salirDelGrupo(manager, id);
         await manager.query(
           `SELECT set_config('cpa.matricula_grupo', 'si', true), set_config('cpa.motivo', $1, true)`,
           [motivo],

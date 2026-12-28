@@ -1,4 +1,4 @@
-import { proporcional } from '../../registros/matriculas/proporcional';
+import { proporcionalDe } from '../../registros/matriculas/proporcional';
 import { aCentavos, aImporte } from '../dominio/dinero';
 import type { Db } from '../servicios/sesion-agenda.service';
 import { deudaDelCurso } from './deuda-del-curso';
@@ -35,7 +35,7 @@ export async function matriculasPorResolver(db: Db, idsCurso: string[]): Promise
   for (const { id, grupo } of cursos) {
     const deudas = await deudaDelCurso(db, id);
     const filas = (await db.query(
-      `SELECT i.id_inscripcion::text AS id_inscripcion, i.id_estudiante::text AS alumno, i.fecha_inscripcion::text AS desde,
+      `SELECT i.id_inscripcion::text AS id_inscripcion, i.id_estudiante::text AS alumno,
               CONCAT_WS(' ', p.nombres, p.apellidos) AS estudiante,
               -- Lo acordado al cobrarle, haya pagado o quedado debiendo.
               COALESCE(a.precio - a.descuento - a.por_autorizar, (
@@ -51,13 +51,11 @@ export async function matriculasPorResolver(db: Db, idsCurso: string[]): Promise
         WHERE i.id_curso_version = $1 AND i.estado = 'ACTIVA' AND LOWER(COALESCE(i.estado_registro, 'activo')) = 'activo'
         ORDER BY estudiante, i.id_inscripcion`,
       [id],
-    )) as Array<
-      Record<'id_inscripcion' | 'alumno' | 'desde' | 'estudiante' | 'precio', string> & { cobrado: string | null }
-    >;
-    for (const { id_inscripcion, alumno, desde, estudiante, precio, cobrado } of filas) {
-      const parte = await proporcional(db, id, desde);
-      // Sin clases canceladas al final ya las tuvo todas: no hay nada que resolver con él.
-      if (!parte) continue;
+    )) as Array<Record<'id_inscripcion' | 'alumno' | 'estudiante' | 'precio', string> & { cobrado: string | null }>;
+    for (const { id_inscripcion, alumno, estudiante, precio, cobrado } of filas) {
+      const { parte, cortado } = await proporcionalDe(db, id_inscripcion);
+      // Tuvo todas las que le tocaban: no hay nada que resolver con él.
+      if (!parte || !cortado) continue;
       const debe = deudas.get(alumno) ?? '0.00';
       const pagado = cobrado === null ? 0 : Math.max(aCentavos(cobrado) - aCentavos(debe), 0);
       // Su rebaja se conserva en la misma proporción.

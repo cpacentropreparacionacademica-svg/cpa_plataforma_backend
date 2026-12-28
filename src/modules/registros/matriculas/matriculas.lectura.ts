@@ -10,7 +10,7 @@ import { exigirId, hoyDe, noEncontrado, nombreDe } from '../../cobros/cobros.com
 import { grupoDe } from '../dominio/grupo';
 import { Fila } from '../registro.service';
 import { avisosDeHorario } from './otras-clases';
-import { proporcional } from './proporcional';
+import { proporcionalDe, proporcionalSiEntra } from './proporcional';
 import { suGrupo } from './su-grupo';
 
 const ESTADOS = [...['SIN_COBRO', 'POR_CONFIRMAR', 'OBSERVADA', 'CONFIRMADA', 'NO_CORRESPONDE', 'GRATUITA', 'ANULADA']];
@@ -90,7 +90,7 @@ export class MatriculasLectura {
     const data = {
       ...{ motivos, tiene_caja: tieneCaja, tiendas, saldo_a_favor: saldo as string },
       // Si el curso ya empezó, cuánto le corresponde; y sus otras clases a esa hora.
-      proporcional: curso && (await proporcional(db, curso)),
+      proporcional: curso && (await proporcionalSiEntra(db, curso)),
       avisos: curso && alumno ? await avisosDeHorario(db, curso, alumno) : [],
       ...{ rebaja_maxima_porcentaje: reglas.rebaja_maxima_porcentaje, puede_rebajar: puedeRebajar },
     };
@@ -133,8 +133,8 @@ export class MatriculasLectura {
     ])) as Fila[];
     if (!fila) throw noEncontrado('No se encontró la matrícula.');
     const data = presentar(await this.quien(idPersona), fila);
-    const suya = await proporcional(this.dataSource, String(fila.id_curso_version), String(fila.fecha));
-    return { success: true, message: 'Matrícula.', data: { ...data, proporcional: suya } };
+    const { parte } = await proporcionalDe(this.dataSource, String(fila.id));
+    return { success: true, message: 'Matrícula.', data: { ...data, proporcional: parte } };
   }
 
   private async quien(idPersona: string): Promise<Quien> {
