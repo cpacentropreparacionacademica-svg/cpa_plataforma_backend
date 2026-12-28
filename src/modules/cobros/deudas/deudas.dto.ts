@@ -10,6 +10,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
+import { CajaElegidaDto } from '../paquetes/salida-de-caja';
 
 export class AplicarDto {
   @EsId('Uno de los saldos no es válido.')
@@ -35,6 +36,16 @@ export class DevolverSaldoDto {
   @IsOptional()
   @IsBoolean({ message: 'Confirma si es otro o deja de enviarlo.' })
   es_otra?: boolean;
+
+  /** De qué caja sale el efectivo. Es esto o `fuera_de_caja`. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CajaElegidaDto)
+  caja?: CajaElegidaDto | null;
+
+  @IsOptional()
+  @EsMotivo('Escribe por qué no salió de una caja (de 3 a 200 letras).')
+  fuera_de_caja?: string | null;
 }
 
 /** Sin `aplicar`, el cobro cancela lo más antiguo. */

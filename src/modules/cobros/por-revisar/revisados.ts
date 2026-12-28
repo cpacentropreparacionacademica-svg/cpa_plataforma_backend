@@ -59,6 +59,17 @@ const CUANDO = {
       'COALESCE(g.motivo_anulacion, g.resuelto_motivo)',
     ),
   },
+  HORAS: {
+    pendiente: `h.estado = 'PROPUESTO'`,
+    revisado: `h.estado = 'APROBADO'`,
+    check: check('h.resuelto_por', 'h.resuelto_en'),
+    anulado: `h.estado IN ('RECHAZADO', 'ANULADO')`,
+    anulo: anulo(
+      'h.id_usuario_modificacion',
+      'h.fecha_modificacion',
+      'COALESCE(h.motivo_anulacion, h.resuelto_motivo)',
+    ),
+  },
   CIERRES: {
     pendiente: REQUIERE_REVISION,
     revisado: `c.estado = 'REVISADO' AND NOT ${REQUIERE_REVISION}`,

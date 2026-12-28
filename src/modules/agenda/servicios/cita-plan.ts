@@ -116,6 +116,10 @@ export function pasosDe(
   const { inicio, fin } = planDe(tocada);
   const correInicio = cambios.hora_inicio ? aMinutos(cambios.hora_inicio) - inicio : 0;
   const correFin = cambios.hora_fin ? aMinutos(cambios.hora_fin) - fin : 0;
+  // Quién entra y quién sale de la tocada. Las demás conservan lo que se cambió solo en ellas.
+  const estaban = presentes(tocada);
+  const entran = cambios.alumnos?.filter((id) => !estaban.includes(id)) ?? [];
+  const salen = cambios.alumnos ? estaban.filter((id) => !cambios.alumnos?.includes(id)) : [];
   return citas.map((antes) => {
     const previo = planDe(antes);
     return {
@@ -128,7 +132,7 @@ export function pasosDe(
         idTutor: cambios.id_tutor ?? previo.idTutor,
         idAula: cambios.id_aula ?? previo.idAula,
         idMateria: cambios.id_materia ?? previo.idMateria,
-        alumnos: cambios.alumnos ?? previo.alumnos,
+        alumnos: [...new Set([...previo.alumnos.filter((id) => !salen.includes(id)), ...entran])],
       },
     };
   });
@@ -145,9 +149,8 @@ const cambiaRecurso = ({ previo, plan }: Movimiento) =>
 /** ¿Son la misma materia, aunque sea otro tema? */
 export type MismaMateria = (a: string, b: string) => boolean;
 
-/** Precio nuevo si cambia fecha, duración, materia o tutor. Si no, cada quien conserva el suyo. */
+/** Precio nuevo si cambia la duración, la materia o el tutor. Solo de día u hora, cada quien conserva lo acordado. */
 export const cambiaPrecio = ({ previo, plan }: Movimiento, misma: MismaMateria) =>
-  previo.fecha !== plan.fecha ||
   previo.fin - previo.inicio !== plan.fin - plan.inicio ||
   !misma(previo.idMateria, plan.idMateria) ||
   previo.idTutor !== plan.idTutor;

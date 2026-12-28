@@ -14,7 +14,16 @@ import {
 } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
-export const TIPOS_RENGLON = ['DEUDA', 'CLASE', 'ANTICIPO', 'PAQUETE', 'PRODUCTO', 'CASTIGADA', 'CARGO'] as const;
+export const TIPOS_RENGLON = [
+  'DEUDA',
+  'POR_CONFIRMAR',
+  'CLASE',
+  'ANTICIPO',
+  'PAQUETE',
+  'PRODUCTO',
+  'CASTIGADA',
+  'CARGO',
+] as const;
 export type TipoRenglon = (typeof TIPOS_RENGLON)[number];
 /** `OTRO`: algo que no está en el catálogo. `ANTERIOR`: una deuda de antes del sistema, que no es un ingreso. */
 export const CLASES_CARGO = ['OTRO', 'ANTERIOR'] as const;
@@ -52,6 +61,11 @@ export class RenglonDto {
   @IsOptional()
   @EsId('Esa clase no es válida.')
   id_cita?: string;
+
+  /** De lo que quedó debiendo y contabilidad todavía no confirmó. */
+  @IsOptional()
+  @EsId('Eso que se paga no es válido.')
+  id_declaracion?: string;
 
   @IsOptional()
   @EsId('Ese paquete no es válido.')
@@ -173,6 +187,11 @@ export class AnularCobroPropioDto {
 
   @EsMotivo('Escribe el motivo (de 3 a 200 letras).')
   motivo!: string;
+
+  /** Lo pagado por QR queda a favor del alumno. */
+  @IsOptional()
+  @IsBoolean({ message: 'Di si lo pagado por QR queda a favor del alumno.' })
+  qr_a_favor?: boolean | null;
 }
 
 export class ObservarCobroDto {

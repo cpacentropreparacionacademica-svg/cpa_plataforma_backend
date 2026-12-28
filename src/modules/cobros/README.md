@@ -56,10 +56,17 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 - El check hace **un solo asiento** con la fecha del cobro (`dominio/asiento-cobro.ts`, la misma función de la vista previa y del recibo). Si ese mes ya cerró, lleva `fecha_contable`. Confirma también los paquetes, asienta las rebajas dentro del límite y descarga las existencias al costo de ese momento.
 - Un paquete, una rebaja o un anticipo de un cobro no se confirman, corrigen ni anulan aparte (`PAQUETE_DE_COBRO`, `REBAJA_DE_COBRO`).
 - El anticipo de una clase queda apartado para ella (`v_anticipo_de_clase`) y se propone al cerrarla. Si la clase se cancela, vuelve a su saldo a favor. Un cobro con varias clases o con un anticipo aparte es un solo dinero: lo de las otras clases se resta una vez por asiento.
+- El efectivo que se devuelve sale de una caja abierta (`caja`) o de ninguna, con su motivo (`fuera_de_caja`): `paquetes/salida-de-caja.ts`. Al devolver saldo siempre se dice. Al anular solo si el cobro es de otro día y lo anula otra persona: la caja de quien cobró ya se contó, y puede que ya no trabaje aquí. Si falta, 422 `ELIGE_LA_CAJA` con las que hay. Lo pagado por QR no sale de ningún cajón. No alcanza a las ventas de tienda anteriores al cobro único ni a lo que vuelve al anular una devolución: siguen en su caja original.
+- Un paquete no vence mientras falte cerrar una clase dada dentro de su plazo: 409 `CLASE_SIN_CERRAR`, que dice cuál.
+- Devolver lo que queda de un paquete usado (`horas-a-favor/`, `HF-`): se pide con motivo, otra persona da el check y las horas libres pasan, por lo que costaron, a saldo a favor. Si el paquete se debe, ese valor baja primero la deuda. Si las horas cambiaron antes del check, 409 `HORAS_CAMBIARON`. En el kardex es un `VENCIMIENTO` con ese documento, y se lee como `A_FAVOR`.
 - Si la clase o el alumno vuelven (deshacer, series, volver a poner, reprogramar, devolver una clase confirmada), la base reengancha solo lo que siga libre de su propio cobro y anota el resto en `anticipo_gastado`: vuelve a figurar por pagar. Lo de otro cobro queda como saldo libre, porque ese cobro se puede anular. No impide deshacer. Lo hacen los triggers `trg_vuelve_*` de `cita` y `cita_estudiante`, con el turno del alumno.
 - Si llegó menos efectivo se observa. Si llegó más, se explica y es sobrante.
 - Un QR que no llegó al banco (`en_banco: false`) no recibe el check: 409 `QR_NO_ESTA_EN_EL_BANCO`, y se observa. Es `false` solo cuando el extracto vigente cubre, sin huecos aunque sean varios seguidos, desde el día del pago hasta el último en que el banco pudo asentarlo: los `dias_ventana` de la cuenta, y al menos un día hábil (`esperaDelBanco`, con el calendario de la conciliación). Antes es `null` y no frena; si aparece, `true` siempre. `exigirEnBanco` lo exige en toda ruta que lleva un QR a los libros: cobros, clases (solas o varias), matrículas, paquetes y cobros directos. Si el pago se reparte entre varios días, se espera desde cada uno.
 - **Un paquete da derecho a horas, no es dinero.** Su venta va a la cuenta de paquetes del alumno, nunca a su saldo a favor, y el ingreso nace al consumirlas. `paquetes/cobertura.ts` reparte las horas libres entre todas sus clases pendientes, con las reglas de `reservas.service.ts`: una clase cubierta no se paga por adelantado (409 `CUBIERTA_POR_PAQUETE`) y una cubierta en parte, solo por lo que falta (`por_pagar`). Vale también si el paquete va en el mismo cobro, y mientras se observa: nadie usa esas horas, pero la clase tampoco se cobra otra vez. Los minutos van enteros: si hacen falta para el resto, valen el resto (`cuadrarAlumno`), así lo prometido en caja siempre se puede cerrar.
+- **Lo que quedó debiendo y nadie confirmó también se cobra.** La ficha lo trae en `por_confirmar` (clase, falta, cancelación tardía o matrícula) y el renglón es `POR_CONFIRMAR` con su `id_declaracion`. Entra como anticipo de esa clase o matrícula; al confirmarla, `pagado-en-caja.ts` lo pasa de «debe» a saldo a favor en otra versión, así que no queda deuda y saldo a la vez. Si se confirma por menos, el resto queda libre; por más, la diferencia es deuda. Antes hace falta el check del cobro (409 `COBRO_POR_REVISAR`). La bandeja lo muestra en `alumnos[].pagado_en_caja`, y el asiento propuesto ya lo cuenta.
+- `cobrado_por_revisar` trae lo ya cobrado sin check que no se ve en ninguna de sus clases (un anticipo suelto, o el de una clase cancelada o de la que salió), para no cobrarlo dos veces.
+- Quien se dio de baja (`activo: false`) sigue en caja mientras deba algo, tenga saldo o un cobro por revisar: se le cobra lo que debe y 422 `ALUMNO_DE_BAJA` si se le quiere vender o recibir algo más.
+- El comprobante de un QR tiene una sola llave (`conciliacion/texto.ts`): mayúsculas, letras y números, sin ceros a la izquierda. Es la misma al cobrar y al buscarlo en el banco. Solo ceros no identifica un pago: 400.
 - Con `total_visto`, un cobro cuyo total cambió no se registra (409 `TOTAL_CAMBIO`). No se da vuelto mientras algo queda debiendo.
 - Corregir guarda otra versión; no cambia alumno, fecha ni tienda. Solo corrige quien cobró, y nadie que lo registró o corrigió puede revisarlo.
 - Anular antes del check suelta todo. Después, revierte el asiento y con él la deuda, el saldo, el paquete, las existencias, el QR y la caja; hace falta `TRANSACCION.REVERT`. No se puede si el paquete ya se usó o el anticipo ya se gastó.
@@ -99,6 +106,8 @@ Un solo pago (efectivo, QR, saldo a favor) por varias cosas: deudas, clases por 
 
 Una sesión entra en la liquidación si se dictó: coordinación la marcó `Dictada`, o ya terminó y tiene al menos un alumno presente. Se paga por sus horas programadas, o las reales si se anotaron, con la tarifa del tutor en esa fecha (`liquidaciones/cursos-en-liquidacion.ts`). `vigente` impide pagarla dos veces, igual que a una clase.
 
+Lo que vale su hora queda fijo en `clase_curso_pago` al anotar la asistencia o marcarla dictada: cambiar después el pago del tutor no recalcula lo que ya dio. Si la clase pasa a otro tutor o a otra fecha, vale lo de ese tutor ese día.
+
 Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fechas, preparar responde `409 AJUSTES_EN_EL_PERIODO` hasta que se envía `confirma_ajustes: true`; una sesión ya pagada así se marca con `liquidaciones/cursos-pagados`.
 
 ## Reglas
@@ -116,7 +125,7 @@ Antes esas horas se sumaban como ajuste a mano. Si hay ajustes en las mismas fec
 - Los minutos se reservan al cerrar, con su costo ya fijado, y se consumen al confirmar. Vale la fecha de la clase y se usa primero el paquete que vence antes.
 - Una clase cerrada tiene su declaración o no se cierra (`trg_exigir_declaracion`). Las que se cerraron antes de activar los cobros quedan observadas y en «por regularizar», con lo que se había enviado, hasta que se reenvían (`v_clase_sin_declarar`). Si su mes ya estaba cerrado se reenvían igual y se asientan con otra fecha contable.
 - Todo se fecha el día en que la clase empezó de verdad; en una falta o cancelación, el programado.
-- Al tutor se le paga por segundos reales; solo se redondea el importe. La tarifa es la congelada en la cita.
+- Al tutor se le paga el tiempo programado de cada clase del calendario, en `segundos`; la que se anotó sin calendario, por su tiempo real. Solo se redondea el importe. La tarifa es la congelada en la cita.
 - Quien declaró no confirma, y nadie liquida lo suyo; aprobar y pagar la de otro sí puede hacerlo la misma persona. Tampoco anula su propio pago o recibo, ni devuelve su propia clase, aunque lo pida desde el libro diario.
 - Quien trabaja en el centro y también es alumno no cobra, confirma, anula, prorroga ni rebaja lo suyo (`exigirNoSerAlumno`).
 - La clave de idempotencia reconoce el reintento de un envío; `exigirSinRepetir`, dos envíos del mismo documento con claves distintas. Un paquete, un cobro o una devolución igual a uno vigente de hace menos de 5 minutos responde 409 `YA_EXISTE` con `field: es_otra`; si de verdad es otro, se reenvía con `es_otra: true`.
@@ -167,3 +176,38 @@ SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(x.importe), 0)::numeric(14,2) AS 
 ## Por confirmar con el contador
 
 Las cuentas con `por_confirmar` en `configuracion_cuenta_operativa` y la vigencia de los paquetes (`agenda_regla.vigencia_paquete_dias`). No se calcula ningún impuesto.
+
+## Cuando quien cobró ya no está
+
+- Su cobro observado lo corrige contabilidad, con motivo, y el check lo da una tercera persona.
+- Al corregir cuánto se cobró no sale dinero (`corregirEnCaja`): el cambio entra hoy en la caja de quien cobró, lo corrija quien lo corrija. Si ya no tiene caja, la diferencia queda sin caja y su último cierre no cambia.
+
+## Un cobro de un mes que ya cerró
+
+- Un cobro de caja o una matrícula se corrige igual y se asienta con fecha de un mes abierto.
+- Una clase no: el tutor no puede corregir la de un mes cerrado. Por eso no se observa, no se devuelve y no se revierte su asiento; si hace falta, dirección reabre el mes.
+
+## Lo pagado por QR al anular
+
+Con `qr_a_favor: true`, la parte por QR no se suelta: queda como anticipo del alumno en un cobro nuevo con el mismo comprobante, por revisar y sin caja (`pagos-qr/qr-a-favor.ts`). El banco no cambia. Desde ahí se usa, o se devuelve en efectivo y sale de una caja. Vale para un cobro, un paquete, un recibo y una matrícula. Hace falta un alumno.
+
+- Ese cobro dice de dónde viene (`viene_de`) y es solo ese QR: no se corrige a efectivo (422 `SOLO_QR`, y la base tampoco lo admite), porque no entraría a ninguna caja.
+- Su check lo da alguien que no haya registrado, corregido ni anulado ese pago antes, aunque se anule varias veces seguidas.
+- La llave de un QR la escribe la base, así que con ceros o sin ellos es el mismo pago para cualquier versión del servidor.
+
+## Horas de un paquete que pasan a favor
+
+Lo que costaron las horas libres se reparte en tres (`horas-a-favor/respaldo.ts`): baja primero lo que todavía debe por el paquete (`a_deuda`), lo rebajado o castigado no se devuelve (`perdonado`, contra la cuenta de paquetes vencidos) y solo lo que pagó queda a favor (`a_favor`).
+
+- Es dinero lo que entró con un cobro o un recibo, con check. Un ajuste a mano que bajó esa deuda cuenta como perdonado.
+- Con un cobro, una rebaja o un castigo de esa deuda sin resolver no se pide ni se aprueba: 409 `DEUDA_SIN_RESOLVER`. Si todo se perdonó: 409 `HORAS_SIN_PAGAR`. Se calcula otra vez al dar el check.
+- Mientras sigan a favor, lo que las respalda no se deshace por ninguna ruta: 409 `HORAS_YA_A_FAVOR`. Primero se revierte el documento `HF-`.
+- Antes de pedirlo, el paquete y cada `paquetes_vigentes[]` al cobrar traen ese reparto en `previsto`, o null si no se puede pasar. Solo informa: se vuelve a mirar al pedir y al dar el check.
+- Un castigo propuesto solo lo ve quien da el check. A los demás se les dice `{ tipo: 'CONTABILIDAD', id: null, numero: null }`.
+- Lo castigado de unas horas que ya entregó no se le vuelve a cobrar.
+
+## Reglas menores de caja
+
+- No se castiga a quien tiene dinero a su favor o lo dejó y espera el check: 409 `TIENE_SALDO_A_FAVOR`.
+- El precio escrito en cero se rechaza. En caja se cobra con la fecha de hoy; con otra, solo contabilidad.
+- Con una rebaja sin autorizar, Cobrar pide lo mismo que ve el tutor. Si se rechaza, la diferencia queda como deuda.

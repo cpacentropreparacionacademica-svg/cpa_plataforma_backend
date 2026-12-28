@@ -86,6 +86,14 @@ export function accionesDePaquete(sesion: SesionPaquetes, fila: PaqueteFila, enB
       ['CORREGIR', espera && fila.estado === 'OBSERVADO' && sesion.vende && (suyo || sesion.veTodos)],
       ['RETIRAR', espera && sinUso && sesion.vende && (suyo || sesion.veTodos)],
       ['PRORROGAR', vigente && ajeno && fila.vence !== null && sesion.confirma],
+      [
+        'PASAR_A_FAVOR',
+        vigente &&
+          ajeno &&
+          sesion.vende &&
+          !fila.horas_a_favor &&
+          fila.minutos > fila.reservados + fila.usados + fila.vencidos,
+      ],
       ['ANULAR', sinUso && ajeno && sesion.anula],
     ] as Array<[string, boolean]>
   )

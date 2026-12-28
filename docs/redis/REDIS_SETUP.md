@@ -25,7 +25,7 @@ Si `REDIS_URL` está vacío:
 - El backend arranca normalmente.
 - El rate limit usa fallback local en memoria.
 - Las sesiones se validan directamente contra PostgreSQL.
-- `/health` mostrará Redis como `enabled: false`.
+- `/health` responde 200 con `redis: "sin_usar"`.
 
 ## Comportamiento con Redis
 
@@ -60,4 +60,5 @@ Luego revisa:
 GET /health
 ```
 
-Debe responder `dependencies.redis.enabled=true` y `dependencies.redis.ok=true` si `REDIS_URL` está bien configurado.
+Debe responder `redis: "ok"` si `REDIS_URL` está bien configurado. Con `"caido"` la aplicación sigue atendiendo (200), con
+los límites en memoria: hay que revisarlo, pero no la saca de servicio.

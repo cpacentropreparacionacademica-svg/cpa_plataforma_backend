@@ -11,6 +11,7 @@ import { CastigosService } from '../castigos/castigos.service';
 import { conflicto, exigirClave, regla, separacion } from '../cobros.comun';
 import { ConfirmacionService } from '../declaraciones/confirmacion.service';
 import { DeclaracionesLectura } from '../declaraciones/declaraciones.lectura';
+import { HorasAFavorService } from '../horas-a-favor/horas-a-favor.service';
 import { PaquetesLectura } from '../paquetes/paquetes.lectura';
 import { RevisionPaquetesService } from '../paquetes/revision-paquetes.service';
 import { sesionDePaquetes } from '../paquetes/sesion-paquetes';
@@ -26,7 +27,8 @@ const TURNO: Record<TipoPorRevisar, number> = {
   MATRICULA: 4,
   CLASE: 5,
   CASTIGO: 6,
-  CIERRE_CAJA: 7,
+  HORAS_A_FAVOR: 7,
+  CIERRE_CAJA: 8,
 };
 
 /**
@@ -48,6 +50,7 @@ export class CheckService {
     private readonly lecturaRebajas: RebajaLectura,
     private readonly castigos: CastigosService,
     private readonly cierres: RevisionCierresService,
+    private readonly horas: HorasAFavorService,
   ) {}
 
   async revisar(
@@ -90,7 +93,7 @@ export class CheckService {
     if (tipo === 'CIERRE_CAJA') {
       this.exigir(sesion.revisaCajas, 'No tienes permiso para revisar cierres de caja.');
       // La diferencia no cambia: un cierre no se edita.
-      const { numero, diferencia } = await this.cierres.obtener(id);
+      const { numero, diferencia } = await this.cierres.obtener(id, idPersona);
       if (Number(diferencia)) {
         throw conflicto(
           'CIERRE_CON_DIFERENCIA',
@@ -108,6 +111,7 @@ export class CheckService {
     }
     this.exigir(sesion.revisa, 'No tienes permiso para revisar cobros.');
     if (tipo === 'REBAJA') return this.rebajas.revisar(sesion, id, { version_fila }, solicitud);
+    if (tipo === 'HORAS_A_FAVOR') return this.horas.aprobar(sesion, id, { version_fila }, solicitud);
     if (tipo === 'COBRO') return this.cobros.revisar(sesion, id, { version_fila }, solicitud);
     if (tipo === 'PAQUETE') {
       const { efectivo, qr } = await this.lecturaPaquetes.uno(this.dataSource, id);

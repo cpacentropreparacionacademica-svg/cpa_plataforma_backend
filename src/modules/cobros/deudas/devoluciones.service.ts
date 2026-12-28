@@ -19,6 +19,7 @@ import {
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { exigirSinRepetir } from '../posible-repetido';
+import { origenDelEfectivo } from '../paquetes/salida-de-caja';
 import type { DevolverSaldoDto } from './deudas.dto';
 import { conPartidas, elegirSaldoAFavor, exigirSaldoAFavor } from './saldo-a-favor';
 
@@ -78,11 +79,27 @@ export class DevolucionesService {
           idPersona,
         ),
       );
+      const origen = await origenDelEfectivo(manager, idPersona, cuerpo, { importe: aImporte(importe), fecha });
       const [{ id }] = (await manager.query(
-        `INSERT INTO contabilidad.devolucion_saldo (numero, id_estudiante, fecha, importe, motivo, id_transaccion, id_usuario_creador)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id_devolucion::text AS id`,
-        [numero, idEstudiante, fecha, aImporte(importe), cuerpo.motivo, transaccion.id_transaccion, idPersona],
+        `INSERT INTO contabilidad.devolucion_saldo (numero, id_estudiante, fecha, importe, motivo, id_transaccion, id_usuario_creador, motivo_sin_caja)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id_devolucion::text AS id`,
+        [
+          numero,
+          idEstudiante,
+          fecha,
+          aImporte(importe),
+          cuerpo.motivo,
+          transaccion.id_transaccion,
+          idPersona,
+          origen.motivo,
+        ],
       )) as Array<{ id: string }>;
+      if (origen.cajero) {
+        await manager.query(
+          `INSERT INTO contabilidad.caja_salida (id_transaccion, id_cajero, id_tienda, importe) VALUES ($1, $2, $3, $4)`,
+          [transaccion.id_transaccion, origen.cajero, origen.tienda, aImporte(importe)],
+        );
+      }
       await numerarAsientos(manager);
       return this.una(manager, id);
     });
@@ -93,10 +110,14 @@ export class DevolucionesService {
     const [devolucion] = (await db.query(
       `SELECT v.id_devolucion::text AS id, v.numero, json_build_object('id', v.id_estudiante::text, 'nombre', ${nombreDe('p')}) AS alumno,
               v.fecha::text, v.importe::text, v.motivo, ${nombreDe('q')} AS por, n.numero AS numero_asiento, v.id_transaccion::text AS id_asiento,
+              CASE WHEN s.id_cajero IS NOT NULL THEN json_build_object('id_cajero', s.id_cajero::text, 'cajero', ${nombreDe('k')},
+                'id_tienda', s.id_tienda::text, 'tienda', t.nombre) END AS caja, v.motivo_sin_caja AS fuera_de_caja,
               EXISTS (SELECT 1 FROM contabilidad.transaccion x WHERE x.id_transaccion_revertida = v.id_transaccion) AS anulada
          FROM contabilidad.devolucion_saldo v JOIN persona.persona p ON p.id_persona = v.id_estudiante
          LEFT JOIN persona.persona q ON q.id_persona = v.id_usuario_creador
          LEFT JOIN contabilidad.asiento_numero n USING (id_transaccion)
+         LEFT JOIN contabilidad.caja_salida s ON s.id_transaccion = v.id_transaccion
+         LEFT JOIN persona.persona k ON k.id_persona = s.id_cajero LEFT JOIN infraestructura.tienda t ON t.id_tienda = s.id_tienda
         WHERE v.id_devolucion = $1`,
       [exigirId(id, que)],
     )) as Array<Fila & { alumno: { id: string }; id_asiento: string }>;

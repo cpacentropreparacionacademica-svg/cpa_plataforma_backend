@@ -41,7 +41,7 @@ export function lineasDeCobro(cobro: CobroPorAsentar): LineaAsiento[] {
     ...renglones.map(({ debe = 0 }): [Concepto, string | null, number, number] => ['CXC_ALUMNO', alumno, debe, 0]),
     ['DESCUENTO', null, cobro.rebajas, 0],
     ['CXC_ALUMNO', alumno, 0, suma(de('DEUDA')) + cobro.rebajas],
-    ...de('CLASE', 'ANTICIPO').map(({ importe }): [Concepto, string | null, number, number] => [
+    ...de('CLASE', 'POR_CONFIRMAR', 'ANTICIPO').map(({ importe }): [Concepto, string | null, number, number] => [
       'SALDO_A_FAVOR',
       alumno,
       0,

@@ -355,7 +355,9 @@ describe('Lo que ve un cajero', () => {
       id: s.a,
       nombre,
       codigo,
+      activo: true,
       debe: '105.00',
+      por_confirmar: '0.00',
       a_favor: '0.00',
     });
     const ver = (ruta: string, usuario = s.cajero) => s.e.llamar('get', ruta, undefined, { usuario });

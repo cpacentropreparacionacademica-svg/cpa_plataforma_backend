@@ -12,6 +12,7 @@ import { cargo } from './cargo';
 import type { ClaseCargo, RenglonDto, TipoRenglon } from './cobro.dto';
 import { LimiteDeRebaja } from './limite-de-rebaja';
 import { exigirPorPagar, renglonDeClase } from './renglon-clase';
+import { renglonPorConfirmar } from './renglon-por-confirmar';
 
 /** Un renglón ya comprobado contra la base. Importes en centavos. */
 export interface Renglon {
@@ -21,6 +22,7 @@ export interface Renglon {
   id_partida?: string;
   rebaja?: { importe: number; motivo: string; sobreElLimite: boolean };
   id_cita?: string;
+  id_declaracion?: string;
   paquete?: ProductoPaquete & { vence: string | null };
   /** El que este cobro ya había vendido: al corregir se conserva. */
   id_paquete_alumno?: string;
@@ -57,13 +59,15 @@ export interface PaqueteDelCobro {
   numero: string;
 }
 
-const UNICO: Partial<Record<TipoRenglon, 'id_partida' | 'id_cita' | 'id_castigo'>> = {
+const UNICO: Partial<Record<TipoRenglon, 'id_partida' | 'id_declaracion' | 'id_cita' | 'id_castigo'>> = {
   DEUDA: 'id_partida',
+  POR_CONFIRMAR: 'id_declaracion',
   CLASE: 'id_cita',
   CASTIGADA: 'id_castigo',
 };
 const CAMPOS: Record<TipoRenglon, string[]> = {
   DEUDA: ['id_partida', 'importe', 'rebaja'],
+  POR_CONFIRMAR: ['id_declaracion', 'importe'],
   CLASE: ['id_cita', 'importe'],
   ANTICIPO: ['importe'],
   PAQUETE: ['id_paquete'],
@@ -144,6 +148,7 @@ export class CobroRenglonesService {
     if (pedido.tipo === 'CARGO') return cargo(pedido, importe, contexto.fecha, index);
     if (pedido.tipo === 'DEUDA') return this.deuda(db, pedido, importe, contexto, index);
     if (pedido.tipo === 'CLASE') return renglonDeClase(db, pedido, importe, contexto.alumno, index);
+    if (pedido.tipo === 'POR_CONFIRMAR') return renglonPorConfirmar(db, pedido, importe, contexto.alumno ?? '', index);
     return this.castigada(db, pedido, importe, contexto, index);
   }
 
@@ -168,6 +173,10 @@ export class CobroRenglonesService {
   ): Promise<Renglon> {
     const bien = bienes.get(Number(id_bien)) as BienVendible;
     const precioLista = Math.round(bien.precioReferencia * 100);
+    if (escrito && !aCentavos(escrito)) {
+      const mensaje = `${bien.nombre} no se puede cobrar a Bs 0.00: escribe su precio o deja el del catálogo.`;
+      throw regla('REGLA_NO_CUMPLIDA', 'precio', mensaje, index);
+    }
     const precio = aCentavos(escrito) || precioLista;
     if (!precio) throw falta('precio', `${bien.nombre} no tiene precio en el catálogo: escríbelo.`, index);
     const importe = importeDe(cantidad, precio);
@@ -243,7 +252,8 @@ export class CobroRenglonesService {
     const [castigo] = (await db.query(
       `SELECT g.numero, g.fecha::text, (g.importe - COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r
                 JOIN contabilidad.cobro_caja c USING (id_cobro, version)
-               WHERE r.id_castigo = g.id_castigo AND c.estado <> 'ANULADO' AND c.numero <> contabilidad.fn_documento_en_curso()), 0))::numeric(12,2)::text AS saldo
+               WHERE r.id_castigo = g.id_castigo AND c.estado <> 'ANULADO' AND c.numero <> contabilidad.fn_documento_en_curso()), 0)
+              - contabilidad.fn_castigo_entregado(g.id_castigo))::numeric(12,2)::text AS saldo
          FROM contabilidad.castigo_deuda g WHERE g.id_castigo = $1 AND g.id_estudiante = $2 AND g.estado = 'APROBADO'`,
       [id_castigo, alumno],
     )) as Array<{ numero: string; fecha: string; saldo: string }>;

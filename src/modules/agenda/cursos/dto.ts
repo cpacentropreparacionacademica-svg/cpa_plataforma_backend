@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDefined,
   IsIn,
   IsInt,
@@ -64,6 +65,20 @@ export class CambiarSesionDto {
   @ArrayMaxSize(300, { message: 'Hay demasiadas fechas para saltar.' })
   @EsFecha('Una de las fechas que se saltan no es válida.', { each: true })
   saltar?: string[];
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' && !value.trim() ? null : value))
+  @EsMotivo('El motivo debe tener de 3 a 200 letras.')
+  motivo?: string | null;
+}
+
+export class TutorEstuvoDto {
+  @IsInt({ message: 'Falta la versión de la clase que estabas viendo.' })
+  version!: number;
+
+  /** `false`: no estuvo y no se le paga; pide `motivo`. */
+  @IsBoolean({ message: 'Indica si el tutor estuvo.' })
+  estuvo!: boolean;
 
   @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' && !value.trim() ? null : value))

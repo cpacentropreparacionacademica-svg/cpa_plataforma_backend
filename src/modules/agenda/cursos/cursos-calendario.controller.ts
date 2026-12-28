@@ -12,10 +12,11 @@ import { cuerpo } from '../dto/cuerpo.pipe';
 import { SesionAgendaService } from '../servicios/sesion-agenda.service';
 import { AsistenciaDeSesionService } from './asistencia-de-sesion.service';
 import { CambiarSesionesService } from './cambiar-sesiones.service';
-import { CambiarSesionDto, CancelarSesionDto } from './dto';
+import { CambiarSesionDto, CancelarSesionDto, TutorEstuvoDto } from './dto';
 import { GrupoSiguienteService } from './grupo-siguiente.service';
 import { RepetirCursoService } from './repetir-curso.service';
 import { SesionCursoLectura } from './sesion-curso.lectura';
+import { TutorEstuvoService } from './tutor-estuvo.service';
 
 const CAMBIAR = 'SERVICIOS_EDUCATIVOS.CLASE_CURSO.UPDATE';
 
@@ -32,6 +33,7 @@ export class CursosCalendarioController {
     private readonly cambios: CambiarSesionesService,
     private readonly repeticiones: RepetirCursoService,
     private readonly siguientes: GrupoSiguienteService,
+    private readonly presencia: TutorEstuvoService,
   ) {}
 
   @Get('tutor/cursos/sesiones/:id')
@@ -89,6 +91,25 @@ export class CursosCalendarioController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.cambios.cancelar(await this.sesiones.deAgenda(user), id, datos, solicitud);
+  }
+
+  /** No vino ningún alumno: falta decir si el tutor estuvo, para pagarle. */
+  @Get('agenda/cursos/sin-alumnos')
+  @RequirePermission(CAMBIAR)
+  async sinAlumnos(@Req() { user }: Request) {
+    return this.presencia.pendientes(await this.sesiones.deAgenda(user));
+  }
+
+  @Post('agenda/cursos/sesiones/:id/tutor-estuvo')
+  @HttpCode(200)
+  @RequirePermission(CAMBIAR)
+  async tutorEstuvo(
+    @Req() { user }: Request,
+    @Param('id') id: string,
+    @Body(cuerpo(TutorEstuvoDto)) datos: Readonly<TutorEstuvoDto>,
+    @Idempotente() solicitud: SolicitudIdempotente,
+  ) {
+    return this.presencia.anotar(await this.sesiones.deAgenda(user), id, datos, solicitud);
   }
 
   @Get('agenda/cursos/por-terminar')

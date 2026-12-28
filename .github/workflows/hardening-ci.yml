@@ -95,7 +95,7 @@ jobs:
       - name: Every test file belongs to exactly one shard
         run: |
           yarn jest --listTests 2>/dev/null | grep '\.spec\.ts$' | sort > "$RUNNER_TEMP/todas.txt"
-          for i in 1 2 3; do yarn jest --listTests --shard="$i/3" 2>/dev/null | grep '\.spec\.ts$'; done | sort > "$RUNNER_TEMP/repartidas.txt"
+          for i in 1 2 3 4; do yarn jest --listTests --shard="$i/4" 2>/dev/null | grep '\.spec\.ts$'; done | sort > "$RUNNER_TEMP/repartidas.txt"
           test -s "$RUNNER_TEMP/todas.txt"
           diff "$RUNNER_TEMP/todas.txt" "$RUNNER_TEMP/repartidas.txt"
           echo "Archivos de prueba: $(wc -l < "$RUNNER_TEMP/todas.txt")"
@@ -107,13 +107,13 @@ jobs:
         run: yarn audit:dependencies
 
   tests:
-    name: Tests ${{ matrix.shard }} of 3
+    name: Tests ${{ matrix.shard }} of 4
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: postgres:17-alpine
@@ -169,7 +169,7 @@ jobs:
         run: yarn db:startup
 
       - name: Unit and integration tests
-        run: yarn test:ci --coverage --shard=${{ matrix.shard }}/3
+        run: yarn test:ci --coverage --shard=${{ matrix.shard }}/4
 
   quality:
     name: Build, test and dependency gate

@@ -129,8 +129,6 @@ it('una deuda sin check no se castiga ni se cobra, y su estado de cuenta la mues
     `SELECT id_partida::text AS id FROM contabilidad.partida_abierta WHERE id_estudiante = $1 AND entidad_tipo = 'ESTUDIANTE_CXC'`,
     [s.b],
   );
-  const partidas = [{ id_partida: id, importe: '80.01' }];
-  expect((await s.conta('castigos', { id_estudiante: s.b, partidas, motivo: 'No paga' })).status).toBe(422);
   const hoja = await s.leer(`deudas/${s.b}/estado-de-cuenta`);
   expect(hoja).toMatchObject({
     debe: '80.00',
@@ -140,6 +138,10 @@ it('una deuda sin check no se castiga ni se cobra, y su estado de cuenta la mues
     hasta: '2027-03-01',
     desde: null,
   });
+  const devuelve = { importe: '25.00', motivo: 'Lo pidió', fuera_de_caja: 'Lo entregó dirección' };
+  expect((await s.conta(`deudas/${s.b}/devoluciones`, devuelve)).status).toBe(201);
+  const partidas = [{ id_partida: id, importe: '80.01' }];
+  expect((await s.conta('castigos', { id_estudiante: s.b, partidas, motivo: 'No paga' })).status).toBe(422);
 });
 
 it('el estado de cuenta entre dos fechas parte del saldo anterior y suma lo que pasó', async () => {
@@ -215,15 +217,16 @@ it('la hoja de la familia se entiende sin conocer el sistema y no lleva motivos 
   await cobrar({ renglones: llevado, debe: '565.00', observacion: SECRETO });
   const rebaja = { importe: '5.00', motivo: SECRETO };
   await cobrar({ renglones: [{ tipo: 'DEUDA', id_partida, importe: '30.00', rebaja }], efectivo: '30.00' });
+  // Antes del anticipo: a quien tiene dinero a su favor no se le castiga.
+  const partidas = [{ id_partida, importe: '4.00' }];
+  const castigo = await s.contaOk('castigos', { id_estudiante: s.a, partidas, motivo: SECRETO });
+  await s.contaOk(`castigos/${castigo.id}/aprobar`, {}, s.direccion);
   await cobrar({ renglones: [{ tipo: 'ANTICIPO', importe: '50.00' }], efectivo: '50.00' });
   await s.contaOk(`deudas/${s.a}/cobros`, { efectivo: '0.00', saldo_a_favor: '10.00', observacion: SECRETO });
   const anulado = await cobrar({ renglones: [{ tipo: 'DEUDA', id_partida, importe: '7.00' }], efectivo: '7.00' });
   await s.contaOk(`cobros/${anulado.id}/anular`, { motivo: SECRETO });
   const sola = (await s.caja('rebajas', { id_partida, importe: '3.00', motivo: SECRETO })).body.data;
   await s.contaOk(`rebajas/${sola.id}/revisar`, { version_fila: sola.version_fila });
-  const partidas = [{ id_partida, importe: '4.00' }];
-  const castigo = await s.contaOk('castigos', { id_estudiante: s.a, partidas, motivo: SECRETO });
-  await s.contaOk(`castigos/${castigo.id}/aprobar`, {}, s.direccion);
   await s.contaOk(`deudas/${s.a}/gestiones`, { medio: 'LLAMADA', resultado: 'RECLAMA', nota: SECRETO });
   // Y una que todavía espera el check.
   const renglones = [{ ...ANTERIOR, importe: '15.00', fecha_origen: '2026-11-05' }];

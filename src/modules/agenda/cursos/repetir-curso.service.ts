@@ -100,7 +100,7 @@ export class RepetirCursoService {
   private async planear(db: Db, ahora: string, idCurso: string, datos: unknown, bloquear: boolean): Promise<Plan> {
     const cuerpo = Cuerpo.de(datos);
     const curso = /^[1-9]\d{0,17}$/.test(idCurso) ? await leerCurso(db, idCurso, bloquear) : undefined;
-    if (!curso) throw noEncontrado('Ese curso ya no está disponible.');
+    if (!curso?.activo) throw noEncontrado('Ese curso ya no está disponible.');
     const version =
       cuerpo.entero('version', 1, 1e9) ?? cuerpo.falta('version', 'Falta la versión del curso que estabas viendo.');
     const sesiones = await leerSesiones(db, curso.id, bloquear);

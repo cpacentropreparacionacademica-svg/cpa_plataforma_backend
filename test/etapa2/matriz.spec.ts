@@ -116,6 +116,8 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post caja/cierres', ['DIRECCION', 'ADMINISTRACION', 'CAJERO']],
   ['get cierres-caja', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post cierres-caja/1/revisar', ['CONTADOR']],
+  // Quién puede de verdad lo exige el servicio: contabilidad o dirección.
+  ['post cierres-caja/cerrar', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['get cierres-caja/sin-cerrar', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post cierres-caja/1/reabrir', ['DIRECCION']],
   ['get contabilidad/transaccion', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],

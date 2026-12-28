@@ -273,6 +273,22 @@ describe('Compras, deudas y sueldos anotados por dos personas', () => {
     expect(await pedir('compra', compra('99999999999999'))).toEqual([400, 'DATO_INVALIDO', 'costo_total']);
   });
 
+  it('una cuota que sí se guardó y se reenvía después de recargar no se registra otra vez', async () => {
+    const { id_proveedor } = (await enviar('proveedor', { nombre: unico('Banco') })).body.data;
+    const deuda = { motivo: 'PRESTAMO', medio: 'BANCO', id_proveedor, monto: '1000', plazo_meses: 10 };
+    const { id_deuda } = (await enviar('deuda', deuda, 'CONTADOR')).body.data;
+    const clave = randomUUID();
+    const pagar = (cuotas_vistas: number, capital = '100') =>
+      enviar(`deuda/${id_deuda}/cuota`, { capital, medio: 'BANCO', cuotas_vistas }, 'CONTADOR', clave);
+    const primera = await pagar(0);
+    expect(primera.status).toBe(201);
+    const otra = await pagar(1);
+    expect([otra.status, otra.body.data]).toEqual([201, primera.body.data]);
+    expect((await pagar(1, '200')).body.error.code).toBe('IDEMPOTENCIA_CONTENIDO_DISTINTO');
+    const [{ cuotas }] = await e.sql(`SELECT cuotas FROM deuda.v_deuda_saldo WHERE id_deuda = $1`, [id_deuda]);
+    expect(Number(cuotas)).toBe(1);
+  });
+
   it('la misma deuda y la misma cuota se avisan; ninguna cuota es de antes de la deuda', async () => {
     const { id_proveedor } = (await enviar('proveedor', { nombre: unico('Banco') })).body.data;
     const deuda = { motivo: 'PRESTAMO', medio: 'BANCO', id_proveedor, monto: '1000', plazo_meses: 10 };

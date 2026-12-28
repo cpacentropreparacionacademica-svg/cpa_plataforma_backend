@@ -31,7 +31,7 @@ function azar(semilla: number) {
   };
 }
 
-const COBRO = `SELECT id_cobro::text AS id, id_estudiante::text AS alumno, id_usuario_creador::int AS quien, version_registro AS version_fila
+const COBRO = `SELECT id_cobro::text AS id, id_estudiante::text AS alumno, id_usuario_creador::int AS quien, version_registro AS version_fila, qr > 0 AND id_estudiante IS NOT NULL AS por_qr
   FROM contabilidad.cobro_caja`;
 const DECLARACION = `SELECT id_declaracion::text AS id FROM contabilidad.declaracion_cobro`;
 const DEUDA = `SELECT id_partida::text AS id, id_estudiante::text AS alumno,
@@ -100,6 +100,14 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       expect(falta >= 0 && falta <= cts(precio)).toBe(true);
       if (falta && entero(0, 1)) {
         renglones.push({ tipo: 'CLASE', id_cita, importe: bs(entero(0, 1) ? falta : entero(1, falta)) });
+      }
+    }
+    for (const { id, por_pagar, debe } of vista.por_confirmar) {
+      const falta = cts(por_pagar);
+      expect(falta >= 0 && falta <= cts(debe)).toBe(true);
+      if (falta && entero(0, 1)) {
+        const importe = bs(entero(0, 1) ? falta : entero(1, falta));
+        renglones.push({ tipo: 'POR_CONFIRMAR', id_declaracion: id, importe });
       }
     }
     for (const { id, saldo } of vista.castigadas) {
@@ -274,15 +282,125 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       async () => {
         const cobro = await alguno(`${COBRO} WHERE estado IN ('POR_REVISAR', 'OBSERVADO')`);
         if (!cobro) return;
-        const { id, version_fila, quien } = cobro;
-        anotar('anular propio', await s.caja(`cobros/${id}/anular`, { motivo, version_fila }, quien));
+        const { id, version_fila, quien, por_qr } = cobro;
+        const cuerpo = { motivo, version_fila, ...(por_qr && entero(0, 2) && { qr_a_favor: true }) };
+        anotar('anular propio', await s.caja(`cobros/${id}/anular`, cuerpo, quien));
       },
     ],
     [
       2,
       async () => {
-        const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'`);
-        if (cobro) anotar('anular', await s.conta(`cobros/${cobro.id}/anular`, { motivo }, otro(cobro.quien)));
+        const aFavor = !entero(0, 1);
+        const suelto = ` AND id_estudiante IS NOT NULL AND qr > 0`;
+        const cobro = await alguno(`${COBRO} WHERE estado = 'REVISADO'${aFavor ? suelto : ''}`);
+        const cuerpo = { motivo, ...(aFavor && { qr_a_favor: true }) };
+        const que = cuerpo.qr_a_favor ? 'anular y dejar el QR a favor' : 'anular';
+        if (cobro) anotar(que, await s.contaConCaja(`cobros/${cobro.id}/anular`, cuerpo, otro(cobro.quien)));
+      },
+    ],
+    [
+      2,
+      async () => {
+        // Se fue quien lo cobró: lo corrige contabilidad. Después vuelve, para seguir cobrando.
+        const cobro = await alguno(
+          `${COBRO} WHERE estado = 'OBSERVADO' AND id_estudiante IS NOT NULL AND id_usuario_creador IN (${s.cajero}, ${s.cajero2})`,
+        );
+        const cuerpo = cobro && (await cobroPara(cobro.alumno, cobro.quien));
+        if (!cuerpo) return;
+        const pasa = (estado: string) =>
+          s.e.sql(`UPDATE persona.persona_usuario SET estado_registro = $2 WHERE id_persona = $1`, [
+            cobro.quien,
+            estado,
+          ]);
+        await pasa('Inactivo');
+        const { id, version_fila } = cobro;
+        const corrige = { ...cuerpo, motivo, version_fila };
+        anotar('corregir lo de quien se fue', await s.caja(`cobros/${id}/corregir`, corrige, s.contador));
+        await pasa('Activo');
+      },
+    ],
+    [
+      3,
+      async () => {
+        const paquete = await alguno(
+          `SELECT id_paquete_alumno::text AS id FROM contabilidad.paquete_alumno WHERE estado NOT IN ('ANULADO', 'POR_CONFIRMAR', 'OBSERVADO')`,
+        );
+        if (!paquete) return;
+        anotar('pedir horas a favor', await s.conta('horas-a-favor', { id_paquete: paquete.id, motivo }));
+      },
+    ],
+    [
+      3,
+      // De punta a punta: se paga, se rebaja o se castiga lo que debe por un paquete, y se entregan sus horas.
+      async () => {
+        const deuda = await alguno(
+          `SELECT q.id_paquete_alumno::text AS id, q.id_estudiante::text AS alumno, d.id_partida::text,
+                  ((d.saldo - contabilidad.fn_apartado_partida(d.id_partida)) * 100)::int AS libre
+             FROM contabilidad.paquete_alumno q CROSS JOIN LATERAL contabilidad.fn_deuda_de_paquete(q.id_paquete_alumno) d
+            WHERE q.estado = 'VIGENTE' AND d.saldo > contabilidad.fn_apartado_partida(d.id_partida)`,
+        );
+        if (!deuda) return;
+        const { id, alumno, id_partida } = deuda;
+        const importe = bs(entero(0, 1) ? deuda.libre : entero(1, deuda.libre));
+        const como = entero(0, 2);
+        if (como === 0) {
+          const renglones = [{ tipo: 'DEUDA', id_partida, importe }];
+          const cuerpo = { id_estudiante: alumno, renglones, efectivo: importe, es_otra: true };
+          const cobro = anotar('pagar un paquete', await s.cobrar(cuerpo));
+          if (cobro && entero(0, 3)) anotar('revisar su pago', await s.revisar(cobro.id));
+        } else if (como === 1) {
+          const rebaja = anotar('rebajar un paquete', await s.caja('rebajas', { id_partida, importe, motivo }));
+          if (rebaja?.estado === 'POR_AUTORIZAR') {
+            anotar(
+              'autorizar su rebaja',
+              await s.conta(`rebajas/${rebaja.id}/aprobar`, { version_fila: rebaja.version_fila }, s.direccion),
+            );
+          }
+          if (rebaja) {
+            const { version_fila } = await s.leer(`rebajas/${rebaja.id}`);
+            anotar('revisar su rebaja', await s.conta(`rebajas/${rebaja.id}/revisar`, { version_fila }));
+          }
+        } else {
+          const cuerpo = { id_estudiante: alumno, partidas: [{ id_partida, importe }], motivo };
+          const castigo = anotar('castigar un paquete', await s.conta('castigos', cuerpo));
+          if (castigo) anotar('aprobar su castigo', await s.conta(`castigos/${castigo.id}/aprobar`, {}, s.direccion));
+        }
+        const { previsto } = await s.leer(`paquetes/${id}`);
+        const pedida = await s.conta('horas-a-favor', { id_paquete: id, motivo });
+        const horas = anotar('entregar sus horas', pedida);
+        const pendientes = pedida.body.error?.pendientes;
+        expect(horas ? horas.previsto : (pendientes ?? null)).toEqual(pendientes ? previsto.pendientes : previsto);
+        if (!horas) return;
+        const cuerpo = { version_fila: horas.version_fila };
+        anotar('aprobar su entrega', await s.conta(`horas-a-favor/${horas.id}/aprobar`, cuerpo, s.contador2));
+      },
+    ],
+    [
+      2,
+      // Deshacer el cobro, la rebaja o el castigo con el que contaron unas horas que ya pasaron a favor.
+      async () => {
+        const respaldo = await alguno(
+          `SELECT DISTINCT a.id_transaccion::text AS id FROM contabilidad.horas_a_favor h
+             CROSS JOIN LATERAL contabilidad.fn_deuda_de_paquete(h.id_paquete_alumno) d JOIN contabilidad.partida_aplicacion a USING (id_partida)
+            WHERE h.estado = 'APROBADO' AND a.importe > 0 AND a.id_transaccion <> h.id_transaccion
+              AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = a.id_transaccion)`,
+        );
+        if (!respaldo) return;
+        const ruta = `transaccion/${respaldo.id}/revert`;
+        anotar('deshacer lo que respalda', await s.contaConCaja(ruta, { motivo }, s.contador2));
+      },
+    ],
+    [
+      2,
+      async () => {
+        const horas = await alguno(
+          `SELECT id_horas_a_favor::text AS id FROM contabilidad.horas_a_favor WHERE estado = 'PROPUESTO'`,
+        );
+        if (!horas) return;
+        const { version_fila } = await s.leer(`horas-a-favor/${horas.id}`);
+        const paso = entero(0, 3) ? 'aprobar' : 'rechazar';
+        const cuerpo = paso === 'aprobar' ? { version_fila } : { version_fila, motivo };
+        anotar(`${paso} horas a favor`, await s.conta(`horas-a-favor/${horas.id}/${paso}`, cuerpo, s.contador2));
       },
     ],
     [
@@ -303,7 +421,12 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       4,
       async () => {
         const clase = await alguno(`${DECLARACION} WHERE estado = 'POR_CONFIRMAR'`);
-        if (clase) anotar('confirmar clase', await s.confirmar(await s.leer(`declaraciones/${clase.id}`)));
+        if (!clase) return;
+        const antes = await s.leer(`declaraciones/${clase.id}`);
+        const hecha = anotar('confirmar clase', await s.confirmar(antes));
+        // Solo queda como deuda lo que nadie había pagado en caja.
+        const falta = (filas: Fila[]) => filas.map((a) => cts(a.debe) - cts(a.pagado_en_caja));
+        if (hecha) expect(falta(hecha.alumnos)).toEqual(falta(antes.alumnos));
       },
     ],
     [
@@ -387,7 +510,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         );
         // Lo propuso el otro contador.
         if (castigo)
-          anotar('anular castigo', await s.conta(`transaccion/${castigo.id}/revert`, { motivo }, s.contador2));
+          anotar('anular castigo', await s.contaConCaja(`transaccion/${castigo.id}/revert`, { motivo }, s.contador2));
       },
     ],
     [
@@ -409,7 +532,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         const libre = cts((await s.leer(`deudas/${alumno}`)).saldo_a_favor.disponible);
         if (libre <= 0) return;
         const cuerpo = { importe: bs(entero(1, libre)), motivo, es_otra: true };
-        anotar('devolver saldo', await s.conta(`deudas/${alumno}/devoluciones`, cuerpo));
+        anotar('devolver saldo', await s.contaConCaja(`deudas/${alumno}/devoluciones`, cuerpo));
       },
     ],
     [
@@ -423,7 +546,9 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     [
       1,
       async () => {
-        const paquete = { minutos: 120, precio: '45.00', efectivo: '45.00', es_otra: true };
+        const debe = entero(0, 1) ? 0 : entero(1, 4500);
+        const pago = { efectivo: bs(4500 - debe), ...(debe && { debe: bs(debe) }) };
+        const paquete = { minutos: 120, precio: '45.00', ...pago, es_otra: true };
         const cuerpo = { id_estudiante: uno(alumnos), ...paquete };
         const vendido = anotar('paquete aparte', await s.conta('paquetes', cuerpo, s.contador2));
         if (vendido) anotar('confirmar paquete', await s.confirmarPaquete(vendido));
@@ -463,6 +588,10 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       (id) => `transaccion/${id}/revert`,
     ],
     [
+      `SELECT id_transaccion::text AS id FROM contabilidad.horas_a_favor WHERE estado = 'APROBADO'`,
+      (id) => `transaccion/${id}/revert`,
+    ],
+    [
       `SELECT id_paquete_alumno::text AS id FROM contabilidad.paquete_alumno WHERE estado <> 'ANULADO' AND id_cobro IS NULL`,
       (id) => `paquetes/${id}/anular`,
     ],
@@ -480,9 +609,9 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       for (const [consulta, ruta] of DESHACER) {
         for (const { id } of await s.e.sql(consulta)) {
           // Lo de un contador lo deshace el otro.
-          let respuesta = await s.conta(ruta(id), { motivo });
+          let respuesta = await s.contaConCaja(ruta(id), { motivo });
           if (respuesta.body.error?.code === 'SEPARACION_DE_FUNCIONES') {
-            respuesta = await s.conta(ruta(id), { motivo }, s.contador2);
+            respuesta = await s.contaConCaja(ruta(id), { motivo }, s.contador2);
           }
           if (!anotar(`deshacer ${ruta('').split('/')[0]}`, respuesta)) quedan.push([ruta(id), respuesta.body.error]);
         }
@@ -500,8 +629,8 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       'cada paquete': `SELECT numero FROM contabilidad.paquete_alumno WHERE estado <> 'ANULADO'`,
       'cada producto': `SELECT id_bien, cantidad_disponible, valor_total FROM inventario.v_stock_bien
         WHERE id_bien IN (${bienes.join()}) AND (cantidad_disponible <> 40 OR valor_total <> 200)`,
-      'cada caja': `SELECT cajero, SUM(efectivo) FROM contabilidad.v_movimiento_caja WHERE cajero IN (${[s.cajero, s.cajero2].join()})
-        GROUP BY 1 HAVING SUM(efectivo) <> 0 OR SUM(qr) <> 0`,
+      // De una caja a otra puede pasar dinero: quien entrega lo devuelto dice de cuál sale.
+      'entre todas las cajas': `SELECT SUM(efectivo) AS efectivo, SUM(qr) AS qr FROM contabilidad.v_movimiento_caja HAVING SUM(efectivo) <> 0 OR SUM(qr) <> 0`,
       'cada deuda y cada saldo': `SELECT * FROM contabilidad.partida_abierta WHERE saldo <> 0 AND id_estudiante IN (${s.alumnos.join()})`,
     };
     for (const [que, consulta] of Object.entries(enCero)) expect([que, await s.e.sql(consulta)]).toEqual([que, []]);

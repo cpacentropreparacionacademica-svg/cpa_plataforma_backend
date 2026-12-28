@@ -5,6 +5,7 @@ import { parametro } from '../../agenda/agenda.errores';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { comprobantes, enBanco } from '../por-revisar/en-banco';
+import { previstos } from '../horas-a-favor/respaldo';
 import { accionesDePaquete, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
 
 export interface PaqueteFila {
@@ -34,6 +35,10 @@ export interface PaqueteFila {
   reservados: number;
   usados: number;
   vencidos: number;
+  /** De los que ya no están, los que pasaron a saldo a favor en vez de vencer. */
+  a_favor: number;
+  /** El pedido de pasar sus horas a saldo a favor que espera el check. */
+  horas_a_favor: { id: string; numero: string } | null;
   disponibles: number;
   /** Lo que todavía no se convirtió en ingreso. Antes de confirmar no hay nada en los libros. */
   por_usar: string;
@@ -57,6 +62,9 @@ const COLUMNAS = `p.id_paquete_alumno::text AS id, p.numero, p.version_registro 
   json_build_object('id', p.id_estudiante::text, 'nombre', ${nombreDe('alumno')}) AS alumno,
   p.nombre, p.minutos, p.precio::text, p.efectivo::text, p.qr::text, p.debe::text, p.queda_a_favor::text, p.referencia_qr, p.fecha_venta::text, p.vence::text,
   ${ESTADO} AS estado, p.reservados, p.usados, p.vencidos,
+  (SELECT COALESCE(SUM(h.minutos), 0)::int FROM contabilidad.horas_a_favor h WHERE h.id_paquete_alumno = p.id_paquete_alumno AND h.estado = 'APROBADO') AS a_favor,
+  (SELECT json_build_object('id', h.id_horas_a_favor::text, 'numero', h.numero) FROM contabilidad.horas_a_favor h
+    WHERE h.id_paquete_alumno = p.id_paquete_alumno AND h.estado = 'PROPUESTO') AS horas_a_favor,
   p.motivo_observado,
   json_build_object('por', p.id_usuario_creador::text, 'nombre', ${nombreDe('vendedor')}, 'id_tienda', p.id_tienda::text, 'tienda', ti.nombre) AS vendido,
   CASE WHEN p.confirmado_por IS NOT NULL THEN json_build_object('por', ${nombreDe('revisor')}, 'en', ${instante('p.confirmado_en')},
@@ -136,7 +144,7 @@ export class PaquetesLectura {
     const fila = await this.uno(db, id);
     exigirSuyo(sesion, fila);
     const kardex = (await db.query(
-      `SELECT k.id_movimiento::text AS id, k.tipo, k.fecha::text, ${instante('k.momento')} AS momento, k.minutos, k.valor::text, k.motivo,
+      `SELECT k.id_movimiento::text AS id, CASE WHEN h.numero IS NOT NULL THEN 'A_FAVOR' ELSE k.tipo END AS tipo, k.fecha::text, ${instante('k.momento')} AS momento, k.minutos, k.valor::text, k.motivo,
               SUM(CASE k.tipo WHEN 'COMPRA' THEN k.minutos WHEN 'CONSUMO' THEN -k.minutos WHEN 'VENCIMIENTO' THEN -k.minutos
                               WHEN 'ANULACION' THEN -k.minutos WHEN 'DEVOLUCION' THEN k.minutos WHEN 'REACTIVACION' THEN k.minutos ELSE 0 END)
                 OVER (ORDER BY k.id_movimiento)::int AS saldo_minutos,
@@ -146,13 +154,18 @@ export class PaquetesLectura {
          FROM contabilidad.paquete_movimiento k
          LEFT JOIN contabilidad.declaracion_cobro d USING (id_declaracion)
          LEFT JOIN servicios_educativos.cita c USING (id_cita)
+         LEFT JOIN contabilidad.horas_a_favor h ON h.id_transaccion = k.id_transaccion
          LEFT JOIN contabilidad.asiento_numero n ON n.id_transaccion = k.id_transaccion
          LEFT JOIN persona.persona p ON p.id_persona = k.id_usuario
         WHERE k.id_paquete_alumno = $1 ORDER BY k.id_movimiento`,
       [id],
     )) as Fila[];
     const [vista] = await this.vistas(db, sesion, [fila]);
-    return { ...vista, kardex };
+    // Qué quedaría a su favor si pasara las horas que le quedan. Nulo si no puede.
+    const previsto = vista.acciones.includes('PASAR_A_FAVOR')
+      ? ((await previstos(db, { paquete: id }, sesion.confirma)).get(id) ?? null)
+      : null;
+    return { ...vista, previsto, kardex };
   }
 
   private async vistas(db: Db, sesion: SesionPaquetes, filas: PaqueteFila[]) {
@@ -162,7 +175,8 @@ export class PaquetesLectura {
     );
     return filas.map((fila, i) => {
       const { vendedores: _reservado, ...paquete } = fila;
-      return { ...paquete, en_banco: banco[i], acciones: accionesDePaquete(sesion, fila, banco[i]) };
+      const vencidos = fila.vencidos - fila.a_favor;
+      return { ...paquete, vencidos, en_banco: banco[i], acciones: accionesDePaquete(sesion, fila, banco[i]) };
     });
   }
 }

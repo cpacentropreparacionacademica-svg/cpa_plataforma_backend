@@ -8,8 +8,20 @@ import { ReversionService } from '../../cobros/reversion.service';
 import { Cuerpo, PANTALLA_ANTERIOR } from '../dominio/cuerpo';
 import { grupoDe } from '../dominio/grupo';
 import { Fila, RegistroService, Tarea } from '../registro.service';
-import { acordar, cajaDeQuienCobra, escribirAcuerdo, leerPago, MatriculaFila, tomarMatricula } from './acuerdo';
+import {
+  acordar,
+  cajaDeQuienCobra,
+  escribirAcuerdo,
+  leerPago,
+  MatriculaFila,
+  SIN_ACUERDO,
+  tomarMatricula,
+} from './acuerdo';
 import { cursoAbierto, lugar, nombreDelEstudiante } from './lugar-en-curso';
+import { entrar, ingresoAnterior, volver } from './ingreso';
+import { avisosDeHorario } from './otras-clases';
+import { suGrupo } from './su-grupo';
+import { precioBase } from './proporcional';
 
 const { UNPROCESSABLE_ENTITY } = HttpStatus;
 const REVERTIR = 'CONTABILIDAD.TRANSACCION.REVERT';
@@ -40,12 +52,13 @@ export class MatriculasService {
         estudiante,
         cupo: Number(curso.cupo),
       });
+      const antes = await ingresoAnterior(manager, idCurso, idEstudiante);
       const [inscripcion] = (await manager.query(
         `INSERT INTO servicios_educativos.inscripcion_curso
            (id_curso_version, id_estudiante, fecha_inscripcion, observaciones, id_usuario_creador)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id_curso_version, id_estudiante) DO UPDATE
-           SET estado = 'ACTIVA', fecha_inscripcion = EXCLUDED.fecha_inscripcion, fecha_baja = NULL, motivo_baja = NULL,
+           SET estado = 'ACTIVA', fecha_inscripcion = EXCLUDED.fecha_inscripcion, grupo_desde = NULL, fecha_baja = NULL, motivo_baja = NULL,
                observaciones = COALESCE(EXCLUDED.observaciones, inscripcion_curso.observaciones), estado_registro = 'Activo'
          RETURNING id_inscripcion::text AS id`,
         [idCurso, idEstudiante, hoy, observaciones, actor ?? null],
@@ -55,6 +68,8 @@ export class MatriculasService {
         const mensaje = `${estudiante} ya tiene el cobro ${vivo.numero} por este curso. Confirma si vuelve con ese mismo cobro.`;
         throw cuerpo.error('reincorporar', mensaje, 'MATRICULA_CON_COBRO', 409);
       }
+      if (vivo && antes) await volver(manager, inscripcion.id, antes);
+      else await entrar(manager, inscripcion.id);
       const numero = vivo ? vivo.numero : await this.primerCobro(tarea, cuerpo, inscripcion.id);
       return {
         id_inscripcion: inscripcion.id,
@@ -64,6 +79,8 @@ export class MatriculasService {
         precio: curso.precio,
         lugares_libres: Number(curso.cupo) - inscritos - 1,
         numero_declaracion: numero,
+        // Tiene otra clase a esa hora: se avisa, por si es un error.
+        avisos: await avisosDeHorario(manager, idCurso, idEstudiante),
       };
     });
     return { success: true, message: `${data.estudiante} quedó matriculado en ${data.curso}.`, data };
@@ -88,7 +105,10 @@ export class MatriculasService {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${cobro.numero} no está observado: no hay qué corregir.`);
       }
       const parte = cuerpo.parte('cobro') ?? cuerpo.falta('cobro', 'Anota cómo paga.');
-      const acordado = await acordar(this.registro, this.reglas, tarea, parte, matricula, String(matricula.precio));
+      // Un curso que se canceló a la mitad: lo que le corresponde es menos, y lo que sobre queda a su favor.
+      const base = await precioBase(tarea.manager, parte, String(matricula.precio), id);
+      const { registro, reglas } = this;
+      const acordado = await acordar(registro, reglas, tarea, parte, matricula, base.precio, base.parte);
       const motivo = cuerpo.texto('motivo', 200);
       await this.cobros.corregir(tarea.manager, String(tarea.actor), cobro, acordado, leerPago(parte), motivo);
       return { mensaje: `El cobro ${cobro.numero} volvió a contabilidad.`, numero: cobro.numero };
@@ -147,7 +167,7 @@ export class MatriculasService {
       const motivo = cuerpo.textoObligatorio('motivo', 200, 'Escribe por qué se anula.');
       const [asistio] = (await manager.query(
         `SELECT 1 FROM servicios_educativos.asistencia_clase_curso a JOIN servicios_educativos.clase_curso k USING (id_clase_curso)
-          WHERE k.id_curso_version = $1 AND a.id_estudiante = $2 AND a.estado_asistencia IN ${ASISTIO}
+          WHERE ${suGrupo('k', '$1', '$2')} AND a.id_estudiante = $2 AND a.estado_asistencia IN ${ASISTIO}
             AND COALESCE(a.estado_registro, true) LIMIT 1`,
         [matricula.id_curso_version, matricula.id_estudiante],
       )) as Fila[];
@@ -156,6 +176,7 @@ export class MatriculasService {
         throw conflicto('ALUMNO_YA_ASISTIO', mensaje);
       }
       if (vivo) {
+        const caja = cuerpo.parte('caja');
         exigirNoSerAlumno(idPersona, [matricula.id_estudiante]);
         if (vivo.estado === 'CONFIRMADA') {
           if (!(await this.registro.puede(tarea, REVERTIR))) {
@@ -165,7 +186,14 @@ export class MatriculasService {
           const fecha = cuerpo.fecha('fecha') ?? undefined;
           await this.reversion.devolverEn(manager, idPersona, vivo.id, { motivo, fecha });
         }
-        await this.cobros.retirar(manager, vivo, idPersona);
+        await this.cobros.retirar(manager, vivo, idPersona, {
+          caja: caja && {
+            id_cajero: caja.idObligatorio('id_cajero', 'Elige la caja.'),
+            id_tienda: caja.idObligatorio('id_tienda', 'Elige la caja.'),
+          },
+          fuera_de_caja: cuerpo.texto('fuera_de_caja', 200),
+          qr_a_favor: cuerpo.si('qr_a_favor'),
+        });
       }
       await manager.query(
         `UPDATE servicios_educativos.inscripcion_curso
@@ -202,16 +230,8 @@ export class MatriculasService {
     const matricula = await tomarMatricula(tarea, id);
     if (matricula.precio === null) return this.cobroNuevo(tarea, cuerpo, matricula, PANTALLA_ANTERIOR);
     // Vuelve a entrar después de anularse: el acuerdo anterior ya no rige.
-    const limpia = {
-      descuento_monto: null,
-      descuento_motivo: null,
-      descuento_motivo_codigo: null,
-      descuento_por: null,
-    };
-    const resuelta = { descuento_autorizado: null, descuento_rechazado: null, descuento_resuelto_por: null };
-    const ademas = { descuento_en: null, descuento_resuelto_en: null, descuento_resuelto_motivo: null, precio: null };
-    await escribirAcuerdo(tarea.manager, id, { ...limpia, ...resuelta, ...ademas, descuento_por_autorizar: '0' });
-    const nueva = { ...matricula, ...limpia, precio: null, descuento_por_autorizar: '0', descuento_autorizado: null };
+    await escribirAcuerdo(tarea.manager, id, SIN_ACUERDO);
+    const nueva = { ...matricula, ...SIN_ACUERDO };
     return this.cobroNuevo(tarea, cuerpo, nueva, PANTALLA_ANTERIOR);
   }
 
@@ -222,7 +242,8 @@ export class MatriculasService {
       throw cuerpo.error('id_curso_version', mensaje, 'CURSO_SIN_PRECIO', UNPROCESSABLE_ENTITY);
     }
     const parte = cuerpo.parte('cobro') ?? cuerpo.falta('cobro', falta);
-    const acordado = await acordar(this.registro, this.reglas, tarea, parte, matricula, precio);
+    const base = await precioBase(tarea.manager, parte, precio, matricula.id);
+    const acordado = await acordar(this.registro, this.reglas, tarea, parte, matricula, base.precio, base.parte);
     if (acordado.precio === 0) return null;
     const caja = await cajaDeQuienCobra(tarea, parte);
     return this.cobros.cobrar(tarea.manager, String(tarea.actor), acordado, leerPago(parte), caja);

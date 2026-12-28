@@ -132,29 +132,12 @@ Expected: 200
 Received: 503
 ```
 
-el problema no es la base ni los seeds: `/api/health` también comprueba Redis, y `REDIS_URL`
-apunta a un host que tu máquina no resuelve.
+la aplicación no alcanza PostgreSQL: es lo único que hace fallar `/api/health` y `/api/health/ready`.
 
-```txt
-ping: cannot resolve redis: Unknown host
-```
-
-`redis` es el nombre del servicio dentro de `docker-compose.yml` y solo existe en la red de
-Compose. Los smokes, en cambio, corren en el host. En `.env` la URL debe ser la que ve el host:
+Redis se informa aparte, en `redis`: `ok`, `caido` o `sin_usar`. Caído no cambia el 200: la aplicación usa sus
+límites en memoria. Si sale `caido` en local, revisa `REDIS_URL`: `redis` es el nombre del servicio dentro de
+`docker-compose.yml` y solo existe en la red de Compose. Desde el host es:
 
 ```bash
 REDIS_URL=redis://localhost:6379
 ```
-
-El contenedor no se ve afectado: `docker-compose.yml` fija `redis://redis:6379` en su bloque
-`environment`, que tiene prioridad sobre el `env_file`.
-
-Comprueba que Redis esté levantado y accesible desde el host:
-
-```bash
-docker compose up -d redis
-nc -z localhost 6379
-```
-
-Si prefieres correr los smokes sin Redis, deja `REDIS_URL` vacío: la aplicación cae a sus
-límites en memoria y `health` responde 200.

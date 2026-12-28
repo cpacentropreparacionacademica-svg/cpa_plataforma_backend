@@ -7,6 +7,7 @@ import type { Db } from '../servicios/sesion-agenda.service';
 export interface CursoRegla extends Omit<Regla, 'fin' | 'base'> {
   id: string;
   version: number;
+  activo: boolean;
   nombre: string;
   nombreVersion: string;
   idHorario: string | null;
@@ -21,7 +22,7 @@ export async function leerCurso(db: Db, id: string, bloquear = false): Promise<C
     await db.query(`SELECT 1 FROM servicios_educativos.curso_version WHERE id_curso_version = $1 FOR UPDATE`, [id]);
   }
   const [curso] = (await db.query(
-    `SELECT cv.id_curso_version::text AS id, COALESCE(cv.version_registro, 1) AS version, pe.nombre, cv.nombre_version AS "nombreVersion",
+    `SELECT cv.id_curso_version::text AS id, COALESCE(cv.version_registro, 1) AS version, cv.estado_registro IS NOT FALSE AS activo, pe.nombre, cv.nombre_version AS "nombreVersion",
             cv.id_horario::text AS "idHorario", cv.fecha_inicio::text AS inicio, cv.fecha_fin::text AS fin,
             cv.cada_semanas AS "cadaSemanas", 
             CASE WHEN cv.termina_tras IS NOT NULL THEN (
@@ -35,7 +36,7 @@ export async function leerCurso(db: Db, id: string, bloquear = false): Promise<C
                           AS d(orden, dia, desde, hasta)
                        WHERE h.id_horario = cv.id_horario AND d.desde IS NOT NULL AND d.hasta IS NOT NULL), '[]') AS turnos
        FROM servicios_educativos.curso_version cv JOIN servicios_educativos.producto_educativo pe USING (id_producto_educativo)
-      WHERE cv.id_curso_version = $1 AND cv.estado_registro IS NOT FALSE`,
+      WHERE cv.id_curso_version = $1`,
     [id],
   )) as CursoRegla[];
   return curso;

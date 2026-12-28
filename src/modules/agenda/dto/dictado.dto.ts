@@ -105,12 +105,28 @@ export class NadieVinoAgendaDto extends IniciarAgendaDto {
   atraso_motivo?: string | null;
 }
 
+export class VolverAProgramadaDto extends IniciarTutorDto {
+  @EsMotivo('Escribe por qué la clase vuelve a programarse (de 3 a 200 letras).')
+  motivo!: string;
+}
+
 export class BorradorCierreDto extends ConAlumnosDto {
   @EsId('Vuelve a abrir el cierre de la clase.')
   id_cierre!: string;
 }
 
-export class CerrarTutorDto extends ConAlumnosDto {
+class ConHoraDeFinDto extends ConAlumnosDto {
+  /** Corrige la hora anotada al tocar terminar. El tutor explica por qué en `motivo_correccion`. */
+  @IsOptional()
+  @EsMomento('La hora real de fin no es válida.')
+  hora_fin_real?: string | null;
+
+  @IsOptional()
+  @EsMotivo('Escribe por qué corriges la hora de fin (de 3 a 200 letras).')
+  motivo_correccion?: string | null;
+}
+
+export class CerrarTutorDto extends ConHoraDeFinDto {
   @IsInt({ message: SIN_VERSION })
   version!: number;
 
@@ -121,22 +137,14 @@ export class CerrarTutorDto extends ConAlumnosDto {
   @IsOptional()
   @EsMomento('La hora de fin no es válida.')
   hora_fin_dispositivo?: string | null;
-
-  /** Corrige la hora anotada al tocar terminar. El tutor explica por qué en `motivo_correccion`. */
-  @IsOptional()
-  @EsMomento('La hora real de fin no es válida.')
-  hora_fin_real?: string | null;
-
-  @IsOptional()
-  @EsMotivo('Escribe por qué corriges la hora de fin (de 3 a 200 letras).')
-  motivo_correccion?: string | null;
 }
 export class CerrarAgendaDto extends CerrarTutorDto {
   @EsMotivo(EN_LUGAR)
   motivo_en_lugar!: string;
 }
 
-export class CorregirTutorDto extends ConAlumnosDto {
+/** Sin `hora_fin_real`, la hora no cambia. */
+export class CorregirTutorDto extends ConHoraDeFinDto {
   @IsInt({ message: SIN_VERSION })
   version!: number;
 }

@@ -48,7 +48,9 @@ export class RegistroService {
         },
       );
     }
-    return this.idempotencia.ejecutar(`registros.${nombre}`, solicitud, cuerpo, (manager) =>
+    // Lo que la pantalla tenía a la vista no es lo que se registra: al recargar ya ve lo que se guardó, y sigue siendo el mismo envío.
+    const loMismo = { ...(cuerpo as Record<string, unknown>), cuotas_vistas: undefined };
+    return this.idempotencia.ejecutar(`registros.${nombre}`, solicitud, loMismo, (manager) =>
       trabajo({ manager, actor: solicitud.idUsuario }, Cuerpo.de(cuerpo)),
     );
   }

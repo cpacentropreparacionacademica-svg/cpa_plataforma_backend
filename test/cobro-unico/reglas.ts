@@ -1,3 +1,5 @@
+import { YA_NO_PUEDE } from '../../src/common/permisos/permisos-efectivos';
+
 const ABIERTO = `estado IN ('POR_REVISAR', 'OBSERVADO')`;
 
 /** Lo que nunca puede pasar con los cobros de ventanilla, además de lo que ya mira `descuadres`. */
@@ -20,6 +22,20 @@ export const REGLAS: Record<string, string> = {
      WHERE c.id_tienda IS NOT NULL GROUP BY c.id_cobro
     HAVING (COALESCE(SUM(k.efectivo), 0), COALESCE(SUM(k.qr), 0))
         <> (CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.efectivo END, CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.qr END)`,
+  // Sin tienda solo cobra quien no cierra caja, y lo que nació de un QR no lleva efectivo.
+  'todo efectivo está en una caja o se sabe quién lo tiene': `
+    SELECT c.numero, c.efectivo FROM contabilidad.cobro_caja c
+     WHERE c.estado <> 'ANULADO' AND c.efectivo > 0 AND c.id_tienda IS NULL
+       AND (c.viene_de IS NOT NULL OR NOT ${YA_NO_PUEDE('c.id_usuario_creador', 'CAJA.MI_CIERRE.CERRAR')})`,
+  'nadie da el check a un pago que registró, ni con otro documento de por medio': `
+    WITH RECURSIVE antes AS (
+      SELECT c.numero, c.revisado_por, c.viene_de FROM contabilidad.cobro_caja c WHERE c.revisado_por IS NOT NULL AND c.viene_de IS NOT NULL
+      UNION SELECT a.numero, a.revisado_por, c.viene_de FROM antes a JOIN contabilidad.cobro_caja c ON c.numero = a.viene_de)
+    SELECT a.numero, a.viene_de FROM antes a WHERE a.revisado_por IN (
+      SELECT e.id_usuario FROM contabilidad.cobro_caja_evento e JOIN contabilidad.cobro_caja c USING (id_cobro)
+       WHERE c.numero = a.viene_de AND e.tipo IN ('REGISTRADO', 'CORREGIDO', 'ANULADO')
+      UNION SELECT id_usuario_creador FROM contabilidad.paquete_alumno WHERE numero = a.viene_de
+      UNION SELECT id_usuario_creador FROM contabilidad.recibo_cobro WHERE numero = a.viene_de)`,
   'cada cobro usa de su QR lo que dice': `
     SELECT c.numero, c.qr FROM contabilidad.cobro_caja c
       LEFT JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY 1) p ON p.documento = c.numero
@@ -37,7 +53,7 @@ export const REGLAS: Record<string, string> = {
     SELECT * FROM (SELECT e.id_persona,
         (SELECT COALESCE(SUM(disponible), 0) FROM contabilidad.fn_partidas_a_favor(e.id_persona)) AS hay,
         (SELECT COALESCE(SUM(v.importe), 0) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_estudiante = e.id_persona AND NOT v.revisado) AS entra,
-        (SELECT COALESCE(SUM(a.saldo_a_favor), 0) FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
+        (SELECT COALESCE(SUM(a.saldo_a_favor + contabilidad.fn_pagado_en_caja(d.id_declaracion, a.id_estudiante)), 0) FROM contabilidad.declaracion_alumno a JOIN contabilidad.declaracion_cobro d USING (id_declaracion, version)
           WHERE a.id_estudiante = e.id_persona AND d.estado IN ('POR_CONFIRMAR', 'OBSERVADA')) AS declarado,
         (SELECT COALESCE(SUM(c.saldo_a_favor), 0) FROM contabilidad.cobro_caja c WHERE c.id_estudiante = e.id_persona AND c.${ABIERTO}) AS cobrado
       FROM persona.persona_estudiante e) x WHERE declarado + cobrado > hay + entra`,
@@ -53,6 +69,25 @@ export const REGLAS: Record<string, string> = {
       FROM contabilidad.v_anticipo_de_clase v WHERE v.revisado GROUP BY 1) x WHERE clases > hay`,
   'de un paquete no se toman más horas de las que trae': `
     SELECT numero FROM contabilidad.paquete_alumno WHERE reservados + usados + vencidos > minutos`,
+  'de unas horas solo queda a favor lo que entró con check': `
+    SELECT * FROM contabilidad.v_horas_a_favor_sin_respaldo`,
+  // Contado de otra manera que en la vista: todo el dinero del paquete, menos lo que valió lo usado y lo vencido.
+  'lo que queda a favor de un paquete no pasa de lo pagado menos lo gastado': `
+    SELECT q.numero FROM contabilidad.paquete_alumno q
+      JOIN (SELECT id_paquete_alumno, SUM(valor - a_deuda - perdonado) AS a_favor, SUM(valor) AS valor FROM contabilidad.horas_a_favor
+             WHERE estado = 'APROBADO' GROUP BY 1) h USING (id_paquete_alumno)
+      LEFT JOIN contabilidad.v_deuda_de_cobro v ON v.id_transaccion = q.id_transaccion
+            AND v.id_renglon IN (SELECT id_renglon FROM contabilidad.cobro_caja_renglon WHERE id_paquete_alumno = q.id_paquete_alumno)
+      LEFT JOIN contabilidad.partida_abierta b ON b.id_transaccion = q.id_transaccion AND b.entidad_tipo = 'ESTUDIANTE_CXC' AND b.importe > 0
+            AND (q.id_cobro IS NULL OR b.id_partida = v.id_partida)
+     WHERE h.a_favor > 0 AND h.a_favor > q.precio - q.debe - (q.precio - h.valor)
+       + COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+                    WHERE r.id_partida = b.id_partida AND c.estado = 'REVISADO'), 0)
+       + COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+                    JOIN contabilidad.castigo_deuda_detalle d USING (id_castigo) WHERE d.id_partida = b.id_partida AND c.estado = 'REVISADO'), 0)
+       + COALESCE((SELECT SUM(a.importe) FROM contabilidad.partida_aplicacion a JOIN contabilidad.recibo_cobro r USING (id_transaccion)
+                    WHERE a.id_partida = b.id_partida
+                      AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = r.id_transaccion)), 0)`,
   'un QR no se reparte por más de lo que fue': `
     SELECT q.referencia, q.monto, SUM(p.importe) FROM contabilidad.pago_qr q JOIN contabilidad.pago_qr_parte p USING (referencia)
      GROUP BY 1, 2 HAVING SUM(p.importe) > q.monto`,

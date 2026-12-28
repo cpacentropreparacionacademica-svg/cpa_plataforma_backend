@@ -139,7 +139,11 @@ it('el estado de cuenta dice qué documento es cada renglón, para abrirlo o anu
   const declarada = await s.dictar([{ id: a, debe: '105.00' }]);
   await s.confirmar(declarada);
   const recibo = await s.contaOk(`deudas/${a}/cobros`, { efectivo: '125.00', queda_a_favor: '20.00' });
-  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, { importe: '5.00', motivo: 'Lo pidió' });
+  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, {
+    importe: '5.00',
+    motivo: 'Lo pidió',
+    fuera_de_caja: 'Lo entregó dirección',
+  });
   await s.contaOk(`devoluciones/${devolucion.id}/anular`, { motivo: 'No se entregó' });
   await s.darSaldo(a, 1);
   const cuenta = await s.leer(`deudas/${a}`);

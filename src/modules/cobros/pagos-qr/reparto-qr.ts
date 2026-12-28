@@ -3,7 +3,7 @@ import { DetalleError, detalleDeError, ErrorNegocio } from '../../../common/erro
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { leerCuentaDeAcceso } from '../../../common/permisos/permisos-efectivos';
 import type { Db } from '../cobros.comun';
-import { normalizarReferencia } from '../dominio/cuadre';
+import { llaveDelPago } from '../dominio/cuadre';
 
 /** Lo que un documento usa de un pago por QR. */
 export interface ParteQr {
@@ -77,7 +77,7 @@ function agrupar(partes: ParteQr[]): Pedido[] {
   const pedidos = new Map<string, Pedido>();
   for (const { referencia, importe, total: escrito, index } of partes) {
     if (!importe) continue;
-    const clave = normalizarReferencia(referencia);
+    const clave = llaveDelPago(referencia);
     const total = escrito === undefined || escrito === null ? null : aCentavos(escrito);
     const previo = pedidos.get(clave);
     if (previo && total !== null && previo.total !== null && total !== previo.total) {

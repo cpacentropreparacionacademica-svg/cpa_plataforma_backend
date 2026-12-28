@@ -70,6 +70,24 @@ describe('Lo que una clase declaró pagado con saldo sigue teniendo respaldo', (
     );
   };
 
+  it('un cobro sin check que usa ese saldo también cuenta, aunque quede el anticipo de otra clase', async () => {
+    const { id_partida } = await s.deber(s.a);
+    const cita = await s.crear({ fecha: '2027-03-03' });
+    await revisado(deClase(cita.id_cita, '105.00'));
+    const suelto = await revisado(anticipo('50.00'));
+    const usa = await s.cobrarOk({
+      id_estudiante: s.a,
+      renglones: [{ tipo: 'DEUDA', id_partida, importe: '50.00' }],
+      ...{ saldo_a_favor: '50.00', es_otra: true },
+    });
+    const respuesta = await anular(suelto.id);
+    expect(rechazo(respuesta)).toEqual(falta());
+    expect(respuesta.body.error.cobros).toEqual([{ id: usa.id, numero: usa.numero }]);
+    expect(respuesta.body.message).toContain(`${usa.numero}: obsérvalo primero`);
+    expect((await anular(usa.id)).status).toBe(200);
+    expect((await anular(suelto.id)).status).toBe(200);
+  });
+
   it('anular con el check dado y revertir su asiento dicen qué clase lo usa, y observarla abre la salida', async () => {
     const cobro = await revisado(anticipo('105.00'));
     const clase = await s.dictar([{ id: s.a, saldo_a_favor: '105.00' }]);

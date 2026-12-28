@@ -3,11 +3,12 @@ import { DataSource, EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../common/idempotencia/idempotencia.service';
+import { leerCuentaDeAcceso } from '../../common/permisos/permisos-efectivos';
 import { AlcancePersona, exigirAlcance } from '../../common/propiedad/alcance-tutor';
 import { RecursoPropioService } from '../../common/propiedad/recurso-propio.service';
 import { exigirFecha, hoyLaPaz } from '../../common/utils/fecha-negocio.util';
-import { TOTALES } from './cierre-caja.consulta';
-import { CerrarCajaDto, explica } from './dto/cierre-caja.dto';
+import { DE_BAJA, TOTALES } from './cierre-caja.consulta';
+import { CerrarCajaAjenaDto, CerrarCajaDto, explica } from './dto/cierre-caja.dto';
 import { MIS_CIERRES } from './recursos-propios';
 
 type Fila = Record<string, unknown>;
@@ -15,6 +16,11 @@ interface Caja {
   cajero: string;
   tienda: string;
   fecha: string;
+}
+/** Quién cierra una caja que no es suya, y por qué. */
+interface Ajena {
+  por: string;
+  motivo: string;
 }
 interface Esperado {
   ventas: number;
@@ -26,6 +32,8 @@ interface Esperado {
   diferencia: string;
 }
 
+/** Contabilidad revisa los cierres; dirección los reabre. */
+const CIERRAN_AJENAS = ['CAJA.CIERRES.REVISAR', 'CAJA.CIERRES.REABRIR'];
 const DE_LA_CAJA = `FROM contabilidad.v_movimiento_caja m WHERE m.cajero = $1 AND m.id_tienda = $2 AND m.fecha = $3::date`;
 
 /** El cajero cuenta su efectivo y cierra su día. Lo esperado lo pone el servidor. */
@@ -53,13 +61,7 @@ export class CierreCajaService {
 
   async cerrar(alcance: AlcancePersona, dto: CerrarCajaDto, solicitud?: SolicitudIdempotente) {
     const cajero = exigirAlcance(alcance).idPersona;
-    const fecha = dto.fecha ? exigirFecha(dto.fecha, 'fecha') : hoyLaPaz();
-    if (fecha > hoyLaPaz()) {
-      throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'Todavía no se puede cerrar la caja de un día futuro.', {
-        code: 'FECHA_INVALIDA',
-        field: 'fecha',
-      });
-    }
+    const fecha = this.dia(dto.fecha);
     const data = await this.idempotencia.ejecutar('caja.cerrar', solicitud, dto, async (manager) => {
       const caja = { cajero, fecha, tienda: dto.id_tienda ?? (await this.unicaTienda(manager, cajero, fecha)) };
       const id = await this.guardar(manager, caja, dto);
@@ -68,7 +70,52 @@ export class CierreCajaService {
     return { success: true, message: `Caja cerrada: ${String(data.numero)}.`, data };
   }
 
-  private async guardar(manager: EntityManager, caja: Caja, dto: CerrarCajaDto): Promise<string> {
+  /** La de quien ya no está: con motivo, nunca la propia, y la de un día en curso solo si su cajero se fue. */
+  async cerrarAjena(
+    actor: string,
+    { motivo, id_cajero: cajero, ...dto }: CerrarCajaAjenaDto,
+    solicitud?: SolicitudIdempotente,
+  ) {
+    if (cajero === actor) {
+      throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'Es tu propia caja: ciérrala desde «Mi caja».', {
+        code: 'SEPARACION_DE_FUNCIONES',
+        field: 'id_cajero',
+      });
+    }
+    const { permisos, superUsuario } = await leerCuentaDeAcceso(this.dataSource, actor);
+    if (!superUsuario && !CIERRAN_AJENAS.some((permiso) => permisos.has(permiso))) {
+      throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'La caja de otra persona la cierra contabilidad o dirección.', {
+        code: 'SIN_PERMISO',
+      });
+    }
+    const fecha = this.dia(dto.fecha);
+    const contenido = { ...dto, cajero, motivo };
+    const id = await this.idempotencia.ejecutar('caja.cerrar-ajena', solicitud, contenido, async (manager) => {
+      const [{ se_fue }] = (await manager.query(`SELECT ${DE_BAJA('$1::bigint')} AS se_fue`, [cajero])) as Array<{
+        se_fue: boolean;
+      }>;
+      if (!se_fue && fecha === hoyLaPaz()) {
+        throw new ErrorNegocio(HttpStatus.CONFLICT, 'Su cajero todavía puede cerrarla hoy.', {
+          code: 'CAJERO_ACTIVO',
+          field: 'id_cajero',
+        });
+      }
+      const caja = { cajero, fecha, tienda: dto.id_tienda ?? (await this.unicaTienda(manager, cajero, fecha)) };
+      return this.guardar(manager, caja, dto, { por: actor, motivo });
+    });
+    return id;
+  }
+
+  private dia(pedida?: string): string {
+    const fecha = pedida ? exigirFecha(pedida, 'fecha') : hoyLaPaz();
+    if (fecha <= hoyLaPaz()) return fecha;
+    throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'Todavía no se puede cerrar la caja de un día futuro.', {
+      code: 'FECHA_INVALIDA',
+      field: 'fecha',
+    });
+  }
+
+  private async guardar(manager: EntityManager, caja: Caja, dto: CerrarCajaDto, ajena?: Ajena): Promise<string> {
     const clave = [caja.cajero, caja.tienda, caja.fecha];
     // Espera a las ventas en curso de esta caja. Lo que sigue se lee después, ya con ellas dentro.
     await manager.query('SELECT contabilidad.fn_caja_turno($1, $2, $3::date, true)', clave);
@@ -105,8 +152,8 @@ export class CierreCajaService {
 
     const [{ id_cierre }] = (await manager.query(
       `INSERT INTO contabilidad.cierre_caja (numero, id_cajero, id_tienda, fecha, ventas, anulaciones,
-         efectivo_cobrado, qr_esperado, fondo_cambio, efectivo_contado, motivo_diferencia)
-       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11) RETURNING id_cierre`,
+         efectivo_cobrado, qr_esperado, fondo_cambio, efectivo_contado, motivo_diferencia, cerrado_por, motivo_cierre_ajeno)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id_cierre`,
       [
         await this.siguienteNumero(manager, caja.fecha.slice(0, 4)),
         ...clave,
@@ -117,6 +164,8 @@ export class CierreCajaService {
         fondo,
         dto.efectivo_contado,
         cuadra ? null : dto.motivo_diferencia,
+        ajena?.por ?? null,
+        ajena?.motivo ?? null,
       ],
     )) as Array<{ id_cierre: string }>;
     await manager.query(
@@ -136,11 +185,10 @@ export class CierreCajaService {
     )) as Array<{ id_tienda: string }>;
     if (tiendas.length === 1) return tiendas[0].id_tienda;
     if (tiendas.length === 0) throw sinMovimientos();
-    throw new ErrorNegocio(
-      HttpStatus.BAD_REQUEST,
-      'Ese día vendiste en varias tiendas: elige cuál caja vas a cerrar.',
-      { code: 'VARIAS_TIENDAS', field: 'id_tienda' },
-    );
+    throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'Ese día vendió en varias tiendas: elige cuál caja vas a cerrar.', {
+      code: 'VARIAS_TIENDAS',
+      field: 'id_tienda',
+    });
   }
 
   /** Correlativo por año. Quien cierra a la vez espera: así no se repite ni se salta un número. */

@@ -9,6 +9,7 @@ import { PersonaVisibleService } from '../../common/services/persona-visible.ser
 import { PermissionService } from '../../common/services/permission.service';
 import { getResourceConfig, ResourceConfig } from '../resource-registry';
 import { assertAltaSinAsiento } from './alta-sin-asiento.util';
+import { BajaConClases, sinConfirmacion } from './baja-con-clases';
 import { CambioDeTutor } from './cambio-de-tutor';
 import { assertDocumentoEditable, assertSinCamposDelSistema } from './documentos-protegidos.util';
 import { assertImportPermission } from './import-permission.util';
@@ -23,6 +24,7 @@ export class CrudService {
     private readonly grants: GrantPolicyService,
     private readonly personas: PersonaVisibleService,
     private readonly tutores: CambioDeTutor,
+    private readonly bajas: BajaConClases,
   ) {}
 
   findResource(moduleName: string, resourcePath: string): ResourceConfig {
@@ -71,16 +73,19 @@ export class CrudService {
     moduleName: string,
     resourcePath: string,
     ids: string[],
-    payload: Record<string, unknown>,
+    enviado: Record<string, unknown>,
     authUserId?: string,
   ) {
     const resource = this.findResource(moduleName, resourcePath);
+    const { datos: payload, confirma } = sinConfirmacion(resource, enviado);
     const idValues = this.mapIds(resource, ids);
     assertDocumentoEditable(resource);
     this.assertWriteAllowedForSmoke('UPDATE', resource);
     await this.assertSecurityWriteAllowed(resource, payload, authUserId, idValues);
     assertSinCamposDelSistema(resource, payload, 'actualizar');
-    const rodear = this.tutores.alEditar(resource, [idValues], authUserId);
+    const rodear =
+      this.tutores.alEditar(resource, [idValues], authUserId) ??
+      this.bajas.alEditar(resource, [idValues], [confirma], authUserId);
     const fila = await this.repository.update(resource, idValues, payload, authUserId, rodear);
     const [data] = await this.personas.recortarEdicion(
       this.dataSource,
@@ -95,13 +100,17 @@ export class CrudService {
     const resource = this.findResource(moduleName, resourcePath);
     assertDocumentoEditable(resource);
     this.assertWriteAllowedForSmoke('UPDATE', resource);
-    const items = this.normalizeUpdateBatchPayload(resource, payload);
+    const enviados = this.normalizeUpdateBatchPayload(resource, payload);
+    const confirmados = enviados.map(({ data }) => sinConfirmacion(resource, data));
+    const items = enviados.map(({ ids }, i) => ({ ids, data: confirmados[i].datos }));
     for (const item of items) {
       await this.assertSecurityWriteAllowed(resource, item.data, authUserId, item.ids);
       assertSinCamposDelSistema(resource, item.data, 'actualizar');
     }
     const ids = items.map((item) => item.ids);
-    const rodear = this.tutores.alEditar(resource, ids, authUserId);
+    const confirma = confirmados.map((uno) => uno.confirma);
+    const rodear =
+      this.tutores.alEditar(resource, ids, authUserId) ?? this.bajas.alEditar(resource, ids, confirma, authUserId);
     const filas = await this.repository.updateMany(resource, items, authUserId, rodear);
     const ediciones = filas.map((fila, i) => ({ fila, enviado: items[i].data }));
     const data = await this.personas.recortarEdicion(this.dataSource, resource, ediciones, authUserId);

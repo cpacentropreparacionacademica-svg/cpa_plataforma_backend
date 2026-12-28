@@ -58,7 +58,11 @@ it('ninguna se pierde: lo dictado espera al tutor y lo demás sigue igual', asyn
   expect(lista.map(({ id_cita }) => id_cita)).toEqual(['9905', '9901', '9904']);
   // Agendada y nunca iniciada: también espera a coordinación.
   expect(lista[2]).toMatchObject({ estado: 'PROGRAMADA', sin_registrar: true, por_regularizar: false });
-  expect(lista[1]).toMatchObject({ por_regularizar: true, acciones: ['CORREGIR'], declaracion: null });
+  expect(lista[1]).toMatchObject({
+    por_regularizar: true,
+    acciones: ['CORREGIR', 'VOLVER_A_PROGRAMADA'],
+    declaracion: null,
+  });
   expect(lista[1].observacion).toContain('antes de activar los cobros');
 });
 

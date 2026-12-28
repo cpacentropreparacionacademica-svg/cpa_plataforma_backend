@@ -26,6 +26,7 @@ export interface MatriculaFila extends Acordado {
   id_estudiante: string;
   estudiante: string;
   id_curso_version: string;
+  fecha_inscripcion: string;
   estado: 'ACTIVA' | 'RETIRADA' | 'FINALIZADA';
   anulada: boolean;
   sin_cobro_motivo: string | null;
@@ -39,6 +40,7 @@ const COLUMNAS = [
   ...['precio', 'descuento_monto', 'descuento_motivo', 'descuento_motivo_codigo', 'descuento_por', 'descuento_en'],
   ...['descuento_por_autorizar', 'descuento_autorizado', 'descuento_rechazado', 'descuento_resuelto_por'],
   ...['descuento_resuelto_en', 'descuento_resuelto_motivo', 'sin_cobro_motivo', 'sin_cobro_por', 'sin_cobro_en'],
+  ...['proporcional_clases', 'proporcional_de'],
 ] as const;
 export type CambioMatricula = Partial<Record<(typeof COLUMNAS)[number], string | Date | null>>;
 
@@ -54,6 +56,14 @@ export async function escribirAcuerdo(db: Db, id: string, cambio: CambioMatricul
   await db.query(`SELECT set_config('cpa.matricula_motor', '', true)`);
 }
 
+/** Vuelve a entrar después de anularse: el acuerdo anterior ya no rige. */
+export const SIN_ACUERDO = {
+  ...{ precio: null, proporcional_clases: null, proporcional_de: null },
+  ...{ descuento_monto: null, descuento_motivo: null, descuento_motivo_codigo: null, descuento_por: null },
+  ...{ descuento_en: null, descuento_por_autorizar: '0', descuento_autorizado: null, descuento_rechazado: null },
+  ...{ descuento_resuelto_por: null, descuento_resuelto_en: null, descuento_resuelto_motivo: null },
+};
+
 /**
  * El total acordado, con las reglas de una clase: hasta el límite rige ya; lo que pasa lo autoriza
  * otra persona, también a administración. Sin `total_acordado` vale lo que ya estaba.
@@ -65,11 +75,19 @@ export async function acordar(
   cobro: Cuerpo,
   matricula: MatriculaFila,
   precio: string,
+  /** De cuántas clases sale ese precio; sin decirlo, no cambia lo anotado. */
+  parte?: Pick<CambioMatricula, 'proporcional_clases' | 'proporcional_de'>,
 ): Promise<MatriculaACobrar> {
   const { manager } = tarea;
   const actor = String(tarea.actor);
   const total = cobro.decimal('total_acordado');
-  const previa = aCentavos(matricula.descuento_monto);
+  // Al pasar a un precio en proporción, la rebaja que ya tenía se reduce igual: nadie la pierde ni la gana.
+  const cambia = matricula.precio !== null && aCentavos(matricula.precio) !== aCentavos(precio);
+  const escala = (importe: string | null) =>
+    cambia
+      ? Math.round((aCentavos(importe) * aCentavos(precio)) / Math.max(aCentavos(matricula.precio), 1))
+      : aCentavos(importe);
+  const previa = escala(matricula.descuento_monto);
   const rebaja = total === null ? previa : aCentavos(precio) - aCentavos(total);
   if (rebaja < 0) {
     const mensaje = `El total acordado no puede pasar del precio del curso, Bs ${precio}.`;
@@ -85,19 +103,19 @@ export async function acordar(
     : igual && !porque.motivo_rebaja
       ? { descuento_motivo: matricula.descuento_motivo, descuento_motivo_codigo: matricula.descuento_motivo_codigo }
       : await conCampo(() => motivoDeRebaja(manager, porque));
-  let porAutorizar = igual ? aCentavos(matricula.descuento_por_autorizar) : 0;
+  let porAutorizar = igual ? escala(matricula.descuento_por_autorizar) : 0;
   if (rebaja && !igual) {
     await registro.exigir(tarea, 'SERVICIOS_EDUCATIVOS.DESCUENTO.ACORDAR', 'rebajar el precio de un curso');
     if (matricula.id_estudiante === actor)
       throw separacion('No puedes rebajarte el precio a ti: tiene que hacerlo otra persona.');
     const { rebaja_maxima_porcentaje: maximo } = await reglas.vigente(manager, await hoyDe(manager));
     const limite = Math.floor((aCentavos(precio) * Math.round(maximo * 100)) / 10_000);
-    porAutorizar = Math.max(rebaja - Math.max(limite, aCentavos(matricula.descuento_autorizado)), 0);
+    porAutorizar = Math.max(rebaja - Math.max(limite, escala(matricula.descuento_autorizado)), 0);
   }
   const rebajadaPor = rebaja ? (igual ? matricula.descuento_por : actor) : null;
   await escribirAcuerdo(manager, matricula.id, {
-    ...{ precio, sin_cobro_motivo: null, sin_cobro_por: null, sin_cobro_en: null },
-    ...(igual && !porque.motivo_rebaja
+    ...{ precio, sin_cobro_motivo: null, sin_cobro_por: null, sin_cobro_en: null, ...parte },
+    ...(igual && !porque.motivo_rebaja && !cambia
       ? {}
       : {
           descuento_monto: rebaja ? aImporte(rebaja) : null,
@@ -136,7 +154,7 @@ export async function cajaDeQuienCobra({ manager, actor }: Tarea, cobro: Cuerpo)
 export async function tomarMatricula({ manager }: Tarea, id: string): Promise<MatriculaFila> {
   const [fila] = /^[1-9]\d{0,17}$/.test(id)
     ? ((await manager.query(
-        `SELECT i.id_inscripcion::text AS id, i.id_estudiante::text, i.id_curso_version::text, i.estado,
+        `SELECT i.id_inscripcion::text AS id, i.id_estudiante::text, i.id_curso_version::text, i.estado, i.fecha_inscripcion::text,
                 CONCAT_WS(' ', p.nombres, p.apellidos) AS estudiante, i.precio::text, i.descuento_monto::text,
                 i.descuento_motivo, i.descuento_motivo_codigo, i.descuento_por::text, i.descuento_por_autorizar::text,
                 i.descuento_autorizado::text, i.sin_cobro_motivo, i.id_usuario_creador::text, pe.nombre AS curso,

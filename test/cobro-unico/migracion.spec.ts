@@ -120,3 +120,38 @@ it('sobre una base en uso con la versión anterior, los datos que había no camb
     await e.cerrar();
   }
 });
+
+describe('una sola llave por pago QR', () => {
+  const con = async (sembrar: string) => {
+    const e = await crearEntorno('cobro_migracion', {
+      preparar: async (cliente) => {
+        await migrarHastaAntesDe(cliente, '121');
+        await cliente.query(sembrar);
+      },
+    });
+    try {
+      return await e.sql(`SELECT referencia, documento, importe::text FROM contabilidad.pago_qr_parte ORDER BY 2`);
+    } finally {
+      await e.cerrar();
+    }
+  };
+  const pagos = `INSERT INTO contabilidad.pago_qr (referencia, monto) VALUES ('0048213377', 100), ('PAÑO1', 5), ('000', 7), ('BNB77', 9);
+    INSERT INTO contabilidad.pago_qr_parte (referencia, documento, importe) VALUES
+      ('0048213377', 'CB-1', 60), ('0048213377', 'CB-2', 40), ('PAÑO1', 'CB-3', 5), ('000', 'CB-4', 7), ('BNB77', 'CB-5', 9);`;
+
+  it('reescribe las guardadas sin tocar sus partes', async () => {
+    expect(await con(pagos)).toEqual([
+      { referencia: '48213377', documento: 'CB-1', importe: '60.00' },
+      { referencia: '48213377', documento: 'CB-2', importe: '40.00' },
+      { referencia: 'PAO1', documento: 'CB-3', importe: '5.00' },
+      { referencia: '000', documento: 'CB-4', importe: '7.00' },
+      { referencia: 'BNB77', documento: 'CB-5', importe: '9.00' },
+    ]);
+  });
+
+  it('se detiene y dice dónde si dos eran el mismo pago', async () => {
+    const repetido = `INSERT INTO contabilidad.pago_qr (referencia, monto) VALUES ('48213377', 30);
+      INSERT INTO contabilidad.pago_qr_parte (referencia, documento, importe) VALUES ('48213377', 'CB-9', 30);`;
+    await expect(con(pagos + repetido)).rejects.toThrow(/más de un número: 0048213377 y 48213377 en CB-1, CB-2, CB-9/);
+  });
+});

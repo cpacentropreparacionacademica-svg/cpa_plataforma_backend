@@ -9,7 +9,17 @@ import type { CancelarCitaDto, ReprogramarCitaAgendaDto } from '../dto/citas.dto
 import { UnionCobro } from '../union-cobro';
 import { AvisosTutorService } from './avisos-tutor.service';
 import { CambiarCitasService } from './cambiar-citas.service';
-import { alumnoNuevo, cambiaPago, columnasDe, ladoDe, planDe, presentes, rebajaDe, SIN_NOVEDAD } from './cita-plan';
+import {
+  alumnoNuevo,
+  cambiaPago,
+  cambiaPrecio,
+  columnasDe,
+  ladoDe,
+  planDe,
+  presentes,
+  rebajaDe,
+  SIN_NOVEDAD,
+} from './cita-plan';
 import { CitaFila, CitasRepository } from './citas.repository';
 import { InicioAutomaticoService } from './inicio-automatico.service';
 import { MotorAgendaService, Turno } from './motor-agenda.service';
@@ -73,6 +83,12 @@ export class CancelarCitasService {
       for (const { inicio } of tardias) {
         await manager.query(`SELECT contabilidad.fn_exigir_periodo_abierto($1::date)`, [inicio.slice(0, 10)]);
       }
+      const anticipos = await this.union.anticipos(
+        manager,
+        tardias.flatMap(({ id_cita: idCita, inicio, alumnos }) =>
+          alumnos.map(({ id_estudiante: idEstudiante }) => ({ idCita, idEstudiante, fecha: inicio.slice(0, 10) })),
+        ),
+      );
       if (tardias.length) await this.repositorio.guardarAlumnos(manager, sesion.idPersona, tardias);
       await this.repositorio.guardar(manager, sesion.idPersona, despues);
       for (const { id_cita } of tardias) {
@@ -82,6 +98,7 @@ export class CancelarCitasService {
           idPersona: sesion.idPersona,
           motivoEnLugar: null,
           alumnos: null,
+          anticipos,
         });
       }
       const operacion = await this.operaciones.anotar(
@@ -121,9 +138,11 @@ export class CancelarCitasService {
         ignorar: [id],
         cierre: suyas.hora_cierre,
       });
+      const recalcula = cambiaPrecio({ previo: planDe(antes), plan }, (a, b) => a === b);
       const precio = await this.precios.calcular(manager, [plan], reglas);
       const alumnos = presentes(antes).map((idAlumno) => {
         const actual = antes.alumnos.find(({ id_estudiante }) => id_estudiante === idAlumno);
+        if (actual && !recalcula) return { ...actual, estado: 'PROGRAMADO' as const };
         const nuevo = alumnoNuevo(idAlumno, this.precios.exigir(precio(plan, idAlumno), plan));
         if (aCentavos(actual?.descuento_monto) > aCentavos(nuevo.precio)) {
           throw regla(

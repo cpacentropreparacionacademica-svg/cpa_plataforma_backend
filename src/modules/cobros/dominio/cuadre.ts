@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { ErrorNegocio } from '../../../common/errors/error-negocio';
 import { falta, regla } from '../../agenda/agenda.errores';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+import { normalizarReferencia } from '../../contabilidad/conciliacion/texto';
 import type { AlumnoCierreDto } from '../../agenda/dto/dictado.dto';
 
 /** Lo que se acordó con el alumno al agendar. Importes en centavos. */
@@ -135,16 +136,16 @@ export function exigirQuedaAFavor(
 const noCuadra = (mensaje: string, index: number, datos?: Record<string, string>): ErrorNegocio =>
   regla('DECLARACION_NO_CUADRA', 'alumnos', mensaje, index, datos);
 
-/** El comprobante de lo que se pagó por QR, o nada si no hubo. Sin letras ni números no identifica ningún pago. */
+/** El comprobante de lo que se pagó por QR, o nada si no hubo. Sin letras ni números, o solo con ceros, no identifica ningún pago. */
 export function referenciaDeQr(escrita: string | null | undefined, qr: number, index?: number): string | null {
   if (qr <= 0) return null;
   const referencia = escrita?.trim();
   if (!referencia) throw falta('referencia_qr', 'Escribe el número de comprobante del QR.', index);
-  if (/[\p{L}\p{N}]/u.test(referencia)) return referencia;
+  if (/[\p{L}1-9]/u.test(referencia)) return referencia;
   const mensaje = 'El comprobante del QR debe tener letras o números. Cópialo como sale en el pago.';
   throw new ErrorNegocio(HttpStatus.BAD_REQUEST, mensaje, { code: 'DATO_INVALIDO', field: 'referencia_qr', index });
 }
 
-/** La misma referencia escrita con espacios, guiones o minúsculas es el mismo pago. */
-export const normalizarReferencia = (referencia: string): string =>
-  referencia.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '') || referencia.trim();
+/** La llave de un pago por QR: la misma forma con que se busca en el banco. */
+export const llaveDelPago = (referencia: string): string =>
+  normalizarReferencia(referencia) || referencia.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '') || referencia.trim();

@@ -69,7 +69,12 @@ describe('El mismo documento enviado dos veces a la vez, con dos claves', () => 
     await s.contaOk(`recibos/${recibo.id}/anular`, { motivo: 'Se equivocó' });
     await s.darSaldo(b, 60);
     const devolver = (datos: Fila = {}) =>
-      s.conta(`deudas/${b}/devoluciones`, { importe: '20.00', motivo: 'Lo pidió', ...datos });
+      s.conta(`deudas/${b}/devoluciones`, {
+        importe: '20.00',
+        motivo: 'Lo pidió',
+        fuera_de_caja: 'Lo entregó dirección',
+        ...datos,
+      });
     const devoluciones = await Promise.all([devolver(), devolver()]);
     expect(devoluciones.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect((await devolver({ es_otra: true })).status).toBe(201);
@@ -93,7 +98,11 @@ it('quien trabaja en el centro y también es alumno no toca su propio dinero', a
   expect(error(await s.conta(`transaccion/${recibo.id_asiento}/revert`, { motivo: 'Mejor no' }, yo))).toEqual(
     SEPARACION,
   );
-  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, { importe: '5.00', motivo: 'Lo pidió' });
+  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, {
+    importe: '5.00',
+    motivo: 'Lo pidió',
+    fuera_de_caja: 'Lo entregó dirección',
+  });
   expect(error(await s.conta(`devoluciones/${devolucion.id}/anular`, { motivo: 'Mejor no' }, yo))).toEqual(SEPARACION);
   const paquete = await s.soloVender(a, { vence: '2027-12-31' });
   expect((await s.leer(`paquetes/${paquete.id}`, yo)).acciones).toEqual(['RETIRAR']);
@@ -170,7 +179,11 @@ it('lo que no se puede deshacer dice qué documento anular primero', async () =>
   expect(clase.body.message).toBe(
     `Sobre este saldo ya se registró un cobro de Bs 105.00 en el recibo ${recibo.numero}. Anula primero ese documento.`,
   );
-  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, { importe: '15.00', motivo: 'Lo pidió' });
+  const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, {
+    importe: '15.00',
+    motivo: 'Lo pidió',
+    fuera_de_caja: 'Lo entregó dirección',
+  });
   const pago = await s.conta(`recibos/${recibo.id}/anular`, { motivo: 'Se equivocó' });
   expect(pago.body.message).toContain(`en la devolución ${devolucion.numero}. Anula primero`);
 });

@@ -7,7 +7,7 @@ import { leerPaginacion } from '../../../common/utils/payload-columnas.util';
 import { parametro } from '../../agenda/agenda.errores';
 import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { Db, instante, noEncontrado, nombreDe } from '../cobros.comun';
-import { normalizarReferencia } from '../dominio/cuadre';
+import { llaveDelPago } from '../dominio/cuadre';
 import type { CorregirTotalQrDto } from './pagos-qr.dto';
 import { bloquear, pagoDe } from './reparto-qr';
 
@@ -63,7 +63,7 @@ export class PagosQrService {
     for (const [nombre, valor] of Object.entries(query)) {
       if (['page', 'limit', 'offset'].includes(nombre) || valor === '') continue;
       if (nombre === 'referencia') {
-        valores.push(normalizarReferencia(String(valor)).slice(0, 80));
+        valores.push(llaveDelPago(String(valor)).slice(0, 80));
         partes.push(`strpos(q.referencia, $${valores.length}) > 0`);
       } else if (nombre === 'repartidos' && valor === 'SI') partes.push('s.documentos > 1');
       else if (nombre === 'con_saldo' && valor === 'SI') partes.push('q.monto > s.asignado');
@@ -81,7 +81,7 @@ export class PagosQrService {
   }
 
   async uno(referencia: string, db: Db = this.dataSource): Promise<PagoQr> {
-    const clave = normalizarReferencia(referencia);
+    const clave = llaveDelPago(referencia);
     const pago = (await this.de(db, [clave])).get(clave);
     if (!pago) throw noEncontrado('Ningún documento vigente usa ese comprobante de QR.');
     return pago;
@@ -89,7 +89,7 @@ export class PagosQrService {
 
   /** Con la referencia normalizada como llave. */
   async de(db: Db, referencias: string[]): Promise<Map<string, PagoQr>> {
-    const claves = [...new Set(referencias.map(normalizarReferencia))];
+    const claves = [...new Set(referencias.map(llaveDelPago))];
     if (!claves.length) return new Map();
     const pagos = (await db.query(`${CONSULTA} WHERE q.referencia = ANY ($1::text[])`, [claves])) as PagoQr[];
     return new Map(pagos.map((pago) => [pago.referencia, pago]));
@@ -97,7 +97,7 @@ export class PagosQrService {
 
   /** Lo hace contabilidad mirando el banco. Nunca por debajo de lo que ya usan sus documentos. */
   corregir(idPersona: string, referencia: string, cuerpo: CorregirTotalQrDto, solicitud: SolicitudIdempotente) {
-    const clave = normalizarReferencia(referencia);
+    const clave = llaveDelPago(referencia);
     return this.idempotencia.ejecutar('pago-qr.corregir', solicitud, { clave, ...cuerpo }, async (manager) => {
       await bloquear(manager, [clave]);
       const pago = await pagoDe(manager, clave);

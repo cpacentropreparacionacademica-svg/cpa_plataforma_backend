@@ -1,7 +1,7 @@
 import { conflicto, Db } from '../cobros.comun';
 import { esperaDelBanco } from '../../contabilidad/conciliacion/espera-del-banco';
 import { normalizarReferencia } from '../../contabilidad/conciliacion/texto';
-import { normalizarReferencia as llaveDelPago } from '../dominio/cuadre';
+import { llaveDelPago } from '../dominio/cuadre';
 
 export interface PagoDeDocumento {
   fecha: string;

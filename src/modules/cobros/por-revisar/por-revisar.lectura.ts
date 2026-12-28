@@ -92,11 +92,19 @@ const CASTIGOS = (
   FROM contabilidad.castigo_deuda g LEFT JOIN persona.persona u ON u.id_persona = g.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = g.id_estudiante
  WHERE ${filtroDe('CASTIGOS', en)}`;
 
+/** Horas de un paquete que pasan a saldo a favor. */
+const HORAS = (
+  en: Cuando,
+) => `SELECT 'HORAS_A_FAVOR', h.id_horas_a_favor, h.numero, h.fecha, ${nombreDe('u')}, ${nombreDe('a')}, h.motivo, h.valor, 0, 0, '{}'::text[], h.estado, h.version_registro,
+    ARRAY[h.id_usuario_creador::text, h.id_estudiante::text], NULL, ARRAY[h.id_usuario_creador, h.id_estudiante], ${quienLoResolvio('HORAS', en)}
+  FROM contabilidad.horas_a_favor h LEFT JOIN persona.persona u ON u.id_persona = h.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = h.id_estudiante
+ WHERE ${filtroDe('HORAS', en)}`;
+
 /** La versión de un cierre es cuántos movimientos le llegaron después: si aparece otro, hay que volver a mirarlo. */
 const CIERRES = (
   en: Cuando,
 ) => `SELECT 'CIERRE_CAJA', c.id_cierre, c.numero, c.fecha, ${nombre('ca')}, NULL, 'Cierre de caja · ' || ti.nombre, c.efectivo_cobrado + c.qr_esperado,
-    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, ARRAY[c.id_cajero::text], NULL, ARRAY[c.id_cajero], ${quienLoResolvio('CIERRES', en)}
+    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, array_remove(ARRAY[c.id_cajero, c.cerrado_por]::text[], NULL), NULL, ARRAY[c.id_cajero, c.cerrado_por], ${quienLoResolvio('CIERRES', en)}
   FROM ${DESDE_CIERRE} WHERE ${filtroDe('CIERRES', en)}`;
 
 const ORDEN = {
@@ -129,9 +137,15 @@ export class PorRevisarLectura {
     const cuando = ESTADOS[estado];
     const persona = typeof query.persona === 'string' ? query.persona.trim().slice(0, 80) : '';
     // Las cajas las ve quien las controla.
-    const fuentes = [COBROS, DECLARACIONES, PAQUETES, REBAJAS, CASTIGOS, ...(sesion.revisaCajas ? [CIERRES] : [])].map(
-      (fuente) => fuente(cuando),
-    );
+    const fuentes = [
+      COBROS,
+      DECLARACIONES,
+      PAQUETES,
+      REBAJAS,
+      CASTIGOS,
+      HORAS,
+      ...(sesion.revisaCajas ? [CIERRES] : []),
+    ].map((fuente) => fuente(cuando));
     const base = `WITH todo AS (${fuentes.join('\nUNION ALL ')}), elegidos AS (
       SELECT * FROM todo WHERE ($1::date IS NULL OR fecha >= $1) AND ($2::date IS NULL OR fecha <= $2)
          AND CASE WHEN $3 = '' THEN true WHEN $3 ~ '^[0-9]{1,18}$' THEN $3::bigint = ANY (personas)
@@ -199,6 +213,7 @@ export function accionesDe(
     return puede ? ['REVISAR', 'RECHAZAR'] : [];
   }
   if (!sesion.revisa) return [];
+  if (tipo === 'HORAS_A_FAVOR') return ['REVISAR', 'RECHAZAR'];
   const revisar = espera || en_banco === false ? [] : ['REVISAR'];
   if (tipo === 'COBRO') return estado === 'POR_REVISAR' ? [...revisar, 'OBSERVAR', 'ANULAR'] : ['ANULAR'];
   return [...revisar, 'OBSERVAR'];

@@ -46,6 +46,7 @@ export interface Fila {
   atraso: object | null;
   inicio_por: object | null;
   cierre_por: object | null;
+  reapertura: object | null;
   reprogramacion: object | null;
   ya_termino: boolean;
   de_otro_dia: boolean;
@@ -53,12 +54,11 @@ export interface Fila {
   /** Agendada, ya terminó y nadie la inició ni la canceló. */
   sin_registrar: boolean;
   fin_anotado: boolean;
-  cierre_empezado: boolean;
 }
 
 const nombre = (alias: string) => `CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos)`;
 const hora = (sql: string) => `to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
-const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+export const instante = (sql: string) => `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 const enLugar = (persona: string, motivo: string) =>
   `CASE WHEN ${motivo} IS NOT NULL THEN json_build_object('nombre', ${nombre(persona)}, 'motivo', ${motivo}) END`;
 
@@ -130,6 +130,8 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        CASE WHEN c.atraso_registrado IS NOT NULL THEN json_build_object('motivo', c.atraso_motivo,
          'por', ${nombre('pa')}, 'registrada', ${instante('c.atraso_registrado')}) END AS atraso,
        ${enLugar('pi', 'c.iniciada_motivo')} AS inicio_por, ${enLugar('pc', 'c.cerrada_motivo')} AS cierre_por,
+       CASE WHEN c.reabierta_motivo IS NOT NULL THEN json_build_object('motivo', c.reabierta_motivo, 'por', ${nombre('pr')},
+         'en', ${instante('c.reabierta_en')}) END AS reapertura,
        c.observacion, c.fin_sin_confirmar, c.iniciada_sola, c.pago_tutor_cargo::text,
        CASE WHEN c.fin_anotado IS NOT NULL THEN json_build_object(
          'hora_anotada', ${hora('c.fin_anotado')}, 'motivo', c.fin_correccion_motivo) END AS correccion_fin,
@@ -141,8 +143,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
        CASE c.estado WHEN 'EN_CURSO' THEN ${POR_REGULARIZAR('c')} WHEN 'OBSERVADA' THEN ${SIN_DECLARAR('c')} ELSE false END AS por_regularizar,
        c.estado = 'PROGRAMADA' AND c.fin <= ahora.t AS sin_registrar,
        c.estado = 'EN_CURSO' AND EXISTS (SELECT 1 FROM servicios_educativos.cita_cierre ce
-         WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado,
-       ${CIERRE_DEL_TUTOR('c')} AS cierre_empezado
+         WHERE ce.id_cita = c.id_cita AND ce.hora_fin <= ${LIMITE('c')}) AS fin_anotado
   FROM elegidas c CROSS JOIN ahora
   JOIN persona.persona_tutor t ON t.id_tutor = c.id_tutor
   JOIN persona.persona pt ON pt.id_persona = t.id_persona
@@ -155,6 +156,7 @@ SELECT c.id_cita::text, c.version_registro AS version, c.estado, c.id_tutor::tex
   LEFT JOIN persona.persona pa ON pa.id_persona = c.atraso_por
   LEFT JOIN persona.persona pi ON pi.id_persona = c.iniciada_por
   LEFT JOIN persona.persona pc ON pc.id_persona = c.cerrada_por
+  LEFT JOIN persona.persona pr ON pr.id_persona = c.reabierta_por
  ORDER BY c.inicio, c.fin, c.id_cita`;
 
 const CITA = 'SERVICIOS_EDUCATIVOS.CITA';
@@ -164,14 +166,7 @@ export function accionesDe(
   sesion: SesionAgenda,
   cita: Pick<
     Fila,
-    | 'id_tutor'
-    | 'estado'
-    | 'iniciada_sola'
-    | 'ya_termino'
-    | 'de_otro_dia'
-    | 'por_regularizar'
-    | 'fin_anotado'
-    | 'cierre_empezado'
+    'id_tutor' | 'estado' | 'iniciada_sola' | 'ya_termino' | 'de_otro_dia' | 'por_regularizar' | 'fin_anotado'
   > & { cargo_observado: boolean },
 ): string[] {
   const mia = cita.id_tutor === sesion.idTutor;
@@ -186,19 +181,23 @@ export function accionesDe(
   const deSuDia = !(sesion.soloLoMio && cita.de_otro_dia);
   const programada = estado === 'PROGRAMADA' && deSuDia;
   const empezoSola = estado === 'EN_CURSO' && cita.iniciada_sola && deSuDia;
-  // Que la iniciara el reloj no dice que se esté dando: coordinación todavía puede cambiarla.
+  // Coordinación la cambia aunque haya empezado: el tutor se enferma a media clase o hay que cambiar de aula.
   // EDITAR sigue después de su fin, pero solo para pasarla a más tarde (`exigirPorDelante`).
-  const cambiable = programada || (empezoSola && !sesion.soloLoMio && !cita.cierre_empezado);
+  const cambiable = programada || (estado === 'EN_CURSO' && !sesion.soloLoMio);
   return (
     [
       ['EDITAR', cambiable && edita],
       ['REPROGRAMAR', cambiable && edita],
       ['CANCELAR', cambiable && cancela],
       ['INICIAR', programada && dicta && !cita.ya_termino],
-      ['NADIE_VINO', (programada || empezoSola) && dicta],
+      ['NADIE_VINO', (cambiable || empezoSola) && dicta],
       ['REGISTRAR', programada && registraPasada && cita.ya_termino],
       ['CERRAR', estado === 'EN_CURSO' && dicta && (!sesion.soloLoMio || !cita.por_regularizar || cita.fin_anotado)],
       ['CORREGIR', (estado === 'OBSERVADA' || (estado === 'CANCELADA' && cita.cargo_observado)) && dicta],
+      [
+        'VOLVER_A_PROGRAMADA',
+        ['POR_CONFIRMAR', 'OBSERVADA', 'NO_ASISTIO'].includes(estado) && !sesion.soloLoMio && registraPasada,
+      ],
       ['DESCONTAR', (programada || estado === 'EN_CURSO') && descuenta],
     ] as Array<[string, boolean]>
   )
@@ -246,13 +245,13 @@ export class CitasLectura {
       this.union.anticipos(db, deCadaCita),
     ]);
     const coordina = [`${CITA}.UPDATE`, `${CITA}.DICTAR_POR_TUTOR`].some((permiso) => sesion.puede(permiso));
-    return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado, ...cita }) => ({
+    return filas.map(({ id_tutor, ya_termino, de_otro_dia, fin_anotado, ...cita }) => ({
       ...cita,
       nota: coordina || id_tutor === sesion.idTutor ? cita.nota : null,
       serie: serieVista(cita),
       acciones: accionesDe(sesion, {
         ...cita,
-        ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado, cierre_empezado },
+        ...{ id_tutor, ya_termino, de_otro_dia, fin_anotado },
         cargo_observado: declaraciones.get(cita.id_cita)?.observada ?? false,
       }),
       precio_alumno: cita.alumnos[0]?.precio ?? '0.00',

@@ -17,6 +17,7 @@ import { ExistenciasService } from './existencias.service';
 import { FamiliasService } from './familias.service';
 import { InventarioYMayorService } from './inventario-y-mayor.service';
 import { AnularMatriculaController, MatriculasController } from './matriculas/matriculas.controller';
+import { CambioDeGrupoService } from './matriculas/cambio-de-grupo.service';
 import { MatriculasLectura } from './matriculas/matriculas.lectura';
 import { MatriculasService } from './matriculas/matriculas.service';
 import { PersonasParecidasService } from './personas-parecidas.service';
@@ -35,6 +36,7 @@ import { SinAsientoService } from './sin-asiento.service';
     EquipoService,
     CursosService,
     MatriculasLectura,
+    CambioDeGrupoService,
     MatriculasService,
     DineroService,
     ExistenciasService,

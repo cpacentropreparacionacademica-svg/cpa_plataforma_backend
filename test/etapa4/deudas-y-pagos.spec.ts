@@ -184,18 +184,18 @@ describe('Pago a tutores', () => {
   const periodo = () => ({ id_tutor: s.tutorAna, desde: LUNES, hasta: LUNES });
   const preparar = (datos = {}) => s.conta('liquidaciones', { ...periodo(), ...datos });
 
-  it.each([
-    // 45 por hora sobre los segundos reales: no se redondea el tiempo, solo el importe.
-    ['19:59:00', '44.25', 3540],
-    ['20:01:00', '45.75', 3660],
-    ['19:59:59', '44.99', 3599],
-  ])('iniciada a las 19:00 y cerrada a las %s paga Bs %s', async (finReal, importe, segundos) => {
-    await confirmada([{ id: s.alumnos[0], efectivo: '70.00' }], { inicio: '19:00', fin: '20:00', finReal });
-    const { body } = await preparar();
+  // 45 por hora sobre el tiempo programado, se cierre cuando se cierre.
+  it.each(['19:20:00', '19:59:59', '20:01:00', '23:30:00'])(
+    'de 19:00 a 20:00 y cerrada a las %s paga una hora',
+    async (finReal) => {
+      const [importe, segundos] = ['45.00', 3600];
+      await confirmada([{ id: s.alumnos[0], efectivo: '70.00' }], { inicio: '19:00', fin: '20:00', finReal });
+      const { body } = await preparar();
 
-    expect(body.data.clases).toMatchObject([{ segundos, importe, tarifa_hora: '45.00' }]);
-    expect(body.data.total).toBe(importe);
-  });
+      expect(body.data.clases).toMatchObject([{ segundos, importe, tarifa_hora: '45.00' }]);
+      expect(body.data.total).toBe(importe);
+    },
+  );
 
   it('sin pago propio cobra el general de la fecha de la clase; cero a propósito es cero', async () => {
     await s.e.sql(`UPDATE persona.persona_tutor SET pago_por_hora = NULL WHERE id_tutor = $1`, [s.tutorAna]);
@@ -325,7 +325,7 @@ describe('Pago a tutores', () => {
     expect((await s.conta(`liquidaciones/${id}/pagar`, cuerpo)).status).toBe(200);
   });
 
-  it('paga hasta la primera vez que se tocó terminar; si se corrige, el contador ve la hora anotada y el motivo', async () => {
+  it('la hora de fin es la primera vez que se tocó terminar; si se corrige, el contador ve la hora anotada y el motivo', async () => {
     const dictar = async (inicio: string, tocar: string, cerrarA: string, datos = {}) => {
       await s.reloj(`${LUNES}T${inicio}:00`);
       const cita = await s.crear({ hora_inicio: inicio, hora_fin: `${Number(inicio.slice(0, 2)) + 1}:00` });
@@ -347,9 +347,8 @@ describe('Pago a tutores', () => {
     expect(corregida).toMatchObject({ hora_inicio_real: '12:00:00', hora_fin_real: '13:00:00', correccion_fin });
     for (const una of [normal, corregida]) await s.confirmar(una);
     const { data } = (await preparar()).body;
-    // 3630 s a Bs 45 la hora son 45,375.
     expect(data.clases).toMatchObject([
-      { segundos: 3630, importe: '45.38', correccion_fin: null },
+      { segundos: 3600, importe: '45.00', correccion_fin: null },
       { segundos: 3600, importe: '45.00', correccion_fin },
     ]);
   });

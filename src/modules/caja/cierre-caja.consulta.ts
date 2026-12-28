@@ -1,3 +1,5 @@
+import { YA_NO_PUEDE } from '../../common/permisos/permisos-efectivos';
+
 export const hora = (columna: string) => `to_char(${columna}, 'YYYY-MM-DD"T"HH24:MI:SS')`;
 export const nombre = (alias: string) => `NULLIF(CONCAT_WS(' ', ${alias}.nombres, ${alias}.apellidos), '')`;
 
@@ -7,6 +9,7 @@ export const DESDE_CIERRE = `contabilidad.cierre_caja c
     JOIN infraestructura.tienda ti ON ti.id_tienda = c.id_tienda
     LEFT JOIN persona.persona re ON re.id_persona = c.revisado_por
     LEFT JOIN persona.persona ab ON ab.id_persona = c.reabierto_por
+    LEFT JOIN persona.persona ce ON ce.id_persona = c.cerrado_por
     CROSS JOIN LATERAL (
       SELECT COUNT(*)::int AS cantidad, COALESCE(SUM(m.efectivo), 0)::numeric(14,2) AS efectivo,
              COALESCE(SUM(m.qr), 0)::numeric(14,2) AS qr
@@ -15,6 +18,9 @@ export const DESDE_CIERRE = `contabilidad.cierre_caja c
          AND m.id_cierre = c.id_cierre AND m.posterior) pos`;
 
 export const REQUIERE_REVISION = `(c.estado = 'CERRADO' OR (c.estado = 'REVISADO' AND pos.cantidad <> c.posteriores_revisados))`;
+
+/** Se fue, o ya no cierra cajas. */
+export const DE_BAJA = (persona: string) => YA_NO_PUEDE(persona, 'CAJA.MI_CIERRE.CERRAR');
 
 /** Efectivo con que se pagó una compra o una deuda, y el que volvió al anularla. */
 const SALIDAS = `('SALIDA', 'DEVOLUCION')`;
@@ -46,6 +52,9 @@ export const COLUMNAS_CIERRE: Record<string, string> = {
   diferencia: 'c.diferencia',
   motivo_diferencia: 'c.motivo_diferencia',
   cerrado: hora('c.cerrado_en'),
+  /** Solo si no la cerró su cajero. */
+  cerrado_por: nombre('ce'),
+  motivo_cierre_ajeno: 'c.motivo_cierre_ajeno',
   revisado: hora('c.revisado_en'),
   revisado_por: nombre('re'),
   nota_revision: 'c.nota_revision',
@@ -63,6 +72,7 @@ export const COLUMNAS_CIERRE_DE_TODOS: Record<string, string> = {
   ...COLUMNAS_CIERRE,
   id_cajero: 'c.id_cajero',
   cajero: nombre('ca'),
+  id_cerrado_por: 'c.cerrado_por',
 };
 
 export const seleccionar = (columnas: Record<string, string>): string =>

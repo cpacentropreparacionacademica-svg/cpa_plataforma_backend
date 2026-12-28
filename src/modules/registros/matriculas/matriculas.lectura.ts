@@ -9,6 +9,9 @@ import { parametro } from '../../agenda/agenda.errores';
 import { exigirId, hoyDe, noEncontrado, nombreDe } from '../../cobros/cobros.comun';
 import { grupoDe } from '../dominio/grupo';
 import { Fila } from '../registro.service';
+import { avisosDeHorario } from './otras-clases';
+import { proporcionalDe, proporcionalSiEntra } from './proporcional';
+import { suGrupo } from './su-grupo';
 
 const ESTADOS = [...['SIN_COBRO', 'POR_CONFIRMAR', 'OBSERVADA', 'CONFIRMADA', 'NO_CORRESPONDE', 'GRATUITA', 'ANULADA']];
 const FILTROS = ['cobro', 'id_curso_version', 'buscar', 'rebaja', 'page', 'limit', 'offset'];
@@ -21,7 +24,7 @@ const MATRICULAS = `
          ${sinTildes(`${nombreDe('p')} || ' ' || cv.nombre_version`)} AS texto,
          COALESCE(cv.precio_version, pe.precio_base)::numeric(12,2)::text AS precio_del_curso, i.precio::text,
          (i.precio - COALESCE(i.descuento_monto, 0))::text AS total_acordado, i.descuento_monto::text AS rebaja,
-         i.descuento_motivo AS motivo_rebaja, ${nombreDe('pr')} AS rebajada_por, i.descuento_por::text AS id_rebajada_por,
+         i.proporcional_clases, i.proporcional_de, i.descuento_motivo AS motivo_rebaja, ${nombreDe('pr')} AS rebajada_por, i.descuento_por::text AS id_rebajada_por,
          i.descuento_por_autorizar::text AS por_autorizar, i.descuento_rechazado::text AS rechazado, i.sin_cobro_motivo,
          i.id_usuario_creador::text AS id_matriculada_por,
          CASE WHEN LOWER(COALESCE(i.estado_registro, 'activo')) <> 'activo' THEN 'ANULADA' WHEN d.estado IS NOT NULL THEN d.estado
@@ -36,7 +39,7 @@ const MATRICULAS = `
              AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion r WHERE r.id_transaccion_revertida = t.id_transaccion)
           HAVING COUNT(*) > 0) AS cobro_anterior,
          EXISTS (SELECT 1 FROM servicios_educativos.asistencia_clase_curso s JOIN servicios_educativos.clase_curso k USING (id_clase_curso)
-                  WHERE k.id_curso_version = i.id_curso_version AND s.id_estudiante = i.id_estudiante AND COALESCE(s.estado_registro, true)
+                  WHERE ${suGrupo('k', 'i.id_curso_version', 'i.id_estudiante')} AND s.id_estudiante = i.id_estudiante AND COALESCE(s.estado_registro, true)
                     AND s.estado_asistencia IN ('Asistió', 'Tardanza', 'En línea')) AS asistio
     FROM servicios_educativos.inscripcion_curso i
     JOIN servicios_educativos.curso_version cv USING (id_curso_version)
@@ -62,9 +65,11 @@ export class MatriculasLectura {
     private readonly reglas: ReglasService,
   ) {}
 
-  async opciones(idPersona: string, idEstudiante: unknown) {
+  async opciones(idPersona: string, idEstudiante: unknown, idCurso: unknown) {
     const db = this.dataSource;
-    const alumno = /^[1-9]\d{0,17}$/.test(String(idEstudiante ?? '')) ? String(idEstudiante) : null;
+    const [alumno, curso] = [idEstudiante, idCurso].map((id) =>
+      /^[1-9]\d{0,17}$/.test(String(id ?? '')) ? String(id) : null,
+    );
     const hoy = await hoyDe(db.manager);
     const { permisos } = await leerCuentaDeAcceso(db.manager, idPersona);
     const tieneCaja = permisos.has('CAJA.MI_CIERRE.CERRAR');
@@ -84,6 +89,9 @@ export class MatriculasLectura {
     ]);
     const data = {
       ...{ motivos, tiene_caja: tieneCaja, tiendas, saldo_a_favor: saldo as string },
+      // Si el curso ya empezó, cuánto le corresponde; y sus otras clases a esa hora.
+      proporcional: curso && (await proporcionalSiEntra(db, curso)),
+      avisos: curso && alumno ? await avisosDeHorario(db, curso, alumno) : [],
       ...{ rebaja_maxima_porcentaje: reglas.rebaja_maxima_porcentaje, puede_rebajar: puedeRebajar },
     };
     return { success: true, message: 'Cómo cobrar una matrícula.', data };
@@ -124,7 +132,9 @@ export class MatriculasLectura {
       exigirId(id, 'No se encontró la matrícula.'),
     ])) as Fila[];
     if (!fila) throw noEncontrado('No se encontró la matrícula.');
-    return { success: true, message: 'Matrícula.', data: presentar(await this.quien(idPersona), fila) };
+    const data = presentar(await this.quien(idPersona), fila);
+    const { parte } = await proporcionalDe(this.dataSource, String(fila.id));
+    return { success: true, message: 'Matrícula.', data: { ...data, proporcional: parte } };
   }
 
   private async quien(idPersona: string): Promise<Quien> {
@@ -157,6 +167,7 @@ function presentar({ idPersona, matricula, autoriza, revierte }: Quien, fila: Fi
         'ANULAR',
         matricula && cobro !== 'ANULADA' && !asistio && (cobro !== 'CONFIRMADA' || revierte) && (ajena || !fila.cobro),
       ],
+      ['CAMBIAR_DE_GRUPO', matricula && cobro !== 'ANULADA' && fila.estado === 'ACTIVA'],
       ['DAR_DE_BAJA', matricula && cobro !== 'ANULADA' && fila.estado === 'ACTIVA'],
     ] as Array<[string, boolean]>
   )

@@ -18,7 +18,7 @@ export const TIENE = (permiso: string) => `(u.es_super_usuario OR EXISTS (
                       WHERE ur.id_persona = u.id_persona AND rp.id_permiso = p.id_permiso AND ${ACTIVO('ur')} AND ${ACTIVO('r')}))))`;
 
 /** Todas las cuentas a la vez, con lo que quiere recibir cada una. */
-const PERSONAS = `
+export const PERSONAS = `
   SELECT u.id_persona, t.id_tutor, c.coordina, COALESCE(f.clase_pronto, true) AS clase_pronto,
          COALESCE(f.minutos_antes, 15) AS minutos_antes, COALESCE(f.clase_empieza, true) AS clase_empieza,
          COALESCE(f.pendientes, true) AS pendientes, COALESCE(f.curso_termina, true) AS curso_termina
