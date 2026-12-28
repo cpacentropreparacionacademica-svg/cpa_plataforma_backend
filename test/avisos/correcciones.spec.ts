@@ -74,7 +74,7 @@ describe('Lo que vuelve a ser cierto se avisa otra vez', () => {
     await s.a(`${dia}T14:46:00`);
     const { body } = await cancelar(cita);
     await s.a(`${dia}T14:47:00`);
-    expect(await s.tipos(s.ana)).toEqual([]);
+    expect(await s.tipos(s.ana)).toEqual(['CLASE_CANCELADA']);
     await s.e.ok(
       'post',
       `agenda/operaciones/${body.data.operacion.id}/deshacer`,
@@ -83,8 +83,8 @@ describe('Lo que vuelve a ser cierto se avisa otra vez', () => {
     );
     await s.a(`${dia}T14:48:00`);
     await s.a(`${dia}T14:49:00`);
-    expect(await s.tipos(s.ana)).toEqual(['CLASE_PRONTO']);
-    expect(s.salidas).toHaveLength(2);
+    expect(await s.tipos(s.ana)).toEqual(['CLASE_CANCELADA', 'CLASE_REPUESTA', 'CLASE_PRONTO']);
+    expect(s.salidas).toHaveLength(4);
   });
 
   it('al moverla y volver', async () => {

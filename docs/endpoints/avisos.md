@@ -27,7 +27,9 @@ La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlac
 | `PROMESA_VENCE`    | Desde las 16:00 del día en que un alumno prometió pagar, si no pagó        | Quien cobra deudas   |
 | `CLASE_ASIGNADA`   | Al pasarle una o varias clases, o al volver a él                           | Tutor que la recibe  |
 | `CLASE_QUITADA`    | Al pasar sus clases a otra persona                                         | Tutor que la deja    |
-| `PRUEBA`           | Al pedirlo                                                                 | Quien lo pide        |
+| `CLASE_CANCELADA`  | Al cancelar o suspender sus clases, o al cambiar los días del curso; una vez aunque sean varias | Tutor que la tenía |
+| `CLASE_REPUESTA`   | Al deshacer esa cancelación | Tutor que la tenía |
+| `PRUEBA`           | Al pedirlo, con su próxima clase                                                                 | Quien lo pide        |
 
 Coordinación es quien puede iniciar o cerrar en lugar del tutor (`SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR`). Quien es tutor y coordina recibe uno solo. Varias clases a la misma hora son un solo aviso.
 

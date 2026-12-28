@@ -18,6 +18,10 @@ export interface Traspaso {
   despues: Lado;
 }
 type Origen = 'CITA' | 'SESION';
+/** Las clases que se cancelan juntas, particulares y de curso. */
+export type Canceladas = Partial<Record<Origen, Lado[]>>;
+/** Se cancelan, se deshizo y vuelven, o su curso pasa a otros días. */
+type Que = 'CANCELADAS' | 'VUELVEN' | 'OTROS_DIAS';
 type Tipo = 'CLASE_ASIGNADA' | 'CLASE_QUITADA';
 
 const INSTANTE = `(${AHORA} AT TIME ZONE 'America/La_Paz')`;
@@ -30,6 +34,11 @@ const NOMBRE: Record<Origen, string> = {
              FROM servicios_educativos.clase_curso k JOIN servicios_educativos.curso_version v USING (id_curso_version)
              LEFT JOIN infraestructura.espacio e ON e.id_espacio = k.id_aula WHERE k.id_clase_curso = $1`,
 };
+const VARIOS_NOMBRES = `SELECT m.nombre FROM servicios_educativos.cita c JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
+   WHERE c.id_cita = ANY ($1::bigint[])
+  UNION SELECT v.nombre_version FROM servicios_educativos.clase_curso k JOIN servicios_educativos.curso_version v USING (id_curso_version)
+   WHERE k.id_clase_curso = ANY ($2::bigint[]) ORDER BY 1`;
+const NOMBRES = 3;
 const recortar = (texto: string, largo: number) => (texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto);
 const dia = (inicio: string) => `${inicio.slice(8, 10)}/${inicio.slice(5, 7)}`;
 
@@ -50,6 +59,36 @@ export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null
   return {
     titulo: recibe ? `Tienes ${inicios.length} clases nuevas` : `${inicios.length} clases ya no son tuyas`,
     texto: `${cual}, del ${dia(primera)} al ${dia(ultima)}.${recibe ? ` La primera, a las ${primera.slice(11, 16)}.${ya}` : ' Las dará otro tutor.'}`,
+  };
+}
+
+/** Sin el motivo: puede hablar de un alumno. */
+export function redactarCancelacion(nombres: string[], inicios: string[], que: Que) {
+  const vuelven = que === 'VUELVEN';
+  const [primera] = inicios;
+  const [desde, hasta] = [dia(primera), dia(inicios[inicios.length - 1])];
+  const vistos = nombres.slice(0, NOMBRES).map((nombre) => recortar(nombre, 60));
+  const faltan = nombres.length - vistos.length;
+  const cuales = faltan ? `${vistos.join(', ')} y ${faltan} más` : vistos.join(', ').replace(/, ([^,]*)$/, ' y $1');
+  if (que === 'OTROS_DIAS') {
+    const salen =
+      inicios.length === 1 ? `la clase del ${desde}` : `las ${inicios.length} clases del ${desde} al ${hasta}`;
+    return {
+      titulo: 'Cambiaron los días de tu curso',
+      texto: `${cuales}: ya no ${inicios.length === 1 ? 'va' : 'van'} ${salen}. Mira los días nuevos en el calendario.`,
+    };
+  }
+  if (inicios.length === 1) {
+    return {
+      titulo: vuelven ? 'Tu clase cancelada sí se dará' : 'Se canceló una clase tuya',
+      texto: `${cuales}, el ${desde} a las ${primera.slice(11, 16)}.`,
+    };
+  }
+  return {
+    titulo: vuelven
+      ? `${inicios.length} clases canceladas sí se darán`
+      : `Se cancelaron ${inicios.length} clases tuyas`,
+    texto: `${cuales}, ${desde === hasta ? `el ${desde}` : `del ${desde} al ${hasta}`}.`,
   };
 }
 
@@ -80,25 +119,49 @@ export class AvisosTutorService {
     }
   }
 
-  /** Con cuenta activa, menos quien hace el cambio. */
+  /** Un solo aviso por tutor, aunque un paro cancele clases particulares y de curso. */
+  async avisarCancelacion(turno: Quien, clases: Canceladas, que: Que = 'CANCELADAS'): Promise<void> {
+    const todas = (Object.entries(clases) as Array<[Origen, Lado[]]>)
+      .flatMap(([origen, lados]) => lados.map((lado) => ({ ...lado, origen })))
+      .filter(({ fin }) => fin > turno.ahora)
+      .sort((a, b) => a.inicio.localeCompare(b.inicio));
+    const personas = await this.personas(
+      turno,
+      todas.flatMap(({ tutor }) => tutor ?? []),
+    );
+    for (const [tutor, persona] of personas) {
+      const suyas = todas.filter((clase) => clase.tutor === tutor);
+      const de = (cual: Origen) => suyas.filter(({ origen }) => origen === cual).map(({ id }) => id);
+      const nombres = (await turno.manager.query(VARIOS_NOMBRES, [de('CITA'), de('SESION')])) as Array<{
+        nombre: string;
+      }>;
+      await this.escribir(turno, persona, {
+        tipo: que === 'VUELVEN' ? 'CLASE_REPUESTA' : 'CLASE_CANCELADA',
+        enlace: `/calendario?fecha=${suyas[0].inicio.slice(0, 10)}`,
+        ...redactarCancelacion(
+          nombres.map(({ nombre }) => nombre),
+          suyas.map(({ inicio }) => inicio),
+          que,
+        ),
+      });
+    }
+  }
+
+  /** Tutores en funciones y con cuenta activa, menos quien hace el cambio. */
   private async personas({ manager, sesion }: Quien, tutores: string[]): Promise<Map<string, string>> {
+    if (!tutores.length) return new Map();
     const filas = (await manager.query(
       `SELECT t.id_tutor::text AS tutor, t.id_persona::text AS persona
          FROM persona.persona_tutor t JOIN persona.persona_usuario u USING (id_persona)
-        WHERE t.id_tutor = ANY ($1::bigint[]) AND t.id_persona <> $2
+        WHERE t.id_tutor = ANY ($1::bigint[]) AND t.id_persona <> $2 AND t.estado_registro IS NOT FALSE
           AND lower(COALESCE(u.estado_registro, 'activo')) = 'activo' ORDER BY t.id_tutor`,
       [tutores, sesion.idPersona],
     )) as Array<{ tutor: string; persona: string }>;
     return new Map(filas.map(({ tutor, persona }) => [tutor, persona]));
   }
 
-  private async guardar(
-    { manager, ahora }: Quien,
-    origen: Origen,
-    tipo: Tipo,
-    persona: string,
-    lados: Lado[],
-  ): Promise<void> {
+  private async guardar(turno: Quien, origen: Origen, tipo: Tipo, persona: string, lados: Lado[]): Promise<void> {
+    const { manager, ahora } = turno;
     const ordenados = [...lados].sort((a, b) => a.inicio.localeCompare(b.inicio));
     const [{ id, inicio }] = ordenados;
     const [{ nombre, aula }] = (await manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string; aula: string }>;
@@ -113,6 +176,15 @@ export class AvisosTutorService {
     // Con una ya empezada, a esa: es la que urge. `POR_AVISAR` la reconoce por aquí para no repetir que empieza.
     const alaClase = tipo === 'CLASE_ASIGNADA' && (lados.length === 1 || inicio <= ahora);
     const enlace = alaClase ? suya : `/calendario?fecha=${inicio.slice(0, 10)}`;
+    await this.escribir(turno, persona, { tipo, titulo, texto, enlace });
+  }
+
+  /** En la bandeja y en la cola de sus equipos. */
+  private async escribir(
+    { manager }: Quien,
+    persona: string,
+    { tipo, titulo, texto, enlace }: { tipo: string; titulo: string; texto: string; enlace: string },
+  ): Promise<void> {
     await manager.query(
       `WITH nuevo AS (
          INSERT INTO servicios_educativos.aviso (id_persona, tipo, titulo, texto, enlace, creado, vence)

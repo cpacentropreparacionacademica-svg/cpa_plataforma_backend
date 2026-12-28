@@ -106,6 +106,7 @@ export class CancelarCitasService {
         'CANCELAR',
         citas.map((antes) => ({ id: antes.id_cita, antes })),
       );
+      await this.avisos.avisarCancelacion(turno, { CITA: citas.map(ladoDe) });
       const ids = citas.map(({ id_cita }) => id_cita);
       return this.motor.respuesta(turno, operacion, ids, [tocada.id_serie]);
     });
