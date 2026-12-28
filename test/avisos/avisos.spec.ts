@@ -101,11 +101,12 @@ it('cancelada o pasada a otro tutor: deja de verse', async () => {
   await s.a(`${dia}T14:50:00`);
   await s.actuar('agenda', cancelada, 'cancelar', { version: 1, motivo: 'ERROR_AGENDA' });
   await s.a(`${dia}T14:51:00`);
-  expect([await s.tipos(s.ana), await s.tipos(s.coordinacion)]).toEqual([[], []]);
+  // Lo pendiente de esa clase se retira; queda que se canceló.
+  expect([await s.tipos(s.ana), await s.tipos(s.coordinacion)]).toEqual([['CLASE_CANCELADA'], []]);
 
   const { id_cita } = await crear({ hora_inicio: '18:00', hora_fin: '19:00' });
   await s.a(`${dia}T17:50:00`);
-  expect(await s.tipos(s.ana)).toEqual(['CLASE_PRONTO']);
+  expect(await s.tipos(s.ana)).toEqual(['CLASE_CANCELADA', 'CLASE_PRONTO']);
   const { status, body } = await s.e.llamar(
     'patch',
     `agenda/citas/${id_cita}`,
@@ -115,7 +116,7 @@ it('cancelada o pasada a otro tutor: deja de verse', async () => {
   if (status !== 200) throw new Error(JSON.stringify(body));
   await s.a(`${dia}T17:51:00`);
   expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([
-    ['CLASE_QUITADA'],
+    ['CLASE_CANCELADA', 'CLASE_QUITADA'],
     ['CLASE_ASIGNADA', 'CLASE_PRONTO'],
   ]);
 });
