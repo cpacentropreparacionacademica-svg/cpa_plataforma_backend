@@ -1,5 +1,6 @@
 import type { Db } from '../servicios/sesion-agenda.service';
 import { AHORA } from '../servicios/citas.lectura';
+import type { Lado } from '../servicios/avisos-tutor.service';
 
 /** Una clase de curso con lo que hace falta para cambiarla. */
 export interface SesionFila {
@@ -102,6 +103,11 @@ export async function guardarSesiones(db: Db, actor: string, sesiones: SesionFil
   );
 }
 
+/** Lo mismo que `ladoDe`, directo de `clase_curso`. */
+export const LADO = `id_clase_curso::text AS id, id_tutor::text AS tutor,
+       to_char(fecha + hora_inicio_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
+       to_char(fecha + hora_fin_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS fin`;
+
 /** Lo que hace falta de una clase para avisarle a su tutor. */
 export const ladoDe = ({ id, idTutor, fecha, desde, hasta }: SesionFila) => ({
   ...{ id, tutor: idTutor },
@@ -119,17 +125,18 @@ export async function cancelarSesiones(db: Db, actor: string, ids: string[], mot
 
 export type SesionNueva = Pick<SesionFila, 'fecha' | 'desde' | 'hasta' | 'idTutor' | 'idAula' | 'modalidad'>;
 
-export async function crearSesiones(db: Db, actor: string, idCurso: string, sesiones: SesionNueva[]): Promise<void> {
-  if (!sesiones.length) return;
-  await db.query(
+export async function crearSesiones(db: Db, actor: string, idCurso: string, sesiones: SesionNueva[]): Promise<Lado[]> {
+  if (!sesiones.length) return [];
+  return db.query(
     `INSERT INTO servicios_educativos.clase_curso
        (id_curso_version, id_usuario, fecha, hora_inicio_real, hora_fin_real, id_tutor, id_aula, modalidad)
-     SELECT $1, $2, n.* FROM unnest($3::date[], $4::time[], $5::time[], $6::bigint[], $7::bigint[], $8::text[]) AS n`,
+     SELECT $1, $2, n.* FROM unnest($3::date[], $4::time[], $5::time[], $6::bigint[], $7::bigint[], $8::text[]) AS n
+     RETURNING ${LADO}`,
     [
       ...[idCurso, actor, columna(sesiones, 'fecha'), columna(sesiones, 'desde'), columna(sesiones, 'hasta')],
       ...[columna(sesiones, 'idTutor'), columna(sesiones, 'idAula'), columna(sesiones, 'modalidad')],
     ],
-  );
+  ) as Promise<Lado[]>;
 }
 
 /** El porqué, junto al antes y el después que ya anotan los triggers. */

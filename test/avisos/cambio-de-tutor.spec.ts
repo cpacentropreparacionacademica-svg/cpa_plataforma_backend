@@ -28,6 +28,7 @@ describe('clase particular que se repite', () => {
   beforeEach(async () => {
     const pedido = s.cita({ repeticion: { dias: [1], termina: { tras: 4 } } });
     ({ citas } = await s.e.ok('post', 'agenda/citas', pedido, coord()));
+    await s.limpiar();
   });
   const pasar = (cita: Fila, mas: Fila = {}, cambios: Fila = {}, opciones = coord()) =>
     s.e.llamar(
@@ -136,7 +137,7 @@ describe('clase particular que se repite', () => {
     expect([await s.tipos(s.beto), await s.tipos(s.ana)]).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
   });
 
-  it('deshacer y reprogramar con otro tutor también avisan; mover la hora, no', async () => {
+  it('deshacer y reprogramar con otro tutor también avisan; mover la hora, a quien la tiene', async () => {
     const { body } = await pasar(citas[1]);
     await s.limpiar();
     await s.e.ok('post', `agenda/operaciones/${body.data.operacion.id}/deshacer`, {}, coord());
@@ -162,7 +163,7 @@ describe('clase particular que se repite', () => {
       { version: citas[2].version, cambios: { hora_inicio: '16:00', hora_fin: '17:30' } },
       coord(),
     );
-    expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([[], []]);
+    expect([await s.tipos(s.ana), await s.tipos(s.beto)]).toEqual([['CLASE_MOVIDA'], []]);
   });
 
   it('ya empezada, se avisa a los dos y no se repite que empieza', async () => {
@@ -275,14 +276,14 @@ describe('curso', () => {
       expect(await dos()).toEqual([['CLASE_QUITADA'], ['CLASE_ASIGNADA']]);
     });
 
-    it('otro cambio, uno que no se guarda o una clase cancelada no avisan', async () => {
+    it('otra hora la sabe solo su tutor; lo que no se guarda no avisa, y una cancelada no se pasa', async () => {
       const [, { id }, { id: otra }] = await clases();
       expect((await editar('patch', id, { hora_fin_real: '09:30' })).status).toBe(200);
       await s.crear({ fecha: '2027-03-09', hora_inicio: '09:00', hora_fin: '10:00', id_tutor: s.tutorBeto });
       expect((await editar('patch', id, { id_tutor: s.tutorBeto })).status).toBe(409);
       expect((await editar('patch', otra, { id_tutor: s.tutorBeto, estado: 'Cancelada' })).status).toBe(200);
       // A quien la recibiría no se le dice nada; a quien la tenía, que se canceló.
-      expect(await dos()).toEqual([['CLASE_CANCELADA'], []]);
+      expect(await dos()).toEqual([['CLASE_MOVIDA', 'CLASE_CANCELADA'], []]);
     });
 
     it('cancelarla o pasarla a otra fecha se avisa, y volver a programarla también', async () => {

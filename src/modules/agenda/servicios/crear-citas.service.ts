@@ -5,6 +5,7 @@ import { aMomento } from '../dominio/fechas';
 import type { Plan, Reglas } from '../dominio/tipos';
 import type { CambiosCitaAgendaDto } from '../dto/citas.dto';
 import { AcuerdosService } from './acuerdos.service';
+import { AvisosTutorService } from './avisos-tutor.service';
 import { alumnoNuevo, columnasDe, permitePasado, serieNueva, SIN_NOVEDAD } from './cita-plan';
 import { CitaNueva, CitasRepository } from './citas.repository';
 import { AHORA } from './citas.lectura';
@@ -27,6 +28,7 @@ export class CrearCitasService {
     private readonly reglas: ReglasService,
     private readonly operaciones: OperacionesService,
     private readonly acuerdos: AcuerdosService,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   crear(sesion: SesionAgenda, cuerpo: CambiosCitaAgendaDto, solicitud: SolicitudIdempotente) {
@@ -80,6 +82,11 @@ export class CrearCitasService {
         }),
       );
       const ids = await this.repositorio.crear(manager, sesion.idPersona, nuevas);
+      await this.avisos.avisarNuevas(
+        turno,
+        'CITA',
+        nuevas.map(({ id_tutor: tutor, inicio, fin }, i) => ({ id: ids[i], tutor, inicio, fin })),
+      );
       const operacion = await this.operaciones.anotar(
         turno,
         'CREAR',

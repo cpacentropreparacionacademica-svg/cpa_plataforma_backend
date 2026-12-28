@@ -25,9 +25,10 @@ La bandeja llega así: `data: {no_leidos, data: [{id, tipo, titulo, texto, enlac
 | `FALTA_CERRAR`     | 15 minutos después de una clase por hora que sigue abierta                 | Tutor y coordinación |
 | `CURSO_TERMINA`    | Desde 7 días antes de la última clase, entre las 08:00 y las 20:00         | Coordinación         |
 | `PROMESA_VENCE`    | Desde las 16:00 del día en que un alumno prometió pagar, si no pagó        | Quien cobra deudas   |
-| `CLASE_ASIGNADA`   | Al pasarle una o varias clases, o al volver a él                           | Tutor que la recibe  |
+| `CLASE_ASIGNADA` | Al crearle una o varias clases, al pasárselas, o al volver a él | Tutor que la recibe |
 | `CLASE_QUITADA`    | Al pasar sus clases a otra persona                                         | Tutor que la deja    |
-| `CLASE_CANCELADA`  | Al cancelar o suspender sus clases, o al cambiar los días del curso; una vez aunque sean varias | Tutor que la tenía |
+| `CLASE_MOVIDA` | Al cambiar la hora o el día de sus clases; una vez aunque sean varias | Su tutor |
+| `CLASE_CANCELADA` | Al cancelar o suspender sus clases, al deshacer su creación, o al cambiar los días del curso; una vez aunque sean varias | Tutor que la tenía |
 | `CLASE_REPUESTA`   | Al deshacer esa cancelación | Tutor que la tenía |
 | `PRUEBA`           | Al pedirlo, con su próxima clase                                                                 | Quien lo pide        |
 

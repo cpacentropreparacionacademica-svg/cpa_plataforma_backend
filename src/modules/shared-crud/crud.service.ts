@@ -42,7 +42,8 @@ export class CrudService {
     await this.assertSecurityWriteAllowed(resource, payload, authUserId);
     assertSinCamposDelSistema(resource, payload, 'crear');
     await assertAltaSinAsiento(this.permissions, resource, [payload], authUserId);
-    const data = await this.repository.create(resource, payload, authUserId);
+    const rodear = this.tutores.alCrear(resource, authUserId);
+    const data = await this.repository.create(resource, payload, authUserId, rodear);
     await this.provisionAccountingAccountsAfterCreate(resource, data, authUserId);
     return { success: true, message: 'Registro creado correctamente.', data };
   }
@@ -57,7 +58,8 @@ export class CrudService {
       assertSinCamposDelSistema(resource, item, 'crear');
     }
     await assertAltaSinAsiento(this.permissions, resource, items, authUserId);
-    const data = await this.repository.createMany(resource, items, authUserId);
+    const rodear = this.tutores.alCrear(resource, authUserId);
+    const data = await this.repository.createMany(resource, items, authUserId, rodear);
     for (const row of data) {
       await this.provisionAccountingAccountsAfterCreate(resource, row, authUserId);
     }

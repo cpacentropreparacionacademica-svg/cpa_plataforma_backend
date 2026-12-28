@@ -130,6 +130,7 @@ export class OperacionesService {
       const vueltos = await revivirSesiones(turno, this.ocupacion, id, cursos ?? []);
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
       await this.avisarTutores(turno, [...deId.values()], volver);
+      await this.avisarQueNoVan(turno, [...deId.values()], volver);
       await this.avisarQueVuelven(turno, [...deId.values()], volver, cursos ?? []);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
@@ -161,6 +162,16 @@ export class OperacionesService {
         return antes ? [{ antes: ladoDe(actual), despues: ladoDe(antes) }] : [];
       }),
     );
+  }
+
+  /** Las que se habían creado y ya no están. Lo de una reprogramada lo dice la original, que vuelve. */
+  private avisarQueNoVan(turno: Turno, actuales: CitaFila[], volver: CitaFila[]): Promise<void> {
+    const quitadas = new Set(volver.filter((c) => c.estado_registro !== 'Activo').map(({ id_cita }) => id_cita));
+    const seDaban = actuales.filter(
+      ({ id_cita, id_cita_anterior, estado, estado_registro }) =>
+        quitadas.has(id_cita) && !id_cita_anterior && estado_registro === 'Activo' && estado !== 'CANCELADA',
+    );
+    return this.avisos.avisarCancelacion(turno, { CITA: seDaban.map(ladoDe) });
   }
 
   /** Las que se habían cancelado y otra vez se dan. */

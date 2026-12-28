@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { Envoltura } from '../../common/repositories/crud.repository';
 import { AvisosTutorService, type Lado } from '../agenda/servicios/avisos-tutor.service';
+import { LADO } from '../agenda/cursos/sesiones.repository';
 import { AHORA } from '../agenda/servicios/citas.lectura';
 import type { ResourceConfig } from '../resource-registry';
 
@@ -31,10 +32,26 @@ export class CambioDeTutor {
     };
   }
 
+  /** Las que se registran sueltas: para su tutor son nuevas. */
+  alCrear(resource: ResourceConfig, autor?: string): Envoltura | undefined {
+    if (resource.key !== 'clase_curso') return undefined;
+    return async (manager, guardar) => {
+      const guardado = await guardar();
+      const filas = [guardado].flat() as Array<Record<string, unknown>>;
+      const creadas = await this.leer(
+        manager,
+        filas.map(({ id_clase_curso }) => String(id_clase_curso)),
+      );
+      await this.avisar(manager, new Map(), creadas, autor);
+      return guardado;
+    };
+  }
+
   private async avisar(manager: EntityManager, antes: Map<string, Clase>, quedan: Clase[], autor = '0') {
     const pasan = quedan.flatMap((despues) => {
-      const previa = antes.get(despues.id);
-      if (!previa || !despues.viva || previa.tutor === despues.tutor) return [];
+      const previa = antes.get(despues.id) ?? { ...despues, tutor: null };
+      // La que vuelve con el mismo tutor va aparte, con `vuelven`.
+      if (!despues.viva || (previa.tutor === despues.tutor && !previa.viva)) return [];
       return [{ curso: despues.curso, antes: previa.viva ? previa : { ...previa, tutor: null }, despues }];
     });
     // A quien la tenía, aunque al cancelarla se le haya cambiado el tutor.
@@ -63,9 +80,7 @@ export class CambioDeTutor {
 
   private leer(manager: EntityManager, ids: string[]): Promise<Clase[]> {
     return manager.query(
-      `SELECT id_clase_curso::text AS id, id_curso_version::text AS curso, id_tutor::text AS tutor,
-              to_char(fecha + hora_inicio_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
-              to_char(fecha + hora_fin_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS fin,
+      `SELECT ${LADO}, id_curso_version::text AS curso,
               estado_registro IS NOT FALSE AND estado NOT IN ('Cancelada', 'Reprogramada', 'Dictada') AS viva,
               estado_registro IS FALSE OR estado IN ('Cancelada', 'Reprogramada') AS quitada
          FROM servicios_educativos.clase_curso WHERE id_clase_curso = ANY ($1::bigint[]) ORDER BY id_clase_curso`,

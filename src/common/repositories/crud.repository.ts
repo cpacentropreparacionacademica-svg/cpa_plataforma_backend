@@ -62,8 +62,11 @@ export type Envoltura = <T>(manager: EntityManager, guardar: () => Promise<T>) =
 export class CrudRepository {
   constructor(private readonly dataSource: DataSource, private readonly metadata: ResourceMetadataService) {}
 
-  async create(resource: ResourceConfig, payload: Record<string, unknown>, authUserId?: string): Promise<Record<string, unknown>> {
+  async create(resource: ResourceConfig, payload: Record<string, unknown>, authUserId?: string, rodear?: Envoltura): Promise<Record<string, unknown>> {
     try {
+      if (rodear) {
+        return await this.dataSource.transaction((manager) => rodear(manager, () => this.insertOne(manager, resource, payload, authUserId)));
+      }
       return await this.insertOne(this.dataSource.manager, resource, payload, authUserId);
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
@@ -72,7 +75,7 @@ export class CrudRepository {
     }
   }
 
-  async createMany(resource: ResourceConfig, payloads: Record<string, unknown>[], authUserId?: string): Promise<Record<string, unknown>[]> {
+  async createMany(resource: ResourceConfig, payloads: Record<string, unknown>[], authUserId?: string, rodear?: Envoltura): Promise<Record<string, unknown>[]> {
     if (!Array.isArray(payloads) || payloads.length === 0) {
       throw new BadRequestException('Envía al menos un registro.');
     }
@@ -83,11 +86,14 @@ export class CrudRepository {
 
     try {
       return await this.dataSource.transaction(async (manager) => {
-        const rows: Record<string, unknown>[] = [];
-        for (const payload of payloads) {
-          rows.push(await this.insertOne(manager, resource, payload, authUserId));
-        }
-        return rows;
+        const guardar = async () => {
+          const rows: Record<string, unknown>[] = [];
+          for (const payload of payloads) {
+            rows.push(await this.insertOne(manager, resource, payload, authUserId));
+          }
+          return rows;
+        };
+        return rodear ? rodear(manager, guardar) : guardar();
       });
     } catch (error) {
       const httpException = toHttpDatabaseException(error);
