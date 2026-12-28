@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { SesionCobros } from '../caja/sesion-cobros';
 import { Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
+import { repartir } from './respaldo';
 
 export interface HorasAFavorFila {
   id: string;
@@ -12,6 +13,8 @@ export interface HorasAFavorFila {
   valor: string;
   /** Al aprobarse: lo que bajó de la deuda del paquete y lo que quedó a favor. */
   a_deuda: string | null;
+  /** Lo que se le había rebajado o castigado: no se devuelve. */
+  perdonado: string | null;
   a_favor: string | null;
   motivo: string;
   estado: 'PROPUESTO' | 'APROBADO' | 'RECHAZADO' | 'ANULADO';
@@ -36,7 +39,13 @@ export function accionesDeHoras(sesion: SesionCobros, { estado, alumno, pedido_p
 export class HorasAFavorLectura {
   async vista(db: Db, sesion: SesionCobros, id: string) {
     const fila = await this.fila(db, id);
-    return { ...fila, acciones: accionesDeHoras(sesion, fila) };
+    const { estado, paquete, valor } = fila;
+    const reparto = estado === 'PROPUESTO' ? await repartir(db, paquete.id, valor) : null;
+    const previsto = reparto && {
+      ...{ a_deuda: reparto.a_deuda, perdonado: reparto.perdonado, a_favor: reparto.a_favor },
+      pendientes: reparto.pendientes,
+    };
+    return { ...fila, previsto, acciones: accionesDeHoras(sesion, fila) };
   }
 
   async fila(db: Db, id: string): Promise<HorasAFavorFila> {
@@ -44,7 +53,7 @@ export class HorasAFavorLectura {
     const [fila] = (await db.query(
       `SELECT h.id_horas_a_favor::text AS id, h.numero, h.fecha::text, json_build_object('id', h.id_estudiante::text, 'nombre', ${nombreDe('a')}) AS alumno,
               json_build_object('id', q.id_paquete_alumno::text, 'numero', q.numero, 'nombre', q.nombre) AS paquete, h.minutos, h.valor::text,
-              h.a_deuda::text, (h.valor - h.a_deuda)::text AS a_favor, h.motivo, h.estado,
+              h.a_deuda::text, CASE WHEN h.a_deuda IS NOT NULL THEN h.perdonado::text END AS perdonado, (h.valor - h.a_deuda - h.perdonado)::text AS a_favor, h.motivo, h.estado,
               json_build_object('id', h.id_usuario_creador::text, 'nombre', ${nombreDe('u')}) AS pedido_por, ${instante('h.fecha_registro')} AS pedido_en,
               CASE WHEN h.resuelto_por IS NOT NULL THEN ${nombreDe('v')} END AS resuelto_por, ${instante('h.resuelto_en')} AS resuelto_en, h.resuelto_motivo,
               h.motivo_anulacion, h.id_transaccion::text AS id_asiento, n.numero AS numero_asiento, h.version_registro AS version_fila

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { IdempotenciaService } from '../../../common/idempotencia/idempotencia.service';
-import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
+import { aCentavos } from '../../agenda/dominio/dinero';
 import type { Anulado } from '../../contabilidad/asiento/anulacion.service';
 import type { SesionCobros } from '../caja/sesion-cobros';
 import {
@@ -24,9 +24,11 @@ import { PaqueteFila, PaquetesLectura } from '../paquetes/paquetes.lectura';
 import { exigirConfirmado } from '../paquetes/sesion-paquetes';
 import type { PedirHorasAFavorDto, ResolverHorasAFavorDto } from './horas-a-favor.dto';
 import { HorasAFavorFila, HorasAFavorLectura } from './horas-a-favor.lectura';
+import { exigirReparto } from './respaldo';
 
 /**
  * Devolver lo que queda de un paquete ya usado: sus horas libres pasan, por lo que costaron, a saldo a favor.
+ * Queda a favor solo lo que pagó: primero baja lo que debe, y lo rebajado o castigado no se le devuelve.
  * Lo pide quien atiende y otra persona le da el check. Lo reservado y lo usado no se toca.
  */
 @Injectable()
@@ -53,6 +55,7 @@ export class HorasAFavorService {
       )) as Array<{ numero: string }>;
       if (previo) throw conflicto('YA_EXISTE', `Ya se pidió en ${previo.numero}. Espera a que se resuelva.`, previo);
       const { minutos, valor } = await this.libre(manager, paquete);
+      await exigirReparto(manager, paquete, valor);
       const fecha = await hoyDe(manager);
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.horas_a_favor (numero, id_paquete_alumno, id_estudiante, fecha, minutos, valor, motivo, id_usuario_creador)
@@ -79,19 +82,23 @@ export class HorasAFavorService {
         );
       }
       const fecha = await hoyDe(manager);
-      const deudas = await this.deudaDelPaquete(manager, paquete, aCentavos(valor));
-      const aDeuda = Object.values(deudas).reduce((suma, importe) => suma + aCentavos(importe), 0);
-      const aFavor = aCentavos(valor) - aDeuda;
+      const { id_partida, a_deuda, perdonado, a_favor } = await exigirReparto(manager, paquete, valor);
       const movimientos = [
         { id_cuenta: await this.cuentas.de(manager, 'PAQUETE', fila.alumno.id), debe: aCentavos(valor), haber: 0 },
       ];
       for (const [cuenta, haber] of [
-        ['CXC_ALUMNO', aDeuda],
-        ['SALDO_A_FAVOR', aFavor],
+        ['CXC_ALUMNO', aCentavos(a_deuda)],
+        ['SALDO_A_FAVOR', aCentavos(a_favor)],
       ] as const) {
         if (haber)
           movimientos.push({ id_cuenta: await this.cuentas.de(manager, cuenta, fila.alumno.id), debe: 0, haber });
       }
+      // Lo que se perdonó ya fue un gasto: las horas que no usará lo compensan.
+      if (aCentavos(perdonado)) {
+        const vencido = await this.cuentas.operativa(manager, 'VENCIDO');
+        movimientos.push({ id_cuenta: vencido, debe: 0, haber: aCentavos(perdonado) });
+      }
+      const deudas: Record<string, string> = id_partida && aCentavos(a_deuda) ? { [id_partida]: a_deuda } : {};
       const idTransaccion = await conPartidas(manager, { cobradas: deudas }, () =>
         this.asiento.crear(manager, idPersona, {
           ...{ fecha, tipo: 'PAQUETE_A_FAVOR', alumno: fila.alumno.id, movimientos },
@@ -104,9 +111,9 @@ export class HorasAFavorService {
         [paquete.id, minutos, fecha, idTransaccion, `${fila.numero}: ${fila.motivo}`.slice(0, 200), idPersona],
       );
       await manager.query(
-        `UPDATE contabilidad.horas_a_favor SET estado = 'APROBADO', fecha = $2, a_deuda = $3, id_transaccion = $4, resuelto_por = $5,
+        `UPDATE contabilidad.horas_a_favor SET estado = 'APROBADO', fecha = $2, a_deuda = $3, perdonado = $7, id_transaccion = $4, resuelto_por = $5,
                 resuelto_en = now(), resuelto_motivo = $6, id_usuario_modificacion = $5 WHERE id_horas_a_favor = $1`,
-        [id, fecha, aImporte(aDeuda), idTransaccion, idPersona, cuerpo.motivo?.trim() || null],
+        [id, fecha, a_deuda, idTransaccion, idPersona, cuerpo.motivo?.trim() || null, perdonado],
       );
       await numerarAsientos(manager);
     });
@@ -191,23 +198,5 @@ export class HorasAFavorService {
     }
     await exigirClasesCerradas(manager, paquete, 'todavía puede usarse');
     return { minutos, valor };
-  }
-
-  /** Si el paquete se quedó debiendo, no se le devuelve lo que nunca pagó: baja primero esa deuda. */
-  private async deudaDelPaquete(manager: EntityManager, { id_asiento }: PaqueteFila, hasta: number) {
-    const partidas = (await manager.query(
-      `SELECT id_partida::text AS id, GREATEST(saldo - contabilidad.fn_apartado_partida(id_partida), 0)::numeric(12,2)::text AS saldo
-         FROM contabilidad.partida_abierta WHERE id_transaccion = $1 AND entidad_tipo = 'ESTUDIANTE_CXC' AND importe > 0 ORDER BY id_partida`,
-      [id_asiento],
-    )) as Array<{ id: string; saldo: string }>;
-    const elegidas: Record<string, string> = {};
-    let resta = hasta;
-    for (const { id, saldo } of partidas) {
-      const parte = Math.min(resta, aCentavos(saldo));
-      if (!parte) continue;
-      elegidas[id] = aImporte(parte);
-      resta -= parte;
-    }
-    return elegidas;
   }
 }

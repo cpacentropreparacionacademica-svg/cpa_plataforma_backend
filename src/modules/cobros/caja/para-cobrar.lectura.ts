@@ -112,7 +112,7 @@ export class ParaCobrarLectura {
           [id],
         ) as Promise<Pendiente[]>,
         this.db.query(
-          `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero AS concepto, (g.importe - ${RECUPERADO})::numeric(12,2)::text AS saldo
+          `SELECT * FROM (SELECT g.id_castigo::text AS id, g.numero AS concepto, (g.importe - ${RECUPERADO} - contabilidad.fn_castigo_entregado(g.id_castigo))::numeric(12,2)::text AS saldo
            FROM contabilidad.castigo_deuda g WHERE g.id_estudiante = $1 AND g.estado = 'APROBADO') x WHERE x.saldo::numeric > 0 ORDER BY x.id::bigint`,
           [id],
         ) as Promise<unknown[]>,

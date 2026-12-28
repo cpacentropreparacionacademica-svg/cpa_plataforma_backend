@@ -23,6 +23,7 @@ import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
 import { documentoDelAsiento } from './documento-del-asiento';
 import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
+import { HORAS_CON_RESPALDO } from './horas-a-favor/respaldo';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
 import { soltarQrAnulado } from './pagos-qr/qr-a-favor';
@@ -59,8 +60,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   ) {}
 
   onModuleInit(): void {
-    this.anulacion.alAnular(this);
-    this.anulacion.alAnular(RESPALDO_AL_ANULAR);
+    [this, RESPALDO_AL_ANULAR, HORAS_CON_RESPALDO].forEach((gancho) => this.anulacion.alAnular(gancho));
   }
 
   /** Devuelve a la bandeja una declaración confirmada, tenga asiento o no. */

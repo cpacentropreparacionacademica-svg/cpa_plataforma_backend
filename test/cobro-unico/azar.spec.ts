@@ -329,6 +329,63 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       },
     ],
     [
+      3,
+      // De punta a punta: se paga, se rebaja o se castiga lo que debe por un paquete, y se entregan sus horas.
+      async () => {
+        const deuda = await alguno(
+          `SELECT q.id_paquete_alumno::text AS id, q.id_estudiante::text AS alumno, d.id_partida::text,
+                  ((d.saldo - contabilidad.fn_apartado_partida(d.id_partida)) * 100)::int AS libre
+             FROM contabilidad.paquete_alumno q CROSS JOIN LATERAL contabilidad.fn_deuda_de_paquete(q.id_paquete_alumno) d
+            WHERE q.estado = 'VIGENTE' AND d.saldo > contabilidad.fn_apartado_partida(d.id_partida)`,
+        );
+        if (!deuda) return;
+        const { id, alumno, id_partida } = deuda;
+        const importe = bs(entero(0, 1) ? deuda.libre : entero(1, deuda.libre));
+        const como = entero(0, 2);
+        if (como === 0) {
+          const renglones = [{ tipo: 'DEUDA', id_partida, importe }];
+          const cuerpo = { id_estudiante: alumno, renglones, efectivo: importe, es_otra: true };
+          const cobro = anotar('pagar un paquete', await s.cobrar(cuerpo));
+          if (cobro && entero(0, 3)) anotar('revisar su pago', await s.revisar(cobro.id));
+        } else if (como === 1) {
+          const rebaja = anotar('rebajar un paquete', await s.caja('rebajas', { id_partida, importe, motivo }));
+          if (rebaja?.estado === 'POR_AUTORIZAR') {
+            anotar(
+              'autorizar su rebaja',
+              await s.conta(`rebajas/${rebaja.id}/aprobar`, { version_fila: rebaja.version_fila }, s.direccion),
+            );
+          }
+          if (rebaja) {
+            const { version_fila } = await s.leer(`rebajas/${rebaja.id}`);
+            anotar('revisar su rebaja', await s.conta(`rebajas/${rebaja.id}/revisar`, { version_fila }));
+          }
+        } else {
+          const cuerpo = { id_estudiante: alumno, partidas: [{ id_partida, importe }], motivo };
+          const castigo = anotar('castigar un paquete', await s.conta('castigos', cuerpo));
+          if (castigo) anotar('aprobar su castigo', await s.conta(`castigos/${castigo.id}/aprobar`, {}, s.direccion));
+        }
+        const horas = anotar('entregar sus horas', await s.conta('horas-a-favor', { id_paquete: id, motivo }));
+        if (!horas) return;
+        const cuerpo = { version_fila: horas.version_fila };
+        anotar('aprobar su entrega', await s.conta(`horas-a-favor/${horas.id}/aprobar`, cuerpo, s.contador2));
+      },
+    ],
+    [
+      2,
+      // Deshacer el cobro, la rebaja o el castigo con el que contaron unas horas que ya pasaron a favor.
+      async () => {
+        const respaldo = await alguno(
+          `SELECT DISTINCT a.id_transaccion::text AS id FROM contabilidad.horas_a_favor h
+             CROSS JOIN LATERAL contabilidad.fn_deuda_de_paquete(h.id_paquete_alumno) d JOIN contabilidad.partida_aplicacion a USING (id_partida)
+            WHERE h.estado = 'APROBADO' AND a.importe > 0 AND a.id_transaccion <> h.id_transaccion
+              AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = a.id_transaccion)`,
+        );
+        if (!respaldo) return;
+        const ruta = `transaccion/${respaldo.id}/revert`;
+        anotar('deshacer lo que respalda', await s.contaConCaja(ruta, { motivo }, s.contador2));
+      },
+    ],
+    [
       2,
       async () => {
         const horas = await alguno(
@@ -484,7 +541,9 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     [
       1,
       async () => {
-        const paquete = { minutos: 120, precio: '45.00', efectivo: '45.00', es_otra: true };
+        const debe = entero(0, 1) ? 0 : entero(1, 4500);
+        const pago = { efectivo: bs(4500 - debe), ...(debe && { debe: bs(debe) }) };
+        const paquete = { minutos: 120, precio: '45.00', ...pago, es_otra: true };
         const cuerpo = { id_estudiante: uno(alumnos), ...paquete };
         const vendido = anotar('paquete aparte', await s.conta('paquetes', cuerpo, s.contador2));
         if (vendido) anotar('confirmar paquete', await s.confirmarPaquete(vendido));

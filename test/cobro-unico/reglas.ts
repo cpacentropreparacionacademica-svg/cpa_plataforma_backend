@@ -53,6 +53,25 @@ export const REGLAS: Record<string, string> = {
       FROM contabilidad.v_anticipo_de_clase v WHERE v.revisado GROUP BY 1) x WHERE clases > hay`,
   'de un paquete no se toman más horas de las que trae': `
     SELECT numero FROM contabilidad.paquete_alumno WHERE reservados + usados + vencidos > minutos`,
+  'de unas horas solo queda a favor lo que entró con check': `
+    SELECT * FROM contabilidad.v_horas_a_favor_sin_respaldo`,
+  // Contado de otra manera que en la vista: todo el dinero del paquete, menos lo que valió lo usado y lo vencido.
+  'lo que queda a favor de un paquete no pasa de lo pagado menos lo gastado': `
+    SELECT q.numero FROM contabilidad.paquete_alumno q
+      JOIN (SELECT id_paquete_alumno, SUM(valor - a_deuda - perdonado) AS a_favor, SUM(valor) AS valor FROM contabilidad.horas_a_favor
+             WHERE estado = 'APROBADO' GROUP BY 1) h USING (id_paquete_alumno)
+      LEFT JOIN contabilidad.v_deuda_de_cobro v ON v.id_transaccion = q.id_transaccion
+            AND v.id_renglon IN (SELECT id_renglon FROM contabilidad.cobro_caja_renglon WHERE id_paquete_alumno = q.id_paquete_alumno)
+      LEFT JOIN contabilidad.partida_abierta b ON b.id_transaccion = q.id_transaccion AND b.entidad_tipo = 'ESTUDIANTE_CXC' AND b.importe > 0
+            AND (q.id_cobro IS NULL OR b.id_partida = v.id_partida)
+     WHERE h.a_favor > 0 AND h.a_favor > q.precio - q.debe - (q.precio - h.valor)
+       + COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+                    WHERE r.id_partida = b.id_partida AND c.estado = 'REVISADO'), 0)
+       + COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r JOIN contabilidad.cobro_caja c USING (id_cobro, version)
+                    JOIN contabilidad.castigo_deuda_detalle d USING (id_castigo) WHERE d.id_partida = b.id_partida AND c.estado = 'REVISADO'), 0)
+       + COALESCE((SELECT SUM(a.importe) FROM contabilidad.partida_aplicacion a JOIN contabilidad.recibo_cobro r USING (id_transaccion)
+                    WHERE a.id_partida = b.id_partida
+                      AND NOT EXISTS (SELECT 1 FROM contabilidad.transaccion t WHERE t.id_transaccion_revertida = r.id_transaccion)), 0)`,
   'un QR no se reparte por más de lo que fue': `
     SELECT q.referencia, q.monto, SUM(p.importe) FROM contabilidad.pago_qr q JOIN contabilidad.pago_qr_parte p USING (referencia)
      GROUP BY 1, 2 HAVING SUM(p.importe) > q.monto`,

@@ -38,7 +38,7 @@ export const RECUPERADO = `COALESCE((SELECT SUM(r.importe) FROM contabilidad.cob
 
 const COLUMNAS = `g.id_castigo::text AS id, g.numero, g.fecha::text, json_build_object('id', g.id_estudiante::text, 'nombre', ${nombreDe('a')}) AS alumno,
   g.importe::text, ${RECUPERADO}::numeric(12,2)::text AS recuperado,
-  (CASE g.estado WHEN 'APROBADO' THEN g.importe - ${RECUPERADO} ELSE 0 END)::numeric(12,2)::text AS saldo, g.motivo, g.estado,
+  (CASE g.estado WHEN 'APROBADO' THEN GREATEST(g.importe - ${RECUPERADO} - contabilidad.fn_castigo_entregado(g.id_castigo), 0) ELSE 0 END)::numeric(12,2)::text AS saldo, g.motivo, g.estado,
   json_build_object('id', g.id_usuario_creador::text, 'nombre', ${nombreDe('u')}) AS propuesto_por, ${instante('g.fecha_registro')} AS propuesto_en,
   CASE WHEN g.resuelto_por IS NOT NULL THEN ${nombreDe('v')} END AS resuelto_por, ${instante('g.resuelto_en')} AS resuelto_en, g.resuelto_motivo,
   g.motivo_anulacion, g.id_transaccion::text AS id_asiento, n.numero AS numero_asiento, g.version_registro AS version_fila,

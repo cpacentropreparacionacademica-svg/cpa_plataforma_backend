@@ -11,7 +11,9 @@ interface Hueco {
 }
 
 interface Promesa {
-  id_declaracion: string;
+  /** Nulo: es un cobro de caja sin check. */
+  id_declaracion: string | null;
+  id_cobro: string | null;
   numero: string;
   fecha: string;
   usa: string;
@@ -28,7 +30,7 @@ async function huecos(manager: EntityManager, alumno: string): Promise<Hueco[]> 
 const huecoA = (dia: string, lista: Hueco[]): number => lista.filter(({ fecha }) => fecha <= dia).at(-1)?.falta ?? 0;
 
 /**
- * Lo que una clase ya declaró pagado con saldo a favor sigue teniendo de dónde salir. Un hueco que ya
+ * Lo que una clase o un cobro sin check ya pagaron con saldo a favor sigue teniendo de dónde salir. Un hueco que ya
  * estaba no impide nada: solo cuenta lo que esta operación le quita. Requiere al alumno bloqueado.
  */
 async function exigirRespaldo(
@@ -45,11 +47,14 @@ async function exigirRespaldo(
     .filter(({ falta }) => falta > 0);
   if (!faltan.length) return;
   const promesas = (await manager.query(
-    `SELECT id_declaracion::text, numero, fecha::text, sin_anticipo::numeric(12,2)::text AS usa FROM contabilidad.fn_saldo_declarado($1)
-      WHERE sin_anticipo > 0 ORDER BY fecha DESC, id_declaracion DESC`,
+    `SELECT id_declaracion::text, id_cobro::text, numero, fecha::text, usa::numeric(12,2)::text FROM (
+       SELECT id_declaracion, NULL::bigint AS id_cobro, numero, fecha, sin_anticipo AS usa FROM contabilidad.fn_saldo_declarado($1) WHERE sin_anticipo > 0
+       UNION ALL SELECT NULL, id_cobro, numero, fecha, saldo_a_favor FROM contabilidad.cobro_caja
+                  WHERE id_estudiante = $1 AND saldo_a_favor > 0 AND estado IN ('POR_REVISAR', 'OBSERVADO')) x
+      ORDER BY id_cobro IS NOT NULL, fecha DESC, id_declaracion DESC, id_cobro DESC`,
     [alumno],
   )) as Promesa[];
-  // Las últimas primero, hasta juntar lo que falta: las demás siguen cubiertas.
+  // Las clases y las últimas primero, hasta juntar lo que falta: las demás siguen cubiertas.
   const elegidas = new Set<Promesa>();
   for (const { fecha, falta } of faltan) {
     let resta = falta - [...elegidas].reduce((suma, { usa }) => suma + aCentavos(usa), 0);
@@ -61,10 +66,13 @@ async function exigirRespaldo(
     }
   }
   if (!elegidas.size) return;
-  const clases = [...elegidas].map(({ id_declaracion, numero }) => ({ id_declaracion, numero }));
-  const numeros = clases.map(({ numero }) => numero).join(', ');
+  const todas = [...elegidas];
+  const clases = todas.flatMap(({ id_declaracion, numero }) => (id_declaracion ? [{ id_declaracion, numero }] : []));
+  const cobros = todas.flatMap(({ id_cobro, numero }) => (id_cobro ? [{ id: id_cobro, numero }] : []));
+  const numeros = todas.map(({ numero }) => numero).join(', ');
   const mayor = aImporte(Math.max(...faltan.map(({ falta }) => falta)));
-  const [la, corrija] = clases.length > 1 ? ['las', 'corrijan'] : ['la', 'corrija'];
+  const [la, corrija] =
+    todas.length > 1 ? [cobros.length ? 'los' : 'las', 'corrijan'] : [clases.length ? 'la' : 'lo', 'corrija'];
   throw conflicto(
     'SALDO_YA_DECLARADO',
     `Bs ${mayor} de este dinero ya se usaron en ${numeros}: ${
@@ -72,7 +80,7 @@ async function exigirRespaldo(
         ? `obsérva${la} primero para que se ${corrija} a «debe».`
         : `avisa a contabilidad para que ${la} observe y se ${corrija} a «debe». Después lo intentas otra vez.`
     }`,
-    { clases },
+    { clases, ...(cobros.length && { cobros }) },
   );
 }
 

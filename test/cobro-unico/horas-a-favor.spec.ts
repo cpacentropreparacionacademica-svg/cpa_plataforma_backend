@@ -125,3 +125,158 @@ it('dos checks, o el check y una clase que las usa a la vez: esas horas salen un
   expect(dos.map(({ status }) => status).sort()).toEqual([200, 409]);
   expect(await aFavor()).toBe('297.50');
 });
+
+// ── Solo lo que pagó de verdad ──────────────────────────────────────────────────────────
+
+/** Un paquete de diez horas por Bs 400, sin usar, del que quedó debiendo `debe`. */
+const debiendo = async (debe: string) => {
+  const efectivo = (400 - Number(debe)).toFixed(2);
+  const { id } = await s.vender(s.a, { minutos: 600, precio: '400.00', efectivo, debe });
+  const [{ id_partida }] = await s.e.sql(`SELECT id_partida::text FROM contabilidad.fn_deuda_de_paquete($1)`, [id]);
+  return { id: id as string, id_partida: id_partida as string };
+};
+const castigar = async (id_partida: string, importe: string) => {
+  const cuerpo = { id_estudiante: s.a, partidas: [{ id_partida, importe }], motivo };
+  return (await s.contaOk('castigos', cuerpo)) as Fila;
+};
+const aprobarCastigo = ({ id }: Fila) => s.contaOk(`castigos/${String(id)}/aprobar`, {}, s.direccion);
+const pagar = (id_partida: string, importe: string, rebaja?: Fila) =>
+  s.cobrarOk({
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'DEUDA', id_partida, importe, ...(rebaja && { rebaja }) }],
+    efectivo: importe,
+  });
+const pasar = async (id: string) => (await resolver('aprobar', await pedido(id))).body.data as Fila;
+const revertir = (id: unknown) => s.conta(`transaccion/${String(id)}/revert`, { motivo }, s.contador2);
+
+it('lo castigado no es dinero: si no pagó nada, nada queda a su favor; si pagó una parte, solo esa', async () => {
+  const nada = await debiendo('400.00');
+  await aprobarCastigo(await castigar(nada.id_partida, '400.00'));
+  expect(error(await pedir(nada.id))).toEqual([409, 'HORAS_SIN_PAGAR']);
+  const parte = await debiendo('300.00');
+  const castigo = await castigar(parte.id_partida, '300.00');
+  const espera = await pedir(parte.id);
+  expect(error(espera)).toEqual([409, 'DEUDA_SIN_RESOLVER']);
+  expect(espera.body.error.pendientes).toEqual([{ tipo: 'CASTIGO', id: castigo.id, numero: castigo.numero }]);
+  await aprobarCastigo(castigo);
+  const documento = await pedido(parte.id);
+  expect(documento).toMatchObject({
+    ...{ valor: '400.00', a_favor: null, perdonado: null },
+    previsto: { a_deuda: '0.00', perdonado: '300.00', a_favor: '100.00', pendientes: [] },
+  });
+  const hecho = (await resolver('aprobar', documento)).body.data;
+  expect(hecho).toMatchObject({ a_deuda: '0.00', perdonado: '300.00', a_favor: '100.00', previsto: null });
+  expect(await aFavor()).toBe('100.00');
+  // Ya entregó esas horas: lo castigado de ellas no se le vuelve a cobrar. Lo del otro paquete, sí.
+  const { castigadas } = await s.verCaja(`cobrar/alumnos/${s.a}`);
+  expect(castigadas).toMatchObject([{ saldo: '400.00' }]);
+  const renglones = [{ tipo: 'CASTIGADA', id_castigo: castigo.id, importe: '10.00' }];
+  expect(error(await s.cobrar({ id_estudiante: s.a, renglones, efectivo: '10.00' }))).toEqual([
+    422,
+    'PAGO_MAYOR_A_LA_DEUDA',
+  ]);
+  // Y el castigo que las respalda no se deshace mientras tanto.
+  const [{ asiento }] = await s.e.sql(
+    `SELECT id_transaccion::text AS asiento FROM contabilidad.castigo_deuda WHERE id_castigo = $1`,
+    [castigo.id],
+  );
+  expect(error(await revertir(asiento))).toEqual([409, 'HORAS_YA_A_FAVOR']);
+  expect((await revertir(hecho.id_asiento)).status).toBeLessThan(300);
+  expect((await revertir(asiento)).status).toBeLessThan(300);
+});
+
+it('lo rebajado tampoco, y no se deshace el cobro ni la rebaja que lo respaldan', async () => {
+  const { id, id_partida } = await debiendo('400.00');
+  const cobro = await pagar(id_partida, '390.00', { importe: '10.00', motivo });
+  const espera = await pedir(id);
+  expect(error(espera)).toEqual([409, 'DEUDA_SIN_RESOLVER']);
+  expect(espera.body.message).toContain(cobro.numero);
+  expect((await s.revisar(cobro.id)).status).toBe(200);
+  const hecho = await pasar(id);
+  expect(hecho).toMatchObject({ a_deuda: '0.00', perdonado: '10.00', a_favor: '390.00' });
+  expect(await aFavor()).toBe('390.00');
+  expect(error(await s.conta(`cobros/${cobro.id}/anular`, { motivo }))).toEqual([409, 'HORAS_YA_A_FAVOR']);
+  expect((await revertir(hecho.id_asiento)).status).toBeLessThan(300);
+  expect((await s.conta(`cobros/${cobro.id}/anular`, { motivo })).status).toBe(200);
+  // Una rebaja sola, después de pagar el resto.
+  const sola = (await s.caja('rebajas', { id_partida, importe: '10.00', motivo })).body.data;
+  expect(error(await pedir(id))).toEqual([409, 'DEUDA_SIN_RESOLVER']);
+  await s.contaOk(`rebajas/${sola.id}/revisar`, { version_fila: sola.version_fila });
+  expect(await pasar(id)).toMatchObject({ a_deuda: '390.00', perdonado: '10.00', a_favor: '0.00' });
+  expect(await aFavor()).toBe('0.00');
+  expect((await s.verCaja(`cobrar/alumnos/${s.a}`)).debe).toBe('0.00');
+});
+
+it('se vuelve a contar al dar el check, no solo al pedirlo', async () => {
+  const { id, id_partida } = await debiendo('400.00');
+  const documento = await pedido(id);
+  expect(documento.previsto).toMatchObject({ a_deuda: '400.00', a_favor: '0.00' });
+  const cobro = await pagar(id_partida, '400.00');
+  expect(error(await resolver('aprobar', documento))).toEqual([409, 'DEUDA_SIN_RESOLVER']);
+  expect((await s.leer(`horas-a-favor/${documento.id}`)).previsto.pendientes).toMatchObject([{ id: cobro.id }]);
+  expect((await s.conta(`cobros/${cobro.id}/anular`, { motivo })).status).toBe(200);
+  await aprobarCastigo(await castigar(id_partida, '400.00'));
+  expect(error(await resolver('aprobar', documento))).toEqual([409, 'HORAS_SIN_PAGAR']);
+  expect(await aFavor()).toBe('0.00');
+});
+
+it('lo castigado que al final pagó sí es dinero, y ese pago ya no se anula', async () => {
+  const { id, id_partida } = await debiendo('300.00');
+  const castigo = await castigar(id_partida, '300.00');
+  await aprobarCastigo(castigo);
+  const cobro = await s.cobrarOk({
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'CASTIGADA', id_castigo: castigo.id, importe: '120.00' }],
+    efectivo: '120.00',
+  });
+  expect(error(await pedir(id))).toEqual([409, 'DEUDA_SIN_RESOLVER']);
+  expect((await s.revisar(cobro.id)).status).toBe(200);
+  expect(await pasar(id)).toMatchObject({ perdonado: '180.00', a_favor: '220.00' });
+  expect(error(await s.conta(`cobros/${cobro.id}/anular`, { motivo }))).toEqual([409, 'HORAS_YA_A_FAVOR']);
+});
+
+it('pagado en partes, con QR, con saldo a favor y con recibo: todo eso es dinero', async () => {
+  const anticipo = await s.cobrarOk({
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'ANTICIPO', importe: '100.00' }],
+    efectivo: '100.00',
+  });
+  expect((await s.revisar(anticipo.id)).status).toBe(200);
+  const venta = await s.cobrarOk({
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'PAQUETE', id_paquete: await s.paquete(10, 400) }],
+    ...{ efectivo: '50.00', saldo_a_favor: '100.00', debe: '250.00', es_otra: true },
+  });
+  expect((await s.revisar(venta.id)).status).toBe(200);
+  const [{ id }] = await s.e.sql(`SELECT id_paquete_alumno::text AS id FROM contabilidad.paquete_alumno`);
+  const [{ id_partida }] = await s.e.sql(`SELECT id_partida::text FROM contabilidad.fn_deuda_de_paquete($1)`, [id]);
+  const porQr = await s.cobrarOk({
+    id_estudiante: s.a,
+    renglones: [{ tipo: 'DEUDA', id_partida, importe: '90.00' }],
+    ...{ qr: '90.00', referencia_qr: 'HF-90' },
+  });
+  expect((await s.revisar(porQr.id)).status).toBe(200);
+  await s.contaOk(`deudas/${s.a}/cobros`, { efectivo: '60.00' });
+  // Pagó 300 de 400: la deuda que queda baja primero.
+  const hecho = await pasar(id);
+  expect(hecho).toMatchObject({ a_deuda: '100.00', perdonado: '0.00', a_favor: '300.00' });
+  const conQr = await s.conta(`cobros/${porQr.id}/anular`, { motivo, qr_a_favor: true });
+  expect(error(conQr)).toEqual([409, 'HORAS_YA_A_FAVOR']);
+});
+
+it('vendido más barato, vale lo que pagó; y en un cobro con otra deuda, solo cuenta la del paquete', async () => {
+  const id_paquete = await s.paquete(4, 100);
+  const id_bien = await s.producto(5);
+  const renglones = [
+    { tipo: 'PAQUETE', id_paquete },
+    { tipo: 'PRODUCTO', id_bien, cantidad: '1' },
+  ];
+  const { total } = await s.previa({ id_estudiante: s.a, renglones }).then(({ body }) => body.data);
+  const cobro = await s.cobrarOk({ id_estudiante: s.a, renglones, debe: total });
+  expect((await s.revisar(cobro.id)).status).toBe(200);
+  const [{ id }] = await s.e.sql(`SELECT id_paquete_alumno::text AS id FROM contabilidad.paquete_alumno`);
+  expect(await pasar(id)).toMatchObject({ a_deuda: '100.00', a_favor: '0.00' });
+  expect((await s.verCaja(`cobrar/alumnos/${s.a}`)).debe).toBe((Number(total) - 100).toFixed(2));
+  const barato = await s.vender(s.a, { minutos: 600, precio: '250.00', efectivo: '250.00' });
+  expect(await pasar(barato.id)).toMatchObject({ valor: '250.00', a_favor: '250.00' });
+});

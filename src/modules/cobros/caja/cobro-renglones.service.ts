@@ -252,7 +252,8 @@ export class CobroRenglonesService {
     const [castigo] = (await db.query(
       `SELECT g.numero, g.fecha::text, (g.importe - COALESCE((SELECT SUM(r.importe) FROM contabilidad.cobro_caja_renglon r
                 JOIN contabilidad.cobro_caja c USING (id_cobro, version)
-               WHERE r.id_castigo = g.id_castigo AND c.estado <> 'ANULADO' AND c.numero <> contabilidad.fn_documento_en_curso()), 0))::numeric(12,2)::text AS saldo
+               WHERE r.id_castigo = g.id_castigo AND c.estado <> 'ANULADO' AND c.numero <> contabilidad.fn_documento_en_curso()), 0)
+              - contabilidad.fn_castigo_entregado(g.id_castigo))::numeric(12,2)::text AS saldo
          FROM contabilidad.castigo_deuda g WHERE g.id_castigo = $1 AND g.id_estudiante = $2 AND g.estado = 'APROBADO'`,
       [id_castigo, alumno],
     )) as Array<{ numero: string; fecha: string; saldo: string }>;
