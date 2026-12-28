@@ -98,3 +98,105 @@ it('un paquete, con y sin confirmar, y un recibo de deuda', async () => {
   expect((await s.conta(`recibos/${id}/anular`, { motivo, qr_a_favor: true })).status).toBe(200);
   expect(await queda(numero)).toMatchObject({ alumno: s.a, qr: '105.00' });
 });
+
+// ── Lo que nace de ese QR ───────────────────────────────────────────────────────────────
+
+const anticipo = (importe: string, pago: Fila) => ({
+  ...{ id_estudiante: s.a, renglones: [{ tipo: 'ANTICIPO', importe }], es_otra: true, ...pago },
+});
+const SEPARACION = [403, 'SEPARACION_DE_FUNCIONES'];
+
+it('es solo ese QR: no se corrige a efectivo, que no entraría a ninguna caja', async () => {
+  const { id, numero, version_fila } = await s.cobrarOk(anticipo('50.00', qr('50.00', 'QR-SOLO')));
+  const anula = { version_fila, motivo, qr_a_favor: true };
+  expect((await s.caja(`cobros/${id}/anular`, anula)).status).toBe(200);
+  const nuevo = await queda(numero);
+  const corregir = (cuerpo: Fila) => s.caja(`cobros/${nuevo.id}/corregir`, { ...cuerpo, version_fila: 1 });
+  for (const pago of [{ efectivo: '500.00' }, { efectivo: '450.00', ...qr('50.00', 'QR-SOLO') }]) {
+    const respuesta = await corregir(anticipo('500.00', pago));
+    expect([...error(respuesta), respuesta.body.error.field]).toEqual([422, 'SOLO_QR', 'efectivo']);
+  }
+  // Ni escribiéndolo por debajo.
+  await expect(
+    s.e.sql(`UPDATE contabilidad.cobro_caja SET version = 2, total = 500, qr = 0, efectivo = 500 WHERE id_cobro = $1`, [
+      nuevo.id,
+    ]),
+  ).rejects.toThrow(/ck_cobro_solo_qr/);
+  expect(await s.verCaja(`cobros/${nuevo.id}`)).toMatchObject({ viene_de: numero, version: 1 });
+  const bien = await s.producto(5);
+  const enOtraCosa = { renglones: [{ tipo: 'PRODUCTO', id_bien: bien, cantidad: '1' }], ...qr('12.00', 'QR-SOLO') };
+  expect((await corregir({ id_estudiante: s.a, ...enOtraCosa })).status).toBe(200);
+});
+
+it('no le da el check quien registró, corrigió ni anuló ese pago, aunque se anule varias veces seguidas', async () => {
+  const cuarto = await crearUsuario(s.e, ['CONTADOR']);
+  const primero = await s.cobrarOk(anticipo('200.00', qr('200.00', 'QR-CADENA')), s.contador2);
+  const anula = { motivo, qr_a_favor: true };
+  expect((await s.conta(`cobros/${primero.id}/anular`, anula)).status).toBe(200);
+  const segundo = await queda(primero.numero);
+  expect(error(await s.revisar(segundo.id, {}, s.contador2))).toEqual(SEPARACION);
+  expect((await s.leer(`cobros/${segundo.id}`, s.contador2)).acciones).not.toContain('REVISAR');
+  const { documentos } = await s.leer('por-revisar?tipo=COBRO', s.contador2);
+  expect(documentos.find((uno: Fila) => uno.id === segundo.id).acciones).not.toContain('REVISAR');
+  expect((await s.conta(`cobros/${segundo.id}/anular`, anula, otro)).status).toBe(200);
+  const [{ numero }] = await s.e.sql(`SELECT numero FROM contabilidad.cobro_caja WHERE id_cobro = $1`, [segundo.id]);
+  const tercero = await queda(numero);
+  for (const quien of [s.contador, s.contador2, otro]) {
+    expect(error(await s.revisar(tercero.id, {}, quien))).toEqual(SEPARACION);
+  }
+  expect((await s.revisar(tercero.id, {}, cuarto)).status).toBe(200);
+});
+
+it('lo mismo con un paquete, con quien corrigió su venta y con una matrícula', async () => {
+  const venta = await s.soloVender(s.a, { efectivo: '0', ...qr('500.00', 'QR-VENTA') });
+  expect((await s.conta(`paquetes/${venta.id}/anular`, { motivo, qr_a_favor: true })).status).toBe(200);
+  const deVenta = await queda(venta.numero);
+  const [{ vendedor }] = await s.e.sql(
+    `SELECT id_usuario_creador::int AS vendedor FROM contabilidad.paquete_alumno WHERE id_paquete_alumno = $1`,
+    [venta.id],
+  );
+  expect(error(await s.revisar(deVenta.id, {}, vendedor))).toEqual(SEPARACION);
+  const curso = await s.e.ok(
+    'post',
+    'registros/curso',
+    {
+      ...{ curso: { nombre: 'Verano', cupo: 5 }, precio: '400', id_tutor: s.tutorBeto },
+      ...{ fecha_inicio: '2027-03-01', fecha_fin: '2027-03-31' },
+      horario: [{ dia: 'martes', desde: '06:00', hasta: '07:00' }],
+    },
+    { usuario: s.administracion, clave: clave() },
+  );
+  const inscribe = { id_curso_version: curso.id_curso_version, id_estudiante: s.b, cobro: qr('400.00', 'QR-CURSO') };
+  const quien = { usuario: s.coordinacion, clave: clave() };
+  const { id_inscripcion } = await s.e.ok('post', 'registros/matricula', inscribe, quien);
+  const [{ id, numero }] = await s.e.sql(
+    `SELECT id_declaracion::text AS id, numero FROM contabilidad.declaracion_cobro WHERE id_inscripcion = $1`,
+    [id_inscripcion],
+  );
+  const anulada = await s.conta(`declaraciones/${id}/anular-matricula`, { motivo, qr_a_favor: true });
+  expect(anulada.status).toBeLessThan(300);
+  const [{ registraron }] = await s.e.sql(
+    `SELECT array_agg(id_usuario::int ORDER BY id_usuario) AS registraron FROM contabilidad.cobro_caja_evento WHERE id_cobro = $1`,
+    [(await queda(numero)).id],
+  );
+  expect(registraron).toEqual([s.contador, s.coordinacion].sort((a, b) => a - b));
+});
+
+it('la llave de un QR es una sola aunque la versión anterior del servidor la escriba con ceros', async () => {
+  const guardar = (referencia: string) =>
+    s.e.sql(`INSERT INTO contabilidad.pago_qr (referencia, monto) VALUES ($1, 30) RETURNING referencia`, [referencia]);
+  expect(await guardar('000777')).toEqual([{ referencia: '777' }]);
+  await s.e.sql(`DELETE FROM contabilidad.pago_qr WHERE referencia = '777'`);
+  expect((await s.cobrar(anticipo('30.00', qr('30.00', '777')))).status).toBe(201);
+  for (const referencia of ['000777', '00-7 77', '777'])
+    await expect(guardar(referencia)).rejects.toThrow(/pago_qr_pkey/);
+  // Lo que usa cada documento se guarda con la misma llave.
+  await s.e.sql(`UPDATE contabilidad.pago_qr SET monto = 60 WHERE referencia = '777'`);
+  await s.e.sql(
+    `INSERT INTO contabilidad.pago_qr_parte (referencia, documento, importe) VALUES ('000777', 'CB-2027-9999', 30)`,
+  );
+  expect(await s.e.sql(`SELECT referencia FROM contabilidad.pago_qr_parte WHERE documento = 'CB-2027-9999'`)).toEqual([
+    { referencia: '777' },
+  ]);
+  await s.e.sql(`DELETE FROM contabilidad.pago_qr_parte WHERE documento = 'CB-2027-9999'`);
+});

@@ -191,6 +191,19 @@ Las cuentas con `por_confirmar` en `configuracion_cuenta_operativa` y la vigenci
 
 Con `qr_a_favor: true`, la parte por QR no se suelta: queda como anticipo del alumno en un cobro nuevo con el mismo comprobante, por revisar y sin caja (`pagos-qr/qr-a-favor.ts`). El banco no cambia. Desde ahí se usa, o se devuelve en efectivo y sale de una caja. Vale para un cobro, un paquete, un recibo y una matrícula. Hace falta un alumno.
 
+- Ese cobro dice de dónde viene (`viene_de`) y es solo ese QR: no se corrige a efectivo (422 `SOLO_QR`, y la base tampoco lo admite), porque no entraría a ninguna caja.
+- Su check lo da alguien que no haya registrado, corregido ni anulado ese pago antes, aunque se anule varias veces seguidas.
+- La llave de un QR la escribe la base, así que con ceros o sin ellos es el mismo pago para cualquier versión del servidor.
+
+## Horas de un paquete que pasan a favor
+
+Lo que costaron las horas libres se reparte en tres (`horas-a-favor/respaldo.ts`): baja primero lo que todavía debe por el paquete (`a_deuda`), lo rebajado o castigado no se devuelve (`perdonado`, contra la cuenta de paquetes vencidos) y solo lo que pagó queda a favor (`a_favor`).
+
+- Es dinero lo que entró con un cobro o un recibo, con check. Un ajuste a mano que bajó esa deuda cuenta como perdonado.
+- Con un cobro, una rebaja o un castigo de esa deuda sin resolver no se pide ni se aprueba: 409 `DEUDA_SIN_RESOLVER`. Si todo se perdonó: 409 `HORAS_SIN_PAGAR`. Se calcula otra vez al dar el check.
+- Mientras sigan a favor, lo que las respalda no se deshace por ninguna ruta: 409 `HORAS_YA_A_FAVOR`. Primero se revierte el documento `HF-`.
+- Lo castigado de unas horas que ya entregó no se le vuelve a cobrar.
+
 ## Reglas menores de caja
 
 - No se castiga a quien tiene dinero a su favor o lo dejó y espera el check: 409 `TIENE_SALDO_A_FAVOR`.

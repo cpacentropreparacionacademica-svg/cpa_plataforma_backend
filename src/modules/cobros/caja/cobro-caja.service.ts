@@ -166,6 +166,13 @@ export class CobroCajaService {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${antes.numero} ya no se puede corregir.`);
       }
       this.exigirLoMismo(antes, cuerpo);
+      if (antes.viene_de && aCentavos(cuerpo.efectivo)) {
+        throw regla(
+          'SOLO_QR',
+          'efectivo',
+          `Ese cobro es lo que se pagó por QR en ${antes.viene_de}, y no entra a ninguna caja. Si falta algo, cóbralo aparte o anúlalo y cobra de nuevo.`,
+        );
+      }
       const alumno = antes.alumno?.id ?? null;
       if (alumno) exigirNoSerAlumno(idPersona, [alumno]);
       await conRespaldo(manager, alumno, sesion.revisa, () => this.otraVersion(manager, cuerpo, antes, idPersona));

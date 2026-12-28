@@ -55,6 +55,8 @@ export interface CobroFila {
   cobrador_de_baja: boolean;
   tienda: { id: string; nombre: string } | null;
   alumno: { id: string; nombre: string } | null;
+  /** El documento anulado cuyo pago por QR quedó aquí a favor. No admite efectivo. */
+  viene_de: string | null;
   estado: EstadoCobro;
   version: number;
   version_fila: number;
@@ -87,7 +89,7 @@ const COLUMNAS = `c.id_cobro::text AS id, c.numero, c.fecha::text, ${instante('c
   ${YA_NO_PUEDE('c.id_usuario_creador', 'CAJA.COBRO.REGISTRAR')} AS cobrador_de_baja,
   CASE WHEN t.id_tienda IS NOT NULL THEN json_build_object('id', t.id_tienda::text, 'nombre', t.nombre) END AS tienda,
   CASE WHEN c.id_estudiante IS NOT NULL THEN json_build_object('id', c.id_estudiante::text, 'nombre', ${nombreDe('a')}) END AS alumno,
-  c.estado, c.version, c.version_registro AS version_fila, c.total::text, c.efectivo::text, c.vuelto::text, c.qr::text, c.referencia_qr,
+  c.viene_de, c.estado, c.version, c.version_registro AS version_fila, c.total::text, c.efectivo::text, c.vuelto::text, c.qr::text, c.referencia_qr,
   (SELECT g.monto::text FROM contabilidad.pago_qr_parte h JOIN contabilidad.pago_qr g USING (referencia)
     WHERE h.documento = c.numero AND g.monto_escrito) AS qr_total,
   c.saldo_a_favor::text, c.debe::text, c.queda_a_favor::text, c.observacion, c.motivo_correccion, c.motivo_observado, c.motivo_anulacion,

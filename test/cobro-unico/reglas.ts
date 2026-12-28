@@ -1,3 +1,5 @@
+import { YA_NO_PUEDE } from '../../src/common/permisos/permisos-efectivos';
+
 const ABIERTO = `estado IN ('POR_REVISAR', 'OBSERVADO')`;
 
 /** Lo que nunca puede pasar con los cobros de ventanilla, además de lo que ya mira `descuadres`. */
@@ -20,6 +22,20 @@ export const REGLAS: Record<string, string> = {
      WHERE c.id_tienda IS NOT NULL GROUP BY c.id_cobro
     HAVING (COALESCE(SUM(k.efectivo), 0), COALESCE(SUM(k.qr), 0))
         <> (CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.efectivo END, CASE WHEN c.estado = 'ANULADO' THEN 0 ELSE c.qr END)`,
+  // Sin tienda solo cobra quien no cierra caja, y lo que nació de un QR no lleva efectivo.
+  'todo efectivo está en una caja o se sabe quién lo tiene': `
+    SELECT c.numero, c.efectivo FROM contabilidad.cobro_caja c
+     WHERE c.estado <> 'ANULADO' AND c.efectivo > 0 AND c.id_tienda IS NULL
+       AND (c.viene_de IS NOT NULL OR NOT ${YA_NO_PUEDE('c.id_usuario_creador', 'CAJA.MI_CIERRE.CERRAR')})`,
+  'nadie da el check a un pago que registró, ni con otro documento de por medio': `
+    WITH RECURSIVE antes AS (
+      SELECT c.numero, c.revisado_por, c.viene_de FROM contabilidad.cobro_caja c WHERE c.revisado_por IS NOT NULL AND c.viene_de IS NOT NULL
+      UNION SELECT a.numero, a.revisado_por, c.viene_de FROM antes a JOIN contabilidad.cobro_caja c ON c.numero = a.viene_de)
+    SELECT a.numero, a.viene_de FROM antes a WHERE a.revisado_por IN (
+      SELECT e.id_usuario FROM contabilidad.cobro_caja_evento e JOIN contabilidad.cobro_caja c USING (id_cobro)
+       WHERE c.numero = a.viene_de AND e.tipo IN ('REGISTRADO', 'CORREGIDO', 'ANULADO')
+      UNION SELECT id_usuario_creador FROM contabilidad.paquete_alumno WHERE numero = a.viene_de
+      UNION SELECT id_usuario_creador FROM contabilidad.recibo_cobro WHERE numero = a.viene_de)`,
   'cada cobro usa de su QR lo que dice': `
     SELECT c.numero, c.qr FROM contabilidad.cobro_caja c
       LEFT JOIN (SELECT documento, SUM(importe) AS importe FROM contabilidad.pago_qr_parte GROUP BY 1) p ON p.documento = c.numero

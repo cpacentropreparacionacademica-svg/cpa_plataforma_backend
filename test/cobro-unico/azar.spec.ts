@@ -31,7 +31,7 @@ function azar(semilla: number) {
   };
 }
 
-const COBRO = `SELECT id_cobro::text AS id, id_estudiante::text AS alumno, id_usuario_creador::int AS quien, version_registro AS version_fila
+const COBRO = `SELECT id_cobro::text AS id, id_estudiante::text AS alumno, id_usuario_creador::int AS quien, version_registro AS version_fila, qr > 0 AND id_estudiante IS NOT NULL AS por_qr
   FROM contabilidad.cobro_caja`;
 const DECLARACION = `SELECT id_declaracion::text AS id FROM contabilidad.declaracion_cobro`;
 const DEUDA = `SELECT id_partida::text AS id, id_estudiante::text AS alumno,
@@ -282,8 +282,9 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
       async () => {
         const cobro = await alguno(`${COBRO} WHERE estado IN ('POR_REVISAR', 'OBSERVADO')`);
         if (!cobro) return;
-        const { id, version_fila, quien } = cobro;
-        anotar('anular propio', await s.caja(`cobros/${id}/anular`, { motivo, version_fila }, quien));
+        const { id, version_fila, quien, por_qr } = cobro;
+        const cuerpo = { motivo, version_fila, ...(por_qr && entero(0, 2) && { qr_a_favor: true }) };
+        anotar('anular propio', await s.caja(`cobros/${id}/anular`, cuerpo, quien));
       },
     ],
     [

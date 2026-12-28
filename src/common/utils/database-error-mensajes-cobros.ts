@@ -47,6 +47,12 @@ export const MENSAJES_COBROS: Record<string, MensajeRestriccion> = {
     code: 'SEPARACION_DE_FUNCIONES',
     status: 403,
   },
+  ck_cobro_solo_qr: {
+    message: 'Ese cobro es un pago por QR que quedó a favor: no lleva efectivo. Cóbralo aparte.',
+    code: 'SOLO_QR',
+    status: 422,
+    field: 'efectivo',
+  },
   ck_castigo_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_castigo_cobrado: { code: 'PAGO_MAYOR_A_LA_DEUDA', status: 409, field: 'importe' },
   ck_castigo_recuperado: { code: 'CASTIGO_CON_COBROS', status: 409 },
