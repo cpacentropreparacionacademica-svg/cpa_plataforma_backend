@@ -5,6 +5,7 @@ import { parametro } from '../../agenda/agenda.errores';
 import { AHORA } from '../../agenda/servicios/citas.lectura';
 import { Db, exigirId, Fila, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { comprobantes, enBanco } from '../por-revisar/en-banco';
+import { previstos } from '../horas-a-favor/respaldo';
 import { accionesDePaquete, exigirSuyo, SesionPaquetes } from './sesion-paquetes';
 
 export interface PaqueteFila {
@@ -160,7 +161,11 @@ export class PaquetesLectura {
       [id],
     )) as Fila[];
     const [vista] = await this.vistas(db, sesion, [fila]);
-    return { ...vista, kardex };
+    // Qué quedaría a su favor si pasara las horas que le quedan. Nulo si no puede.
+    const previsto = vista.acciones.includes('PASAR_A_FAVOR')
+      ? ((await previstos(db, { paquete: id }, sesion.confirma)).get(id) ?? null)
+      : null;
+    return { ...vista, previsto, kardex };
   }
 
   private async vistas(db: Db, sesion: SesionPaquetes, filas: PaqueteFila[]) {

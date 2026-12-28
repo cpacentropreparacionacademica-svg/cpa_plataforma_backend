@@ -42,7 +42,15 @@ it('de punta a punta: parte en efectivo y parte por QR, sus horas pagan las clas
   expect((await s.leer(`paquetes/${mios[0].id}`)).cobro).toEqual({ id: cobro.id, numero: cobro.numero });
   const horas = { minutos_totales: 120, minutos_usados: 0, minutos_reservados: 0, minutos_libres: 120 };
   expect((await vista()).paquetes_vigentes).toEqual([
-    { id: mios[0].id, nombre: 'Diez horas', ...horas, vence: '2027-05-30', estado: 'POR_CONFIRMAR', por_revisar: true },
+    {
+      id: mios[0].id,
+      nombre: 'Diez horas',
+      ...horas,
+      vence: '2027-05-30',
+      estado: 'POR_CONFIRMAR',
+      por_revisar: true,
+      previsto: null,
+    },
   ]);
 
   expect((await s.revisar(cobro.id)).status).toBe(200);

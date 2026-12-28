@@ -55,7 +55,7 @@ export class HorasAFavorService {
       )) as Array<{ numero: string }>;
       if (previo) throw conflicto('YA_EXISTE', `Ya se pidió en ${previo.numero}. Espera a que se resuelva.`, previo);
       const { minutos, valor } = await this.libre(manager, paquete);
-      await exigirReparto(manager, paquete, valor);
+      await exigirReparto(manager, paquete, valor, sesion.revisa);
       const fecha = await hoyDe(manager);
       const [{ id }] = (await manager.query(
         `INSERT INTO contabilidad.horas_a_favor (numero, id_paquete_alumno, id_estudiante, fecha, minutos, valor, motivo, id_usuario_creador)
@@ -82,7 +82,7 @@ export class HorasAFavorService {
         );
       }
       const fecha = await hoyDe(manager);
-      const { id_partida, a_deuda, perdonado, a_favor } = await exigirReparto(manager, paquete, valor);
+      const { id_partida, a_deuda, perdonado, a_favor } = await exigirReparto(manager, paquete, valor, sesion.revisa);
       const movimientos = [
         { id_cuenta: await this.cuentas.de(manager, 'PAQUETE', fila.alumno.id), debe: aCentavos(valor), haber: 0 },
       ];

@@ -17,6 +17,7 @@ import {
   REBAJA_POR_REVISAR,
 } from '../deudas/deudas.lectura';
 import { COBRADO_POR_REVISAR } from '../deudas/saldo-a-favor';
+import { previstos } from '../horas-a-favor/respaldo';
 import { coberturaDeClases } from '../paquetes/cobertura';
 import { COMPRADO } from '../paquetes/reservas.service';
 import { LimiteDeRebaja } from './limite-de-rebaja';
@@ -99,7 +100,7 @@ export class ParaCobrarLectura {
       [exigirId(id, que)],
     )) as AlumnoEnCaja[];
     if (!alumno) throw noEncontrado(que);
-    const [filas, castigadas, [aFavor], clases, paquetes, porRevisar, cobertura, cobrado, sinConfirmar] =
+    const [filas, castigadas, [aFavor], clases, paquetes, porRevisar, cobertura, cobrado, sinConfirmar, previsto] =
       await Promise.all([
         this.db.query(
           `SELECT p.id_partida::text, ${DOCUMENTO('p.id_transaccion')} AS documento, COALESCE(k.concepto, ${CONCEPTO_EN_CAJA}) AS concepto, ${DESDE}::text AS fecha, ${HOY} - ${DESDE} AS dias,
@@ -142,12 +143,14 @@ export class ParaCobrarLectura {
           WHERE q.id_estudiante = $1 AND ${COMPRADO('q')} AND COALESCE(q.vence, 'infinity') >= ${HOY}
             AND q.minutos > q.reservados + q.usados + q.vencidos ORDER BY q.vence NULLS LAST, q.id_paquete_alumno`,
           [id],
-        ) as Promise<unknown[]>,
+        ) as Promise<Array<{ id: string }>>,
         porRevisarDe(this.db, id),
         // Mira todas sus clases pendientes, no solo las que se muestran.
         coberturaDeClases(this.db, id),
         this.db.query(COBRADO_POR_REVISAR, [id]) as Promise<unknown[]>,
         porConfirmar(this.db, id),
+        // Lo que solo ve contabilidad no sale aquí, mire quien mire.
+        previstos(this.db, { alumno: id }, false),
       ]);
     const hoy = await hoyDe(this.db);
     const pendientes = [];
@@ -167,7 +170,8 @@ export class ParaCobrarLectura {
       saldo_a_favor: aFavor,
       cobrado_por_revisar: cobrado,
       clases: clases.map((clase) => ({ ...clase, ...cobertura.get(clase.id_cita) })),
-      paquetes_vigentes: paquetes,
+      // `previsto`: qué quedaría a su favor si pasara las horas que le quedan. Nulo si no puede.
+      paquetes_vigentes: paquetes.map((uno) => ({ ...uno, previsto: previsto.get(uno.id) ?? null })),
     };
   }
 }

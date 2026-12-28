@@ -365,7 +365,11 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
           const castigo = anotar('castigar un paquete', await s.conta('castigos', cuerpo));
           if (castigo) anotar('aprobar su castigo', await s.conta(`castigos/${castigo.id}/aprobar`, {}, s.direccion));
         }
-        const horas = anotar('entregar sus horas', await s.conta('horas-a-favor', { id_paquete: id, motivo }));
+        const { previsto } = await s.leer(`paquetes/${id}`);
+        const pedida = await s.conta('horas-a-favor', { id_paquete: id, motivo });
+        const horas = anotar('entregar sus horas', pedida);
+        const pendientes = pedida.body.error?.pendientes;
+        expect(horas ? horas.previsto : (pendientes ?? null)).toEqual(pendientes ? previsto.pendientes : previsto);
         if (!horas) return;
         const cuerpo = { version_fila: horas.version_fila };
         anotar('aprobar su entrega', await s.conta(`horas-a-favor/${horas.id}/aprobar`, cuerpo, s.contador2));

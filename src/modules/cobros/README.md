@@ -202,6 +202,8 @@ Lo que costaron las horas libres se reparte en tres (`horas-a-favor/respaldo.ts`
 - Es dinero lo que entró con un cobro o un recibo, con check. Un ajuste a mano que bajó esa deuda cuenta como perdonado.
 - Con un cobro, una rebaja o un castigo de esa deuda sin resolver no se pide ni se aprueba: 409 `DEUDA_SIN_RESOLVER`. Si todo se perdonó: 409 `HORAS_SIN_PAGAR`. Se calcula otra vez al dar el check.
 - Mientras sigan a favor, lo que las respalda no se deshace por ninguna ruta: 409 `HORAS_YA_A_FAVOR`. Primero se revierte el documento `HF-`.
+- Antes de pedirlo, el paquete y cada `paquetes_vigentes[]` al cobrar traen ese reparto en `previsto`, o null si no se puede pasar. Solo informa: se vuelve a mirar al pedir y al dar el check.
+- Un castigo propuesto solo lo ve quien da el check. A los demás se les dice `{ tipo: 'CONTABILIDAD', id: null, numero: null }`.
 - Lo castigado de unas horas que ya entregó no se le vuelve a cobrar.
 
 ## Reglas menores de caja

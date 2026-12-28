@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { SesionCobros } from '../caja/sesion-cobros';
 import { Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
-import { repartir } from './respaldo';
+import { previstoDe } from './respaldo';
 
 export interface HorasAFavorFila {
   id: string;
@@ -40,11 +40,7 @@ export class HorasAFavorLectura {
   async vista(db: Db, sesion: SesionCobros, id: string) {
     const fila = await this.fila(db, id);
     const { estado, paquete, valor } = fila;
-    const reparto = estado === 'PROPUESTO' ? await repartir(db, paquete.id, valor) : null;
-    const previsto = reparto && {
-      ...{ a_deuda: reparto.a_deuda, perdonado: reparto.perdonado, a_favor: reparto.a_favor },
-      pendientes: reparto.pendientes,
-    };
+    const previsto = estado === 'PROPUESTO' ? await previstoDe(db, paquete.id, valor, sesion.revisa) : null;
     return { ...fila, previsto, acciones: accionesDeHoras(sesion, fila) };
   }
 
