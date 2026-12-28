@@ -4,6 +4,7 @@ export type TipoDocumento =
   | 'COBRO'
   | 'REBAJA'
   | 'CASTIGO'
+  | 'HORAS_A_FAVOR'
   | 'DECLARACION'
   | 'PAQUETE'
   | 'VENCIMIENTO'
@@ -25,6 +26,7 @@ export async function documentoDelAsiento(db: Db, idTransaccion: string): Promis
        SELECT 1 AS orden, 'COBRO' AS tipo, id_cobro AS id, numero FROM contabilidad.cobro_caja WHERE id_transaccion = $1
        UNION ALL SELECT 2, 'REBAJA', id_rebaja, numero FROM contabilidad.rebaja_deuda WHERE id_transaccion = $1
        UNION ALL SELECT 2, 'CASTIGO', id_castigo, numero FROM contabilidad.castigo_deuda WHERE id_transaccion = $1
+       UNION ALL SELECT 1, 'HORAS_A_FAVOR', id_horas_a_favor, numero FROM contabilidad.horas_a_favor WHERE id_transaccion = $1
        UNION ALL SELECT 2, 'DECLARACION', id_declaracion, numero FROM contabilidad.declaracion_cobro WHERE id_transaccion = $1
        UNION ALL SELECT 2, 'PAQUETE', id_paquete_alumno, numero FROM contabilidad.paquete_alumno WHERE id_transaccion = $1
        UNION ALL SELECT 2, 'VENCIMIENTO', p.id_paquete_alumno, p.numero FROM contabilidad.paquete_movimiento k

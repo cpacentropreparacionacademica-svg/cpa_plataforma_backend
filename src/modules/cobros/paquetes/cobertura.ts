@@ -61,7 +61,8 @@ export async function coberturaDeClases(
                      AND CASE WHEN p.id_cobro = $2::bigint THEN p.id_paquete_alumno = ANY ($3::bigint[]) ELSE ${COMPRADO('p')} END) AS paquetes
        FROM (SELECT c.id_cita::text, c.inicio, COALESCE(k.hora_llegada, c.inicio)::date::text AS fecha,
                     (EXTRACT(EPOCH FROM c.fin - c.inicio) / 60)::int AS minutos, a.precio::text,
-                    (a.precio - COALESCE(a.descuento_monto, 0) + a.descuento_por_autorizar)::numeric(12,2)::text AS corresponde,
+                    -- Lo mismo que ve el tutor: si la rebaja se rechaza, la diferencia queda como deuda.
+                    (a.precio - COALESCE(a.descuento_monto, 0))::numeric(12,2)::text AS corresponde,
                     COALESCE((SELECT SUM(v.importe) FROM contabilidad.v_anticipo_de_clase v WHERE v.id_cita = c.id_cita AND v.id_estudiante = $1
                                  AND v.numero <> contabilidad.fn_documento_en_curso()), 0)::numeric(12,2)::text AS pagado
                FROM servicios_educativos.cita_estudiante a JOIN servicios_educativos.cita c USING (id_cita)

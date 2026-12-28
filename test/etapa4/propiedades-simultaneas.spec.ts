@@ -123,7 +123,7 @@ describe('Varias personas a la vez', () => {
         enParalelo(
           await ids(`SELECT id_paquete_alumno AS id FROM contabilidad.paquete_alumno WHERE estado = 'VIGENTE'`),
           async (paquete) => {
-            anotar('anular paquete', await s.conta(`paquetes/${paquete}/anular`, { motivo }));
+            anotar('anular paquete', await s.contaConCaja(`paquetes/${paquete}/anular`, { motivo }));
           },
         ),
       async () =>
@@ -181,7 +181,9 @@ describe('Varias personas a la vez', () => {
         const cuerpo = { importe: saldo_a_favor.disponible, motivo, es_otra: true };
         if (Number(saldo_a_favor.disponible) > 0)
           await Promise.all(
-            [0, 1].map(async () => anotar('devolver saldo', await s.conta(`deudas/${alumno}/devoluciones`, cuerpo))),
+            [0, 1].map(async () =>
+              anotar('devolver saldo', await s.contaConCaja(`deudas/${alumno}/devoluciones`, cuerpo)),
+            ),
           );
       },
       async () =>
@@ -219,7 +221,7 @@ describe('Varias personas a la vez', () => {
           await ids(
             `SELECT id_transaccion AS id FROM contabilidad.transaccion WHERE id_transaccion_revertida IS NULL AND id_usuario_creador IN (${contadores.join()})`,
           ),
-          async (asiento) => anotar('revertir', await s.conta(`transaccion/${asiento}/revert`, { motivo })),
+          async (asiento) => anotar('revertir', await s.contaConCaja(`transaccion/${asiento}/revert`, { motivo })),
         ),
     ];
 
@@ -288,7 +290,7 @@ describe('Varias personas a la vez', () => {
         await Promise.all(
           vigentes
             .splice(0, 5)
-            .map(async (ruta) => anotar(`deshacer ${ruta.split('/')[0]}`, await s.conta(ruta, { motivo }))),
+            .map(async (ruta) => anotar(`deshacer ${ruta.split('/')[0]}`, await s.contaConCaja(ruta, { motivo }))),
         );
       // Las clases sueltan sus horas, su QR y su saldo: todas quedan debiendo.
       const abiertas = await s.e.sql(

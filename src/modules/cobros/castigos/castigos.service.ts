@@ -20,7 +20,7 @@ import {
   versionDeFila,
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
-import { conPartidas } from '../deudas/saldo-a-favor';
+import { conPartidas, exigirSinSaldoLibre } from '../deudas/saldo-a-favor';
 import type { AprobarCastigoDto, ProponerCastigoDto, RechazarCastigoDto } from './castigos.dto';
 import { CastigoFila, CastigosLectura } from './castigos.lectura';
 
@@ -202,6 +202,7 @@ export class CastigosService {
     alumno: string,
     partidas: Array<{ id_partida: string; importe: string }>,
   ): Promise<void> {
+    await exigirSinSaldoLibre(manager, alumno, await hoyDe(manager));
     const libres = (await manager.query(
       `SELECT id_partida::text AS id, GREATEST(saldo - contabilidad.fn_apartado_partida(id_partida), 0)::numeric(12,2)::text AS libre
          FROM contabilidad.partida_abierta

@@ -50,3 +50,19 @@ export async function leerCuentaDeAcceso(db: Consultable, idPersona: unknown): P
     roles: new Set(fila.roles),
   };
 }
+
+/** En una consulta: esa persona ya no entra, o entra sin ese permiso. Otra tiene que terminar lo que dejó. */
+export const YA_NO_PUEDE = (persona: string, permiso: string) => `NOT EXISTS (
+  SELECT 1 FROM persona.persona_usuario pu
+   WHERE pu.id_persona = ${persona} AND lower(COALESCE(pu.estado_registro, 'activo')) = 'activo'
+     AND (pu.es_super_usuario OR EXISTS (
+       SELECT 1 FROM seguridad.permiso pe
+        WHERE pe.codigo = '${permiso}' AND lower(COALESCE(pe.estado_registro, 'activo')) = 'activo'
+          AND NOT EXISTS (SELECT 1 FROM seguridad.usuario_permiso n
+                           WHERE n.id_persona = pu.id_persona AND n.id_permiso = pe.id_permiso AND NOT n.permitido)
+          AND (EXISTS (SELECT 1 FROM seguridad.usuario_permiso d
+                        WHERE d.id_persona = pu.id_persona AND d.id_permiso = pe.id_permiso AND d.permitido)
+            OR EXISTS (SELECT 1 FROM seguridad.usuario_rol ur JOIN seguridad.rol r USING (id_rol) JOIN seguridad.rol_permiso rp USING (id_rol)
+                        WHERE ur.id_persona = pu.id_persona AND rp.id_permiso = pe.id_permiso
+                          AND lower(COALESCE(ur.estado_registro, 'activo')) = 'activo'
+                          AND lower(COALESCE(r.estado_registro, 'activo')) = 'activo')))))`;

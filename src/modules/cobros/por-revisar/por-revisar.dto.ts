@@ -9,6 +9,7 @@ export const TIPOS_POR_REVISAR = [
   'PAQUETE',
   'REBAJA',
   'CASTIGO',
+  'HORAS_A_FAVOR',
   'CIERRE_CAJA',
 ] as const;
 export type TipoPorRevisar = (typeof TIPOS_POR_REVISAR)[number];

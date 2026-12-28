@@ -307,8 +307,10 @@ describe('La caja de quien vende', () => {
     // Confirmar no vuelve a sumar en la caja.
     expect((await s.confirmarPaquete(vendido)).status).toBe(200);
     expect((await enCaja(cajero, 'movimientos')).body.data).toHaveLength(1);
-    // Anular después saca el dinero de esa misma caja, y su cierre lo muestra como posterior.
+    // Anular el mismo día saca el dinero de esa misma caja, y su cierre lo muestra como posterior.
+    await s.reloj(`${HOY}T20:00:00`);
     await s.contaOk(`paquetes/${vendido.id}/anular`, { motivo: 'Se arrepintió', fecha: HOY });
+    await s.reloj(`${LUNES}T08:00:00`);
     const mios = (await enCaja(cajero, 'movimientos')).body.data;
     expect(mios.map((m: Fila) => [m.tipo, Number(m.total), m.posterior_al_cierre])).toEqual([
       ['ANULACION', -400, true],
