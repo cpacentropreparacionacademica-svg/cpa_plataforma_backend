@@ -91,6 +91,51 @@ it('una clase de curso, y el curso que termina antes', async () => {
   ]);
 });
 
+it('cambiar los días no es cancelar, salvo para quien queda con menos clases', async () => {
+  const repetir = async (id: string, dia: string, hasta: string) => {
+    const [{ version }] = await s.e.sql(
+      `SELECT version_registro AS version FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
+      [id],
+    );
+    const cuerpo = { version, horario: [{ dia, desde: '08:00', hasta: '10:00' }] };
+    const repeticion = { cada_semanas: 1, termina: { fecha: hasta } };
+    return s.e.ok('post', `agenda/cursos/${id}/repeticion`, { ...cuerpo, repeticion }, coord());
+  };
+  const curso = await s.curso();
+  // De cinco martes a cuatro jueves: se pierde una.
+  await repetir(curso, 'jueves', '2027-03-31');
+  expect((await avisos(s.ana)).map(({ titulo }) => titulo)).toEqual(['Se canceló una clase tuya']);
+  await s.limpiar();
+  await repetir(curso, 'viernes', '2027-03-31');
+  expect(await s.tipos(s.ana)).toEqual([]);
+  // De cuatro viernes a un jueves.
+  await repetir(curso, 'jueves', '2027-03-05');
+  expect((await avisos(s.ana)).map(({ titulo }) => titulo)).toEqual(['Se cancelaron 3 clases tuyas']);
+  await s.limpiar();
+  // Beto cubría una: al cambiar los días todas quedan para Ana.
+  const otro = await s.curso({ horario: [{ dia: 'miercoles', desde: '08:00', hasta: '10:00' }] });
+  const [, suya] = await clases(otro);
+  const cambio = { version: suya.version, cambios: { id_tutor: s.tutorBeto }, alcance: 'ESTA' };
+  await s.e.ok('post', `agenda/cursos/sesiones/${suya.id}/cambiar`, cambio, coord());
+  await s.limpiar();
+  await repetir(otro, 'viernes', '2027-03-31');
+  expect(await s.tipos(s.beto)).toEqual(['CLASE_CANCELADA']);
+  expect(await s.tipos(s.ana)).toEqual([]);
+});
+
+it('a quien ya no es tutor no se le avisa', async () => {
+  const [cita] = await serie();
+  const baja = (activa: boolean) =>
+    s.e.sql(`UPDATE persona.persona_tutor SET estado_registro = $2 WHERE id_tutor = $1`, [s.tutorAna, activa]);
+  await baja(false);
+  try {
+    await cancelar(cita);
+  } finally {
+    await baja(true);
+  }
+  expect(await avisos(s.ana)).toEqual([]);
+});
+
 it('un paro cancela particulares y de curso: un aviso por tutor, y otro al deshacerlo', async () => {
   const curso = await s.curso();
   const [{ fecha }] = await clases(curso);

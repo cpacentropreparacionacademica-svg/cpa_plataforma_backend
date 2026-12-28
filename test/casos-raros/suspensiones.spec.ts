@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { sumarDias } from '../../src/modules/agenda/dominio/fechas';
 import type { Fila } from '../etapa1/entorno';
 import { clave } from '../etapa3/agenda';
@@ -132,6 +133,29 @@ describe('Paro o feriado', () => {
     hecho(await deshacer(segundo));
     const [, , tercera] = await s.clases(id);
     hecho(await s.cancelar(tercera.id));
+    expect(fallo(await deshacer(primero))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+  });
+
+  it('espera a quien está cambiando el curso, y deshacer no le pisa el cambio', async () => {
+    const id = await curso(4);
+    const primero = hecho(await suspender());
+    const otra = s.e.app.get(DataSource).createQueryRunner();
+    await otra.startTransaction();
+    const fin = sumarDias(s.dia, 26);
+    await otra.query(`UPDATE servicios_educativos.curso_version SET fecha_fin = $2 WHERE id_curso_version = $1`, [
+      id,
+      fin,
+    ]);
+    const enCamino = suspender({}, sumarDias(s.dia, 7));
+    await new Promise((listo) => setTimeout(listo, 1500));
+    await otra.commitTransaction();
+    await otra.release();
+    hecho(await deshacer(hecho(await enCamino)));
+    const [queda] = await s.e.sql(
+      `SELECT fecha_fin::text AS fin FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
+      [id],
+    );
+    expect(queda).toEqual({ fin });
     expect(fallo(await deshacer(primero))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
   });
 

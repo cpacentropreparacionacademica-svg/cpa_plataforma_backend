@@ -123,6 +123,13 @@ export class SuspensionesService {
 
   private async cancelarSesiones(turno: Turno, ids: string[], detalle: string) {
     const { manager } = turno;
+    // Antes de la foto: si alguien está guardando un cambio en el curso, se espera y se ve ya hecho.
+    await manager.query(
+      `SELECT 1 FROM servicios_educativos.curso_version WHERE id_curso_version IN
+         (SELECT id_curso_version FROM servicios_educativos.clase_curso WHERE id_clase_curso = ANY ($1::bigint[]))
+        ORDER BY id_curso_version FOR UPDATE`,
+      [ids],
+    );
     const cursos = ids.length ? await fotoDeCursos(manager, ids) : [];
     const quitadas: SesionFila[] = [];
     for (const { id, sesiones } of cursos) {

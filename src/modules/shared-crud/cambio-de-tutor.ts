@@ -8,7 +8,8 @@ import type { ResourceConfig } from '../resource-registry';
 interface Clase extends Lado {
   curso: string;
   viva: boolean;
-  cancelada: boolean;
+  /** Cancelada, pasada a otra fecha o dada de baja: ese día no se da. */
+  quitada: boolean;
 }
 
 /** Editar una clase de curso como registro avisa a los tutores igual que cambiarla en el calendario. */
@@ -37,16 +38,22 @@ export class CambioDeTutor {
       return [{ curso: despues.curso, antes: previa.viva ? previa : { ...previa, tutor: null }, despues }];
     });
     // A quien la tenía, aunque al cancelarla se le haya cambiado el tutor.
-    const canceladas = quedan.flatMap(({ id, cancelada }) => {
+    const canceladas = quedan.flatMap(({ id, quitada }) => {
       const previa = antes.get(id);
-      return cancelada && previa?.viva ? [previa] : [];
+      return quitada && previa?.viva ? [previa] : [];
     });
-    if (!pasan.length && !canceladas.length) return;
+    // Si vuelve con otro tutor, para ese es una clase nueva.
+    const vuelven = quedan.filter(({ id, viva, tutor }) => {
+      const previa = antes.get(id);
+      return viva && previa?.quitada && previa.tutor === tutor;
+    });
+    if (!pasan.length && !canceladas.length && !vuelven.length) return;
     const [{ ahora }] = (await manager.query(`SELECT to_char(${AHORA}, 'YYYY-MM-DD"T"HH24:MI:SS') AS ahora`)) as Array<{
       ahora: string;
     }>;
     const quien = { manager, ahora, sesion: { idPersona: autor } };
     await this.avisos.avisarCancelacion(quien, { SESION: canceladas });
+    await this.avisos.avisarCancelacion(quien, { SESION: vuelven }, true);
     // Un aviso habla de un solo curso.
     for (const curso of new Set(pasan.map((pasa) => pasa.curso))) {
       const suyas = pasan.filter((pasa) => pasa.curso === curso);
@@ -60,7 +67,7 @@ export class CambioDeTutor {
               to_char(fecha + hora_inicio_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS inicio,
               to_char(fecha + hora_fin_real, 'YYYY-MM-DD"T"HH24:MI:SS') AS fin,
               estado_registro IS NOT FALSE AND estado NOT IN ('Cancelada', 'Reprogramada', 'Dictada') AS viva,
-              estado_registro IS FALSE OR estado = 'Cancelada' AS cancelada
+              estado_registro IS FALSE OR estado IN ('Cancelada', 'Reprogramada') AS quitada
          FROM servicios_educativos.clase_curso WHERE id_clase_curso = ANY ($1::bigint[]) ORDER BY id_clase_curso`,
       [ids],
     ) as Promise<Clase[]>;

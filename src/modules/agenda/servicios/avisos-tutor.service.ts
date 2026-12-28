@@ -136,13 +136,13 @@ export class AvisosTutorService {
     }
   }
 
-  /** Con cuenta activa, menos quien hace el cambio. */
+  /** Tutores en funciones y con cuenta activa, menos quien hace el cambio. */
   private async personas({ manager, sesion }: Quien, tutores: string[]): Promise<Map<string, string>> {
     if (!tutores.length) return new Map();
     const filas = (await manager.query(
       `SELECT t.id_tutor::text AS tutor, t.id_persona::text AS persona
          FROM persona.persona_tutor t JOIN persona.persona_usuario u USING (id_persona)
-        WHERE t.id_tutor = ANY ($1::bigint[]) AND t.id_persona <> $2
+        WHERE t.id_tutor = ANY ($1::bigint[]) AND t.id_persona <> $2 AND t.estado_registro IS NOT FALSE
           AND lower(COALESCE(u.estado_registro, 'activo')) = 'activo' ORDER BY t.id_tutor`,
       [tutores, sesion.idPersona],
     )) as Array<{ tutor: string; persona: string }>;
