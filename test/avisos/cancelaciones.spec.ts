@@ -91,7 +91,7 @@ it('una clase de curso, y el curso que termina antes', async () => {
   ]);
 });
 
-it('cambiar los días no es cancelar, salvo para quien queda con menos clases', async () => {
+it('al cambiar los días de un curso se dice lo que ya no va, y a quien lo pierde, que se canceló', async () => {
   const repetir = async (id: string, dia: string, hasta: string) => {
     const [{ version }] = await s.e.sql(
       `SELECT version_registro AS version FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
@@ -102,15 +102,24 @@ it('cambiar los días no es cancelar, salvo para quien queda con menos clases', 
     return s.e.ok('post', `agenda/cursos/${id}/repeticion`, { ...cuerpo, repeticion }, coord());
   };
   const curso = await s.curso();
-  // De cinco martes a cuatro jueves: se pierde una.
+  const nombre = async (id: string) =>
+    (
+      await s.e.sql(`SELECT nombre_version AS n FROM servicios_educativos.curso_version WHERE id_curso_version = $1`, [
+        id,
+      ])
+    )[0].n;
   await repetir(curso, 'jueves', '2027-03-31');
-  expect((await avisos(s.ana)).map(({ titulo }) => titulo)).toEqual(['Se canceló una clase tuya']);
+  // Dice todas las que ya no van, desde la más próxima.
+  expect(await avisos(s.ana)).toEqual([
+    {
+      ...{ tipo: 'CLASE_CANCELADA', titulo: 'Cambiaron los días de tu curso', enlace: '/calendario?fecha=2027-03-02' },
+      texto: `${await nombre(curso)}: ya no van las 5 clases del 02/03 al 30/03. Mira los días nuevos en el calendario.`,
+    },
+  ]);
   await s.limpiar();
-  await repetir(curso, 'viernes', '2027-03-31');
-  expect(await s.tipos(s.ana)).toEqual([]);
-  // De cuatro viernes a un jueves.
-  await repetir(curso, 'jueves', '2027-03-05');
-  expect((await avisos(s.ana)).map(({ titulo }) => titulo)).toEqual(['Se cancelaron 3 clases tuyas']);
+  // Solo acortarlo sí es cancelar.
+  await repetir(curso, 'jueves', '2027-03-12');
+  expect((await avisos(s.ana)).map(({ titulo }) => titulo)).toEqual(['Se cancelaron 2 clases tuyas']);
   await s.limpiar();
   // Beto cubría una: al cambiar los días todas quedan para Ana.
   const otro = await s.curso({ horario: [{ dia: 'miercoles', desde: '08:00', hasta: '10:00' }] });
@@ -119,8 +128,9 @@ it('cambiar los días no es cancelar, salvo para quien queda con menos clases', 
   await s.e.ok('post', `agenda/cursos/sesiones/${suya.id}/cambiar`, cambio, coord());
   await s.limpiar();
   await repetir(otro, 'viernes', '2027-03-31');
-  expect(await s.tipos(s.beto)).toEqual(['CLASE_CANCELADA']);
-  expect(await s.tipos(s.ana)).toEqual([]);
+  const titulos = async (usuario: number) => (await avisos(usuario)).map(({ titulo }) => titulo);
+  expect(await titulos(s.beto)).toEqual(['Se canceló una clase tuya']);
+  expect(await titulos(s.ana)).toEqual(['Cambiaron los días de tu curso']);
 });
 
 it('a quien ya no es tutor no se le avisa', async () => {

@@ -53,7 +53,7 @@ export class CambioDeTutor {
     }>;
     const quien = { manager, ahora, sesion: { idPersona: autor } };
     await this.avisos.avisarCancelacion(quien, { SESION: canceladas });
-    await this.avisos.avisarCancelacion(quien, { SESION: vuelven }, true);
+    await this.avisos.avisarCancelacion(quien, { SESION: vuelven }, 'VUELVEN');
     // Un aviso habla de un solo curso.
     for (const curso of new Set(pasan.map((pasa) => pasa.curso))) {
       const suyas = pasan.filter((pasa) => pasa.curso === curso);

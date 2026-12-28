@@ -20,6 +20,8 @@ export interface Traspaso {
 type Origen = 'CITA' | 'SESION';
 /** Las clases que se cancelan juntas, particulares y de curso. */
 export type Canceladas = Partial<Record<Origen, Lado[]>>;
+/** Se cancelan, se deshizo y vuelven, o su curso pasa a otros días. */
+type Que = 'CANCELADAS' | 'VUELVEN' | 'OTROS_DIAS';
 type Tipo = 'CLASE_ASIGNADA' | 'CLASE_QUITADA';
 
 const INSTANTE = `(${AHORA} AT TIME ZONE 'America/La_Paz')`;
@@ -61,12 +63,21 @@ export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null
 }
 
 /** Sin el motivo: puede hablar de un alumno. */
-export function redactarCancelacion(nombres: string[], inicios: string[], vuelven: boolean) {
+export function redactarCancelacion(nombres: string[], inicios: string[], que: Que) {
+  const vuelven = que === 'VUELVEN';
   const [primera] = inicios;
   const [desde, hasta] = [dia(primera), dia(inicios[inicios.length - 1])];
   const vistos = nombres.slice(0, NOMBRES).map((nombre) => recortar(nombre, 60));
   const faltan = nombres.length - vistos.length;
   const cuales = faltan ? `${vistos.join(', ')} y ${faltan} más` : vistos.join(', ').replace(/, ([^,]*)$/, ' y $1');
+  if (que === 'OTROS_DIAS') {
+    const salen =
+      inicios.length === 1 ? `la clase del ${desde}` : `las ${inicios.length} clases del ${desde} al ${hasta}`;
+    return {
+      titulo: 'Cambiaron los días de tu curso',
+      texto: `${cuales}: ya no ${inicios.length === 1 ? 'va' : 'van'} ${salen}. Mira los días nuevos en el calendario.`,
+    };
+  }
   if (inicios.length === 1) {
     return {
       titulo: vuelven ? 'Tu clase cancelada sí se dará' : 'Se canceló una clase tuya',
@@ -108,8 +119,8 @@ export class AvisosTutorService {
     }
   }
 
-  /** Un solo aviso por tutor, aunque un paro cancele clases particulares y de curso. `vuelven`: se deshizo. */
-  async avisarCancelacion(turno: Quien, clases: Canceladas, vuelven = false): Promise<void> {
+  /** Un solo aviso por tutor, aunque un paro cancele clases particulares y de curso. */
+  async avisarCancelacion(turno: Quien, clases: Canceladas, que: Que = 'CANCELADAS'): Promise<void> {
     const todas = (Object.entries(clases) as Array<[Origen, Lado[]]>)
       .flatMap(([origen, lados]) => lados.map((lado) => ({ ...lado, origen })))
       .filter(({ fin }) => fin > turno.ahora)
@@ -125,12 +136,12 @@ export class AvisosTutorService {
         nombre: string;
       }>;
       await this.escribir(turno, persona, {
-        tipo: vuelven ? 'CLASE_REPUESTA' : 'CLASE_CANCELADA',
+        tipo: que === 'VUELVEN' ? 'CLASE_REPUESTA' : 'CLASE_CANCELADA',
         enlace: `/calendario?fecha=${suyas[0].inicio.slice(0, 10)}`,
         ...redactarCancelacion(
           nombres.map(({ nombre }) => nombre),
           suyas.map(({ inicio }) => inicio),
-          vuelven,
+          que,
         ),
       });
     }

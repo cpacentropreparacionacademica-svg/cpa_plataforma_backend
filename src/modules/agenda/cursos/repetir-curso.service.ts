@@ -44,18 +44,6 @@ interface Plan {
 
 const POR_LA_REPETICION = 'Cambió la repetición del curso';
 
-/** Las que su tutor pierde de verdad. Cambiar de día no es cancelar: cada clase nueva suya reemplaza a una que sale. */
-function sinReemplazo({ cancelar, crear }: Plan): SesionFila[] {
-  const nuevas = new Map<string | null, number>();
-  for (const { idTutor } of crear) nuevas.set(idTutor, (nuevas.get(idTutor) ?? 0) + 1);
-  const porFecha = [...cancelar].sort((a, b) => a.fecha.localeCompare(b.fecha));
-  return porFecha.filter(({ idTutor }) => {
-    const quedan = nuevas.get(idTutor) ?? 0;
-    nuevas.set(idTutor, quedan - 1);
-    return quedan <= 0;
-  });
-}
-
 /** Cambiar los días de un curso, alargarlo o acortarlo. Lo que ya pasó, o ya se anotó o pagó, queda igual. */
 @Injectable()
 export class RepetirCursoService {
@@ -95,7 +83,11 @@ export class RepetirCursoService {
       await guardarSesiones(manager, sesion.idPersona, cambiar);
       await crearSesiones(manager, sesion.idPersona, curso.id, crear);
       await guardarRegla(manager, sesion.idPersona, curso, regla);
-      await this.avisos.avisarCancelacion(turno, { SESION: sinReemplazo(plan).map(ladoDe) });
+      // A quien le quedan clases nuevas se le dice que cambiaron los días; a los demás, que se cancelaron.
+      const sigue = ({ idTutor }: SesionFila) => crear.some((nueva) => nueva.idTutor === idTutor);
+      const salen = { SESION: cancelar.filter((una) => !sigue(una)).map(ladoDe) };
+      await this.avisos.avisarCancelacion(turno, salen);
+      await this.avisos.avisarCancelacion(turno, { SESION: cancelar.filter(sigue).map(ladoDe) }, 'OTROS_DIAS');
       return { ...this.cuentas(plan), version_curso: (await leerCurso(manager, curso.id))?.version };
     });
   }

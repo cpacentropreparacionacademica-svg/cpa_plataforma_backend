@@ -172,7 +172,11 @@ export class OperacionesService {
       sesiones.push(...(await leerSesiones(turno.manager, id, false)).filter((una) => ids.has(una.id)));
     }
     const citas = volver.filter(({ id_cita, estado }) => canceladas.has(id_cita) && estado !== 'CANCELADA');
-    await this.avisos.avisarCancelacion(turno, { CITA: citas.map(ladoDe), SESION: sesiones.map(ladoDeSesion) }, true);
+    await this.avisos.avisarCancelacion(
+      turno,
+      { CITA: citas.map(ladoDe), SESION: sesiones.map(ladoDeSesion) },
+      'VUELVEN',
+    );
   }
 
   private async exigirDeshacible({ manager, sesion }: Turno, id: string): Promise<Antes> {
