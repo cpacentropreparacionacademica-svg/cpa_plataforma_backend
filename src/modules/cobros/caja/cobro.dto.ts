@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -14,8 +14,20 @@ import {
 } from 'class-validator';
 import { EsFecha, EsId, EsImporte, EsMotivo } from '../../agenda/dto/cuerpo.pipe';
 
-export const TIPOS_RENGLON = ['DEUDA', 'CLASE', 'ANTICIPO', 'PAQUETE', 'PRODUCTO', 'CASTIGADA'] as const;
+export const TIPOS_RENGLON = [
+  'DEUDA',
+  'POR_CONFIRMAR',
+  'CLASE',
+  'ANTICIPO',
+  'PAQUETE',
+  'PRODUCTO',
+  'CASTIGADA',
+  'CARGO',
+] as const;
 export type TipoRenglon = (typeof TIPOS_RENGLON)[number];
+/** `OTRO`: algo que no está en el catálogo. `ANTERIOR`: una deuda de antes del sistema, que no es un ingreso. */
+export const CLASES_CARGO = ['OTRO', 'ANTERIOR'] as const;
+export type ClaseCargo = (typeof CLASES_CARGO)[number];
 
 const IMPORTE = 'El importe debe tener hasta dos decimales.';
 const VERSION = 'Falta la versión del cobro que estabas viendo.';
@@ -50,6 +62,11 @@ export class RenglonDto {
   @EsId('Esa clase no es válida.')
   id_cita?: string;
 
+  /** De lo que quedó debiendo y contabilidad todavía no confirmó. */
+  @IsOptional()
+  @EsId('Eso que se paga no es válido.')
+  id_declaracion?: string;
+
   @IsOptional()
   @EsId('Ese paquete no es válido.')
   id_paquete?: string;
@@ -70,6 +87,20 @@ export class RenglonDto {
   @IsOptional()
   @EsId('Esa deuda castigada no es válida.')
   id_castigo?: string;
+
+  @IsOptional()
+  @IsIn(CLASES_CARGO, { message: 'Di si es otro cobro o una deuda anterior.' })
+  clase?: ClaseCargo;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Matches(/^[^\r\n]{3,120}$/, { message: 'Escribe qué se le cobra (de 3 a 120 letras).' })
+  concepto?: string;
+
+  /** Desde cuándo lo debe. Si falta, desde el día del cobro. */
+  @IsOptional()
+  @EsFecha('La fecha de la deuda no es válida.')
+  fecha_origen?: string | null;
 }
 
 export class CobroCajaDto {
@@ -115,7 +146,7 @@ export class CobroCajaDto {
   @EsImporte('El saldo a favor debe ser un importe con hasta dos decimales.')
   saldo_a_favor?: string;
 
-  /** Solo de los paquetes: qué parte de su precio queda debiendo. */
+  /** Qué parte de los paquetes, los productos y los cargos queda debiendo. Puede ser todo. */
   @IsOptional()
   @EsImporte('Lo que queda debiendo debe ser un importe con hasta dos decimales.')
   debe?: string;
@@ -156,6 +187,11 @@ export class AnularCobroPropioDto {
 
   @EsMotivo('Escribe el motivo (de 3 a 200 letras).')
   motivo!: string;
+
+  /** Lo pagado por QR queda a favor del alumno. */
+  @IsOptional()
+  @IsBoolean({ message: 'Di si lo pagado por QR queda a favor del alumno.' })
+  qr_a_favor?: boolean | null;
 }
 
 export class ObservarCobroDto {

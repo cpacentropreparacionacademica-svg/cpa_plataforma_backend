@@ -7,8 +7,10 @@ import { guardarLineas } from '../declaraciones/guardar-lineas';
 import { otraVersion } from '../declaraciones/otra-version';
 import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { cuadrarAlumno, LineaDeclarada } from '../dominio/cuadre';
-import { cobrarMatriculaEnCaja, deshacerEnCaja } from '../paquetes/caja-paquetes';
-import { asignarQr, soltarQr } from '../pagos-qr/reparto-qr';
+import { cobrarMatriculaEnCaja, corregirEnCaja, deshacerEnCaja } from '../paquetes/caja-paquetes';
+import type { SalidaPedida } from '../paquetes/salida-de-caja';
+import { soltarQrAnulado } from '../pagos-qr/qr-a-favor';
+import { asignarQr } from '../pagos-qr/reparto-qr';
 
 /** Cómo paga quien se matricula. Importes con dos decimales, como texto. */
 export interface PagoMatricula {
@@ -111,7 +113,6 @@ export class CobroMatriculaService {
     )) as Array<{ efectivo: string; qr: string }>;
     const hoy = await hoyDe(manager);
     const cambia = antes.efectivo !== linea.efectivo || antes.qr !== linea.qr;
-    if (cambia) await deshacerEnCaja(manager, cobro.id, hoy, idPersona, 'id_declaracion');
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'POR_CONFIRMAR', version = version + 1, declarada_por = $2, declarada_motivo = $3, observacion = NULL,
@@ -121,7 +122,7 @@ export class CobroMatriculaService {
     );
     await guardarLineas(manager, cobro.id, cobro.version + 1, [linea]);
     await this.asignarQr(manager, cobro.numero, idPersona, linea, pago);
-    if (cambia) await cobrarMatriculaEnCaja(manager, cobro.id, hoy, idPersona);
+    if (cambia) await corregirEnCaja(manager, cobro.id, { fecha: hoy, idPersona }, 'id_declaracion');
   }
 
   /** Aprobado es descuento; rechazado, deuda del alumno. */
@@ -140,15 +141,20 @@ export class CobroMatriculaService {
   }
 
   /** Conserva su número. Suelta el pago por QR y devuelve lo que había entrado en una caja. */
-  async retirar(manager: EntityManager, cobro: Pick<CobroVivo, 'id' | 'numero'>, idPersona: string): Promise<void> {
+  async retirar(
+    manager: EntityManager,
+    cobro: Pick<CobroVivo, 'id' | 'numero'>,
+    idPersona: string,
+    salida?: SalidaPedida,
+  ): Promise<void> {
     await manager.query(
       `UPDATE contabilidad.declaracion_cobro
           SET estado = 'RETIRADA', observacion = NULL, efectivo_recibido = NULL, qr_recibido = NULL, contada_por = NULL,
               id_usuario_modificacion = $2 WHERE id_declaracion = $1`,
       [cobro.id, idPersona],
     );
-    await deshacerEnCaja(manager, cobro.id, await hoyDe(manager), idPersona, 'id_declaracion');
-    await soltarQr(manager, [cobro.numero]);
+    await deshacerEnCaja(manager, cobro.id, { fecha: await hoyDe(manager), idPersona, salida }, 'id_declaracion');
+    await soltarQrAnulado(manager, cobro.numero, idPersona, salida);
   }
 
   /** Con las reglas de una clase: suma exacta, y ni la deuda ni lo que sobra se deducen solos. */

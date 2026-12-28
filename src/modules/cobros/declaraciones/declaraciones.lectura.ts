@@ -3,9 +3,10 @@ import { aCentavos, aImporte } from '../../agenda/dominio/dinero';
 import { CuentasCobrosService, CuentasDeCobro } from '../cuentas-cobros.service';
 import { CORRECCION_FIN, Db, exigirId, instante, noEncontrado, nombreDe } from '../cobros.comun';
 import { AlumnoDelAsiento, lineasDeDeclaracion } from '../dominio/asiento-declaracion';
-import { normalizarReferencia } from '../dominio/cuadre';
+import { llaveDelPago } from '../dominio/cuadre';
 import { PagoQr, PagosQrService } from '../pagos-qr/pagos-qr.service';
 import { comprobantes, enBanco } from '../por-revisar/en-banco';
+import { conLoPagado } from './pagado-en-caja';
 import { asientosReales, AsientoVisto, LineaReal, sumaDebe } from './asiento-real';
 
 export interface AlumnoDeclarado extends AlumnoDelAsiento {
@@ -17,6 +18,8 @@ export interface AlumnoDeclarado extends AlumnoDelAsiento {
   paquetes_sin_confirmar: Array<{ id: string; numero: string; estado: string }>;
   /** Cuánto podría pagar con lo que ya tenía a favor, contando lo que esta clase apartó. */
   saldo_a_favor_disponible: string;
+  /** Qué parte de «debe» ya se cobró en caja: al confirmar no queda como deuda. */
+  pagado_en_caja: string;
   descuento_motivo: string | null;
   descuento_por: string | null;
   /** Precio de lista menos la rebaja. */
@@ -103,16 +106,17 @@ alumnos AS (
            'saldo_a_favor', a.saldo_a_favor::text,
            'saldo_a_favor_disponible', CASE WHEN e.estado IN ('POR_CONFIRMAR', 'OBSERVADA')
              THEN contabilidad.fn_saldo_a_favor_sin(a.id_estudiante, e.fecha, e.id_declaracion) ELSE 0 END::numeric(12,2)::text,
-           'saldo_en_deuda', CASE WHEN a.saldo_a_favor > 0 AND e.estado IN ('POR_CONFIRMAR', 'OBSERVADA') THEN (
+           'saldo_en_deuda', CASE WHEN a.saldo_a_favor + caja.pagado > 0 AND e.estado IN ('POR_CONFIRMAR', 'OBSERVADA') THEN (
              SELECT COALESCE(SUM(s.importe) FILTER (WHERE s.en_deuda), 0)
-               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor, e.id_cita) s) ELSE 0 END::numeric(12,2)::text,
-           'debe', a.debe::text, 'queda_a_favor', a.queda_a_favor::text, 'descuento', a.descuento::text,
+               FROM contabilidad.fn_elegir_saldo_a_favor(a.id_estudiante, e.fecha, a.saldo_a_favor + caja.pagado, COALESCE(e.id_cita, -e.id_declaracion)) s) ELSE 0 END::numeric(12,2)::text,
+           'debe', a.debe::text, 'pagado_en_caja', caja.pagado::text, 'queda_a_favor', a.queda_a_favor::text, 'descuento', a.descuento::text,
            'por_autorizar', a.por_autorizar::text, 'total_acordado', (a.precio - a.descuento - a.por_autorizar)::text,
            'descuento_motivo', a.descuento_motivo, 'descuento_por', CASE WHEN a.descuento_por IS NOT NULL THEN ${nombreDe('da')} END)
            ORDER BY ce.id_cita_estudiante) AS lista
     FROM elegidas e
     JOIN contabilidad.declaracion_alumno a ON a.id_declaracion = e.id_declaracion AND a.version = e.version
     JOIN persona.persona p ON p.id_persona = a.id_estudiante
+    CROSS JOIN LATERAL (SELECT contabilidad.fn_pagado_en_caja(e.id_declaracion, a.id_estudiante) AS pagado) caja
     LEFT JOIN persona.persona da ON da.id_persona = a.descuento_por
     LEFT JOIN servicios_educativos.cita_estudiante ce ON ce.id_cita = e.id_cita AND ce.id_estudiante = a.id_estudiante
     LEFT JOIN costos ON costos.id_declaracion = a.id_declaracion AND costos.id_estudiante = a.id_estudiante
@@ -232,7 +236,7 @@ export class DeclaracionesLectura {
       alumnos: fila.alumnos.map(({ saldo_en_deuda: _interno, ...alumno }) => ({
         ...alumno,
         // El pago entero y con quién se comparte: quien confirma lo busca una sola vez en el banco.
-        pago_qr: (alumno.referencia_qr && pagos.get(normalizarReferencia(alumno.referencia_qr))) || null,
+        pago_qr: (alumno.referencia_qr && pagos.get(llaveDelPago(alumno.referencia_qr))) || null,
       })),
       id_asiento: id_transaccion,
       en_banco,
@@ -268,7 +272,7 @@ export class DeclaracionesLectura {
   private propuesta(fila: DeclaracionFila, cuentas: CuentasDeCobro): AsientoVisto {
     const nombres = new Map(fila.alumnos.map(({ id, nombre }) => [id, nombre]));
     const lineas = lineasDeDeclaracion(
-      fila.alumnos,
+      fila.alumnos.map(conLoPagado),
       fila.tutor?.id ?? null,
       fila.efectivo_recibido ?? aImporte(sumar(fila.alumnos, 'efectivo')),
       cuentaDeIngreso(fila),

@@ -10,6 +10,8 @@ export interface Cobros extends Escenario {
   contador2: number;
   /** Como contador, con clave de idempotencia. */
   conta(ruta: string, cuerpo?: Fila, usuario?: number): Promise<Response>;
+  /** Como la pantalla: si hay que decir de qué caja sale el efectivo, lo dice y vuelve a enviar. */
+  contaConCaja(ruta: string, cuerpo?: Fila, usuario?: number): Promise<Response>;
   contaOk(ruta: string, cuerpo?: Fila, usuario?: number): Promise<Fila>;
   leer(ruta: string, usuario?: number): Promise<Fila>;
   /** Agenda, inicia y cierra una clase de Ana, y devuelve lo que llega a la bandeja. */
@@ -43,6 +45,17 @@ export async function crearCobros(nombre: string): Promise<Cobros> {
   s.contador2 = await crearUsuario(s.e, ['CONTADOR']);
   s.conta = (ruta, cuerpo = {}, usuario = s.contador) =>
     s.e.llamar('post', `contabilidad/${ruta}`, cuerpo, { usuario, clave: clave() });
+  let salidas = 0;
+  s.contaConCaja = async (ruta, cuerpo, usuario) => {
+    const primera = await s.conta(ruta, cuerpo, usuario);
+    if (primera.body.error?.code !== 'ELIGE_LA_CAJA') return primera;
+    const cajas: Fila[] = [...primera.body.error.cajas, null];
+    const caja = cajas[salidas++ % cajas.length];
+    const salida = caja
+      ? { caja: { id_cajero: caja.id_cajero, id_tienda: caja.id_tienda } }
+      : { fuera_de_caja: 'Lo entregó dirección' };
+    return s.conta(ruta, { ...cuerpo, ...salida }, usuario);
+  };
   s.contaOk = (ruta, cuerpo = {}, usuario = s.contador) =>
     s.e.ok('post', `contabilidad/${ruta}`, cuerpo, { usuario, clave: clave() });
   s.leer = (ruta, usuario = s.contador) => s.e.ok('get', `contabilidad/${ruta}`, undefined, { usuario });

@@ -17,18 +17,20 @@ import { RevisionCobrosService } from './caja/revision-cobros.service';
 import { CastigosService } from './castigos/castigos.service';
 import type { MotivoDto } from './declaraciones/bandeja.dto';
 import { RESPALDO_AL_ANULAR } from './deudas/saldo-respaldado';
-import { citaDe } from './declaraciones/confirmacion.reglas';
+import { citaDe, exigirQueSeCorrija } from './declaraciones/confirmacion.reglas';
 import { DeclaracionesLectura } from './declaraciones/declaraciones.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
 import { documentoDelAsiento } from './documento-del-asiento';
+import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
-import { soltarQr } from './pagos-qr/reparto-qr';
+import { soltarQrAnulado } from './pagos-qr/qr-a-favor';
 import { deshacerEnCaja } from './paquetes/caja-paquetes';
 import { PaquetesLectura } from './paquetes/paquetes.lectura';
 import { ReservasService } from './paquetes/reservas.service';
 import { RevisionPaquetesService } from './paquetes/revision-paquetes.service';
+import type { AnularDto, AnularReciboDto } from './paquetes/salida-de-caja';
 import { exigirSinCobro, SesionPaquetes, sinConfirmar } from './paquetes/sesion-paquetes';
 import { RebajasService } from './rebajas/rebajas.service';
 
@@ -53,6 +55,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     private readonly cobros: RevisionCobrosService,
     private readonly rebajas: RebajasService,
     private readonly castigos: CastigosService,
+    private readonly horas: HorasAFavorService,
   ) {}
 
   onModuleInit(): void {
@@ -88,21 +91,20 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
   }
 
   /** Antes de confirmarse no hay asiento que revertir: se deshace la venta. */
-  anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  anularPaquete(sesion: SesionPaquetes, id: string, cuerpo: AnularDto, solicitud: SolicitudIdempotente) {
     const { idPersona } = sesion;
     return this.ejecutar('paquete.anular', id, cuerpo, solicitud, async (manager) => {
       await this.bloquearAlumnoAjeno(manager, (await this.paquetes.uno(manager, id)).alumno.id, idPersona);
       const fila = await this.paquetes.uno(manager, id);
       exigirSinCobro(fila);
       if (fila.id_asiento) await this.revertir(manager, fila.id_asiento, idPersona, cuerpo);
-      else if (sinConfirmar(fila))
-        await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo.motivo);
+      else if (sinConfirmar(fila)) await this.revisionPaquetes.anularSinConfirmar(manager, idPersona, id, cuerpo);
       else throw conflicto('TRANSICION_NO_PERMITIDA', `El paquete ${fila.numero} ya está anulado.`);
       return this.paquetes.conKardex(manager, sesion, id);
     });
   }
 
-  anularRecibo(idPersona: string, id: string, cuerpo: MotivoDto, solicitud: SolicitudIdempotente) {
+  anularRecibo(idPersona: string, id: string, cuerpo: AnularReciboDto, solicitud: SolicitudIdempotente) {
     return this.ejecutar('recibo.anular', id, cuerpo, solicitud, async (manager) => {
       await this.revertir(manager, (await this.deudas.recibo(manager, id)).id_asiento, idPersona, cuerpo);
       return this.deudas.recibo(manager, id);
@@ -147,6 +149,7 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     if (tipo === 'COBRO') await this.cobros.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'CASTIGO') await this.castigos.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'REBAJA') await this.rebajas.antesDeRevertir(manager, id, idPersona);
+    else if (tipo === 'HORAS_A_FAVOR') await this.horas.antesDeRevertir(manager, id, idPersona);
     else if (tipo === 'DECLARACION') {
       await this.bloquearDeclaracion(manager, id, idPersona);
       await this.exigirSinLiquidar(manager, (await this.declaraciones.fila(manager, id)).id_cita, numero);
@@ -185,13 +188,14 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     if (tipo === 'COBRO') await this.cobros.alRevertir(manager, id, anulado);
     else if (tipo === 'REBAJA') await this.rebajas.marcarAnulada(manager, id, anulado.motivo, anulado.idPersona);
     else if (tipo === 'CASTIGO') await this.castigos.marcarAnulado(manager, id, anulado.motivo, anulado.idPersona);
+    else if (tipo === 'HORAS_A_FAVOR') await this.horas.alRevertir(manager, id, anulado);
     else if (tipo === 'DECLARACION') await this.devolver(manager, id, anulado);
     else if (tipo === 'PAQUETE') {
-      await deshacerEnCaja(manager, id, anulado.fecha, anulado.idPersona);
+      await deshacerEnCaja(manager, id, anulado);
       await this.kardex(manager, id, 'ANULACION', idTransaccion, anulado);
-      await soltarQr(manager, [numero]);
+      await soltarQrAnulado(manager, numero, anulado.idPersona, anulado.salida);
     } else if (tipo === 'VENCIMIENTO') await this.kardex(manager, id, 'REACTIVACION', idTransaccion, anulado);
-    else if (tipo === 'RECIBO') await soltarQr(manager, [numero]);
+    else if (tipo === 'RECIBO') await soltarQrAnulado(manager, numero, anulado.idPersona, anulado.salida);
     else if (tipo === 'DEVENGO') await this.procesoLiquidacion.soltarClases(manager, id, anulado.idPersona);
     else {
       await manager.query(
@@ -205,13 +209,13 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
 
   /** El tutor también: mientras se prepara su liquidación, ninguna de sus clases deja de estar confirmada. */
   private async bloquearDeclaracion(manager: EntityManager, id: string, idPersona?: string): Promise<void> {
-    await this.tomarTurno(manager);
-    const { alumnos, tutor } = await this.declaraciones.fila(manager, id);
+    const fila = await this.declaraciones.fila(manager, id);
+    const ids = fila.alumnos.map((alumno) => alumno.id);
     await manager.query(`SELECT 1 FROM contabilidad.declaracion_cobro WHERE id_declaracion = $1 FOR UPDATE`, [id]);
-    const ids = alumnos.map((alumno) => alumno.id);
     exigirNoSerAlumno(idPersona, ids);
     await bloquearAlumnos(manager, ids);
-    if (tutor) await this.bloquearAjeno(manager, tutor.id, idPersona);
+    if (fila.tutor) await this.bloquearAjeno(manager, fila.tutor.id, idPersona);
+    await exigirQueSeCorrija(manager, fila);
   }
 
   private async bloquearAlumnoAjeno(manager: EntityManager, idAlumno: string, idPersona?: string): Promise<void> {
@@ -266,8 +270,14 @@ export class ReversionService implements OnModuleInit, GanchoAnulacion {
     );
   }
 
-  private revertir(manager: EntityManager, idAsiento: string, idPersona: string, { motivo, fecha }: MotivoDto) {
-    return this.anulacion.revertirEn(manager, idAsiento, { motivo, fecha_transaccion: fecha ?? undefined }, idPersona);
+  private revertir(
+    manager: EntityManager,
+    idAsiento: string,
+    idPersona: string,
+    { motivo, fecha, ...salida }: AnularDto,
+  ) {
+    const cuerpo = { motivo, fecha_transaccion: fecha ?? undefined, ...salida };
+    return this.anulacion.revertirEn(manager, idAsiento, cuerpo, idPersona);
   }
 
   private ejecutar<T>(

@@ -243,7 +243,10 @@ describe('Cerrar el mes entre el cobro y el check', () => {
   it('no se cobra con fecha de un mes cerrado', async () => {
     await cerrarMes(s, '2027-02-01');
     const cuerpo = { id_estudiante: s.a, renglones: [{ tipo: 'ANTICIPO', importe: '50.00' }], efectivo: '50.00' };
-    expect(error(await s.cobrar({ ...cuerpo, fecha: '2027-02-27' }))).toEqual([409, 'PERIODO_CERRADO']);
+    // Con otra fecha solo cobra contabilidad, y tampoco puede si el mes está cerrado.
+    const atrasado = { ...cuerpo, fecha: '2027-02-27' };
+    expect(error(await s.cobrar(atrasado))).toEqual([422, 'FECHA_INVALIDA']);
+    expect(error(await s.cobrar(atrasado, s.contador))).toEqual([409, 'PERIODO_CERRADO']);
   });
 });
 

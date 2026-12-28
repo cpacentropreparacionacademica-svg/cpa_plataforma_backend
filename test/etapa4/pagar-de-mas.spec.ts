@@ -185,7 +185,11 @@ describe('Al vender un paquete', () => {
     const vigente = (await s.confirmarPaquete(vendido)).body.data;
     expect([await aFavor(a), await s.saldo(`2.1.06.E${a}`)]).toEqual(['20.00', '500.00']);
     expect((await cuenta()).saldo_a_favor_origen).toMatchObject([{ documento: vigente.numero, queda: '20.00' }]);
-    const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, { importe: '20.00', motivo: 'Lo pidió' });
+    const devolucion = await s.contaOk(`deudas/${a}/devoluciones`, {
+      importe: '20.00',
+      motivo: 'Lo pidió',
+      fuera_de_caja: 'Lo entregó dirección',
+    });
     const anular = () => s.conta(`paquetes/${vigente.id}/anular`, { motivo: 'Se arrepintió' });
     expect(error(await anular())).toEqual([409, 'DOCUMENTO_CON_COBROS']);
     await s.contaOk(`devoluciones/${devolucion.id}/anular`, { motivo: 'No se entregó' });

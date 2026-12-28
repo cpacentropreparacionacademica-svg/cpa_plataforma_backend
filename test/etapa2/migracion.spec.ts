@@ -177,6 +177,9 @@ it('repetir las migraciones no cambia nada', async () => {
     '107_lo_cobrado_sin_revisar.sql',
     '108_cierre_y_cuadre_de_los_cobros.sql',
     '109_permisos_del_cobro_unico.sql',
+    '114_quedar_debiendo.sql',
+    '115_seguimiento_de_cobranza.sql',
+    '116_permisos_de_cobranza.sql',
   ]) {
     const sql = readFileSync(path.resolve(__dirname, '../../docs/db/migrations', archivo), 'utf8');
     await e.db.transaction((manager) => manager.query(sql));

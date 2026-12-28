@@ -8,6 +8,7 @@ import {
   conflicto,
   exigirClave,
   exigirNoSerAlumno,
+  falta,
   fechaDeDocumento,
   hoyDe,
   noEncontrado,
@@ -19,8 +20,9 @@ import { exigirSaldoAFavor } from '../deudas/saldo-a-favor';
 import { conRespaldo } from '../deudas/saldo-respaldado';
 import { cuadrarPago, Pago, repartirDebe } from '../dominio/pago-de-cobro';
 import { asignarQr } from '../pagos-qr/reparto-qr';
-import { cobrarCobroEnCaja, deshacerEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
+import { cobrarCobroEnCaja, corregirEnCaja, tiendaDeQuienVende } from '../paquetes/caja-paquetes';
 import { exigirSinRepetir } from '../posible-repetido';
+import { exigirPoderCargar } from './cargo';
 import { CobroAsientoService, deudasDe } from './cobro-asiento.service';
 import type { CobroCajaDto, CorregirCobroDto } from './cobro.dto';
 import { CobroEscritura } from './cobro.escritura';
@@ -28,6 +30,7 @@ import { CobroFila, CobroLectura } from './cobro.lectura';
 import { conCobroDeEsaClave, REGISTRAR } from './cobro-de-la-clave';
 import { CobroRenglonesService, PaqueteDelCobro, Renglon } from './cobro-renglones.service';
 import { conDocumento } from './documento-en-curso';
+import { EN_CAJA } from './para-cobrar.lectura';
 import type { SesionCobros } from './sesion-cobros';
 
 interface Resuelto {
@@ -57,9 +60,10 @@ export class CobroCajaService {
   previa(sesion: SesionCobros, cuerpo: CobroCajaDto) {
     return this.dataSource.transaction('REPEATABLE READ', async (manager) => {
       await manager.query('SET TRANSACTION READ ONLY');
+      exigirPoderCargar(sesion, cuerpo.renglones);
       const alumno = cuerpo.id_estudiante ?? null;
-      if (alumno) await this.exigirAlumno(manager, sesion, alumno);
-      const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+      if (alumno) await this.exigirAlumno(manager, sesion, alumno, cuerpo);
+      const fecha = await this.fecha(manager, sesion, cuerpo);
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha, soloLeer: true });
       const { recibidos, porAutorizar } = this.repartir(renglones);
       const asiento =
@@ -84,6 +88,7 @@ export class CobroCajaService {
         faltan: aImporte(pago.faltan),
         renglones: renglones.map((renglon) => ({
           tipo: renglon.tipo,
+          ...(renglon.clase && { clase: renglon.clase, fecha_origen: renglon.fecha_origen ?? null }),
           concepto: renglon.concepto,
           importe: aImporte(renglon.importe),
           ...(renglon.rebaja && {
@@ -103,13 +108,14 @@ export class CobroCajaService {
 
   registrar(sesion: SesionCobros, cuerpo: CobroCajaDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
+    exigirPoderCargar(sesion, cuerpo.renglones);
     const { idPersona } = sesion;
     const hecho = this.idempotencia.ejecutar(REGISTRAR, solicitud, cuerpo, async (manager) => {
       const alumno = cuerpo.id_estudiante ?? null;
       await this.tomarTurno(manager, cuerpo);
-      const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+      const fecha = await this.fecha(manager, sesion, cuerpo);
       if (alumno) {
-        await this.exigirAlumno(manager, sesion, alumno);
+        await this.exigirAlumno(manager, sesion, alumno, cuerpo);
         await bloquearAlumnos(manager, [alumno]);
       }
       const { renglones, pago, total } = await this.resolver(manager, cuerpo, { alumno, fecha });
@@ -143,22 +149,26 @@ export class CobroCajaService {
   /** Otra versión del mismo cobro. El alumno, la tienda y la fecha no cambian: eso es otro cobro. */
   corregir(sesion: SesionCobros, id: string, cuerpo: CorregirCobroDto, solicitud: SolicitudIdempotente) {
     exigirClave(solicitud);
+    exigirPoderCargar(sesion, cuerpo.renglones);
     const { idPersona } = sesion;
     return this.idempotencia.ejecutar('cobro.corregir', solicitud, { id, ...cuerpo }, async (manager) => {
       const previa = await this.lectura.fila(manager, id);
-      if (previa.cobrado_por.id !== idPersona) throw noEncontrado('No se encontró el cobro.');
+      const suyo = previa.cobrado_por.id === idPersona;
+      if (!suyo && !(sesion.revisa && previa.cobrador_de_baja)) throw noEncontrado('No se encontró el cobro.');
+      if (!suyo && !cuerpo.motivo?.trim())
+        throw falta('motivo', 'Escribe qué se corrigió en el cobro de otra persona.');
       await this.tomarTurno(manager, cuerpo);
       const antes = await this.escritura.bloquear(manager, id);
       if (antes.version_fila !== cuerpo.version_fila) {
         throw versionDeFila(await this.lectura.recibo(manager, sesion, id));
       }
-      if (antes.estado !== 'POR_REVISAR' && antes.estado !== 'OBSERVADO') {
+      if (antes.estado !== 'OBSERVADO' && !(suyo && antes.estado === 'POR_REVISAR')) {
         throw conflicto('TRANSICION_NO_PERMITIDA', `El cobro ${antes.numero} ya no se puede corregir.`);
       }
       this.exigirLoMismo(antes, cuerpo);
       const alumno = antes.alumno?.id ?? null;
       if (alumno) exigirNoSerAlumno(idPersona, [alumno]);
-      await conRespaldo(manager, alumno, () => this.otraVersion(manager, cuerpo, antes, idPersona));
+      await conRespaldo(manager, alumno, sesion.revisa, () => this.otraVersion(manager, cuerpo, antes, idPersona));
       return this.lectura.recibo(manager, sesion, id);
     });
   }
@@ -184,8 +194,7 @@ export class CobroCajaService {
     ]);
     // La caja del día en que se cobró puede estar cerrada: el cambio entra hoy.
     if (pago.efectivo !== aCentavos(antes.efectivo) || pago.qr !== aCentavos(antes.qr)) {
-      await deshacerEnCaja(manager, id, hoy, idPersona, 'id_cobro');
-      await cobrarCobroEnCaja(manager, id, hoy, idPersona);
+      await corregirEnCaja(manager, id, { fecha: hoy, idPersona }, 'id_cobro');
     }
   }
 
@@ -210,16 +219,20 @@ export class CobroCajaService {
       const mensaje = `El total cambió: ahora son Bs ${aImporte(total)}. Revísalo con el alumno antes de cobrar.`;
       throw conflicto('TOTAL_CAMBIO', mensaje, { total: aImporte(total) });
     }
-    const porPagar = { total, paquetes: suma('PAQUETE'), anticipos: suma('ANTICIPO'), tieneAlumno: alumno !== null };
+    const fiable = suma('PAQUETE', 'PRODUCTO', 'CARGO');
+    const porPagar = { total, fiable, anticipos: suma('ANTICIPO'), tieneAlumno: alumno !== null };
     const pago = cuadrarPago(cuerpo, porPagar, soloLeer);
     if (alumno) await exigirSaldoAFavor(manager, { idEstudiante: alumno, fecha }, pago.aFavor);
-    const paquetes = renglones.filter(({ tipo }) => tipo === 'PAQUETE');
-    const partes = repartirDebe(
-      paquetes.map(({ importe }) => importe),
-      pago.debe,
-    );
-    paquetes.forEach((paquete, i) => (paquete.debe = partes[i]));
+    const partes = repartirDebe(renglones, pago.debe);
+    renglones.forEach((renglon, i) => (renglon.debe = partes[i]));
     return { renglones, pago, total };
+  }
+
+  /** El efectivo entra a la caja del día en que se recibe: anotarlo en otro día le toca a contabilidad. */
+  private async fecha(manager: EntityManager, { revisa }: SesionCobros, cuerpo: CobroCajaDto): Promise<string> {
+    const fecha = await fechaDeDocumento(manager, cuerpo.fecha);
+    if (revisa || fecha === (await hoyDe(manager))) return fecha;
+    throw regla('FECHA_INVALIDA', 'fecha', 'En caja se cobra con la fecha de hoy. Con otra, lo registra contabilidad.');
   }
 
   /** Lo que pasa del límite no baja la deuda todavía. */
@@ -246,19 +259,29 @@ export class CobroCajaService {
     );
   }
 
-  /** Una clase puede reprogramarse o cancelarse mientras se cobra su anticipo. */
+  /** Una clase puede reprogramarse, cancelarse o confirmarse mientras se cobra. */
   private async tomarTurno(manager: EntityManager, { renglones }: CobroCajaDto): Promise<void> {
-    if (renglones.some(({ tipo }) => tipo === 'CLASE')) {
+    if (renglones.some(({ tipo }) => tipo === 'CLASE' || tipo === 'POR_CONFIRMAR')) {
       await manager.query(`SELECT servicios_educativos.fn_agenda_turno()`);
     }
   }
 
-  private async exigirAlumno(manager: EntityManager, { idPersona }: SesionCobros, alumno: string): Promise<void> {
-    exigirNoSerAlumno(idPersona, [alumno]);
-    const filas = (await manager.query(
-      `SELECT 1 FROM persona.persona_estudiante WHERE id_persona = $1 AND estado_registro IS NOT FALSE`,
-      [alumno],
-    )) as unknown[];
-    if (!filas.length) throw noEncontrado('No se encontró al alumno.');
+  /** A quien se dio de baja se le cobra lo que debe; no se le vende ni se le recibe nada más. */
+  private async exigirAlumno(manager: EntityManager, { idPersona }: SesionCobros, id: string, cuerpo: CobroCajaDto) {
+    exigirNoSerAlumno(idPersona, [id]);
+    const [alumno] = (await manager.query(
+      `SELECT e.estado_registro IS NOT FALSE AS activo FROM persona.persona_estudiante e WHERE e.id_persona = $1 AND ${EN_CAJA('e')}`,
+      [id],
+    )) as Array<{ activo: boolean }>;
+    if (!alumno) throw noEncontrado('No se encontró al alumno.');
+    if (alumno.activo) return;
+    const mensaje = 'Este alumno está dado de baja: solo se le cobra lo que debe. Para venderle algo más, reactívalo.';
+    const nuevo = cuerpo.renglones.findIndex(
+      ({ tipo, clase }) => tipo === 'ANTICIPO' || tipo === 'PAQUETE' || clase === 'OTRO',
+    );
+    if (nuevo >= 0) throw regla('ALUMNO_DE_BAJA', 'tipo', mensaje, nuevo);
+    const fia = cuerpo.renglones.some(({ tipo }) => tipo === 'PRODUCTO') && aCentavos(cuerpo.debe) > 0;
+    if (fia) throw regla('ALUMNO_DE_BAJA', 'debe', mensaje);
+    if (aCentavos(cuerpo.queda_a_favor)) throw regla('ALUMNO_DE_BAJA', 'queda_a_favor', mensaje);
   }
 }

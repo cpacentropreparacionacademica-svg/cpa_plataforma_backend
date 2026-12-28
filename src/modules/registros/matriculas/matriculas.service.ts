@@ -156,6 +156,7 @@ export class MatriculasService {
         throw conflicto('ALUMNO_YA_ASISTIO', mensaje);
       }
       if (vivo) {
+        const caja = cuerpo.parte('caja');
         exigirNoSerAlumno(idPersona, [matricula.id_estudiante]);
         if (vivo.estado === 'CONFIRMADA') {
           if (!(await this.registro.puede(tarea, REVERTIR))) {
@@ -165,7 +166,14 @@ export class MatriculasService {
           const fecha = cuerpo.fecha('fecha') ?? undefined;
           await this.reversion.devolverEn(manager, idPersona, vivo.id, { motivo, fecha });
         }
-        await this.cobros.retirar(manager, vivo, idPersona);
+        await this.cobros.retirar(manager, vivo, idPersona, {
+          caja: caja && {
+            id_cajero: caja.idObligatorio('id_cajero', 'Elige la caja.'),
+            id_tienda: caja.idObligatorio('id_tienda', 'Elige la caja.'),
+          },
+          fuera_de_caja: cuerpo.texto('fuera_de_caja', 200),
+          qr_a_favor: cuerpo.si('qr_a_favor'),
+        });
       }
       await manager.query(
         `UPDATE servicios_educativos.inscripcion_curso

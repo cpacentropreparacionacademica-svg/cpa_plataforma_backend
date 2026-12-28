@@ -16,6 +16,9 @@ import { CobroEnLibrosService } from './caja/cobro-en-libros.service';
 import { RevisionCobrosService } from './caja/revision-cobros.service';
 import { CastigosLectura } from './castigos/castigos.lectura';
 import { CastigosService } from './castigos/castigos.service';
+import { CobranzaController } from './cobranza/cobranza.controller';
+import { EstadoDeCuentaService } from './cobranza/estado-de-cuenta.service';
+import { GestionesService } from './cobranza/gestiones.service';
 import { CuentasCobrosService } from './cuentas-cobros.service';
 import { BandejaService } from './declaraciones/bandeja.service';
 import { ConfirmacionService } from './declaraciones/confirmacion.service';
@@ -25,11 +28,15 @@ import { DeclaracionesService } from './declaraciones/declaraciones.service';
 import { SaldoDeclaradoService } from './declaraciones/saldo-declarado.service';
 import { CobrosService } from './deudas/cobros.service';
 import { DeudasController } from './deudas/deudas.controller';
+import { ExportarDeudas } from './deudas/exportar-deudas';
 import { QuienDebeLectura } from './deudas/quien-debe.lectura';
 import { DeudasLectura } from './deudas/deudas.lectura';
 import { DevolucionesService } from './deudas/devoluciones.service';
 import { CobroMatriculaService } from './matriculas/cobro-matricula.service';
 import { CursosEnLiquidacion } from './liquidaciones/cursos-en-liquidacion';
+import { HorasAFavorController } from './horas-a-favor/horas-a-favor.controller';
+import { HorasAFavorLectura } from './horas-a-favor/horas-a-favor.lectura';
+import { HorasAFavorService } from './horas-a-favor/horas-a-favor.service';
 import { LiquidacionesController } from './liquidaciones/liquidaciones.controller';
 import { LiquidacionesLectura } from './liquidaciones/liquidaciones.lectura';
 import { LiquidacionesService } from './liquidaciones/liquidaciones.service';
@@ -63,8 +70,10 @@ import { ReversionService } from './reversion.service';
     PorRevisarController,
     DeclaracionesController,
     PaquetesController,
+    HorasAFavorController,
     PagosQrController,
     DeudasController,
+    CobranzaController,
     LiquidacionesController,
   ],
   providers: [
@@ -76,11 +85,16 @@ import { ReversionService } from './reversion.service';
     CobroEscritura,
     CobroLectura,
     CobroRenglonesService,
+    HorasAFavorLectura,
+    HorasAFavorService,
     LimiteDeRebaja,
     ParaCobrarLectura,
     PorRevisarLectura,
     RebajaLectura,
     QuienDebeLectura,
+    ExportarDeudas,
+    EstadoDeCuentaService,
+    GestionesService,
     RebajasService,
     CobroEnLibrosService,
     RevisionCobrosService,

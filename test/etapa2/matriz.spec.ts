@@ -99,6 +99,7 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['put contabilidad/gestiones/1/apertura', ['CONTADOR']],
   ['post contabilidad/gestiones/1/cerrar', ['CONTADOR']],
   ['post contabilidad/gestiones/1/reabrir', ['DIRECCION']],
+  ['post contabilidad/deudas/1/gestiones', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR']],
   ['post contabilidad/transaccion/con-movimientos', ['CONTADOR']],
   ['post contabilidad/venta/1/anular', ['CONTADOR']],
   ['post contabilidad/venta-clase/registrar-batch', ['CONTADOR']],
@@ -115,6 +116,8 @@ const ACORDADO: Array<[ruta: string, roles: string[]]> = [
   ['post caja/cierres', ['DIRECCION', 'ADMINISTRACION', 'CAJERO']],
   ['get cierres-caja', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post cierres-caja/1/revisar', ['CONTADOR']],
+  // Quién puede de verdad lo exige el servicio: contabilidad o dirección.
+  ['post cierres-caja/cerrar', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['get cierres-caja/sin-cerrar', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],
   ['post cierres-caja/1/reabrir', ['DIRECCION']],
   ['get contabilidad/transaccion', ['DIRECCION', 'ADMINISTRACION', 'CONTADOR', 'AUDITOR_LECTURA']],

@@ -21,7 +21,7 @@ const devolver = (importe: string, usuario = s.contador, llave = clave()) =>
   s.e.llamar(
     'post',
     `contabilidad/deudas/${a}/devoluciones`,
-    { importe, motivo: 'Lo pidió su familia', es_otra: true },
+    { importe, motivo: 'Lo pidió su familia', es_otra: true, fuera_de_caja: 'Lo entregó dirección' },
     { usuario, clave: llave },
   );
 const pagarDeMas = async (cuanto: number, opciones = {}) => {

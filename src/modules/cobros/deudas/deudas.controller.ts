@@ -1,13 +1,15 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { Idempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import type { SolicitudIdempotente } from '../../../common/idempotencia/idempotencia.decorator';
 import { hoyLaPaz } from '../../../common/utils/fecha-negocio.util';
 import { cuerpo } from '../../agenda/dto/cuerpo.pipe';
+import { fechaDeDocumento } from '../cobros.comun';
 import { MotivoDto } from '../declaraciones/bandeja.dto';
+import { AnularReciboDto, cajasAbiertas } from '../paquetes/salida-de-caja';
 import { RebajasLectura } from '../reportes/rebajas.lectura';
 import { ReportesCobrosService } from '../reportes/reportes.service';
 import { ReversionService } from '../reversion.service';
@@ -15,6 +17,7 @@ import { CobrosService } from './cobros.service';
 import { CobrarDto, DevolverSaldoDto } from './deudas.dto';
 import { DeudasLectura } from './deudas.lectura';
 import { DevolucionesService } from './devoluciones.service';
+import { ExportarDeudas } from './exportar-deudas';
 import { QuienDebeLectura } from './quien-debe.lectura';
 
 /** Lo que deben alumnos y tutores, sus cobros y los reportes de cobranza. */
@@ -26,6 +29,7 @@ export class DeudasController {
     private readonly dataSource: DataSource,
     private readonly lectura: DeudasLectura,
     private readonly quienDebe: QuienDebeLectura,
+    private readonly reporte: ExportarDeudas,
     private readonly cobros: CobrosService,
     private readonly reportes: ReportesCobrosService,
     private readonly reversion: ReversionService,
@@ -39,11 +43,11 @@ export class DeudasController {
     return this.quienDebe.listar(this.dataSource, query);
   }
 
-  /** Los mismos filtros, en CSV. Va antes que `deudas/:id`. */
+  /** El reporte de cuentas por cobrar, documento por documento y con los mismos filtros, en CSV. Va antes que `deudas/:id`. */
   @Get('deudas/exportar')
   @RequirePermission('CONTABILIDAD.DEUDA_ALUMNO.READ')
   async exportar(@Query() query: Record<string, unknown>, @Res() response: Response) {
-    const csv = await this.quienDebe.exportarCsv(this.dataSource, query);
+    const csv = await this.reporte.csv(query);
     response.attachment(`quien-debe-${hoyLaPaz()}.csv`).type('text/csv; charset=utf-8').send(csv);
   }
 
@@ -72,6 +76,14 @@ export class DeudasController {
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.devoluciones.devolver(String(solicitud.idUsuario), id, datos, solicitud);
+  }
+
+  /** De qué cajas puede salir hoy, o ese día, lo que se devuelve en efectivo. */
+  @Get('cajas-abiertas')
+  @RequirePermission('CONTABILIDAD.DECLARACION.READ')
+  async cajasAbiertas(@Req() { user }: Request, @Query('fecha') fecha?: string) {
+    const dia = await fechaDeDocumento(this.dataSource, fecha);
+    return { fecha: dia, cajas: await cajasAbiertas(this.dataSource, dia, String(user?.idPersona)) };
   }
 
   @Get('devoluciones/:id')
@@ -124,7 +136,7 @@ export class DeudasController {
   @RequirePermission('CONTABILIDAD.TRANSACCION.REVERT')
   anularRecibo(
     @Param('id') id: string,
-    @Body(cuerpo(MotivoDto)) datos: Readonly<MotivoDto>,
+    @Body(cuerpo(AnularReciboDto)) datos: Readonly<AnularReciboDto>,
     @Idempotente() solicitud: SolicitudIdempotente,
   ) {
     return this.reversion.anularRecibo(String(solicitud.idUsuario), id, datos, solicitud);

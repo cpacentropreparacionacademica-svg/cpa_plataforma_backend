@@ -17,6 +17,7 @@ import {
 } from '../cobros.comun';
 import { CuentasCobrosService } from '../cuentas-cobros.service';
 import { AsientoPaqueteService } from './asiento-paquete.service';
+import { exigirClasesCerradas } from './clases-sin-cerrar';
 import type { ProrrogarPaqueteDto, VencerPaquetesDto } from './paquetes.dto';
 import { PaquetesLectura } from './paquetes.lectura';
 import { exigirConfirmado, SesionPaquetes } from './sesion-paquetes';
@@ -82,7 +83,7 @@ export class PaquetesService {
         try {
           await this.vencerUno(manager, idPersona, id, fecha);
         } catch (error) {
-          throw conIndice(error, index);
+          throw ids.length > 1 ? conIndice(error, index) : error;
         }
       }
       await numerarAsientos(manager);
@@ -107,6 +108,7 @@ export class PaquetesService {
         `El paquete ${paquete.numero} se asentó el ${asentado}: usa esa fecha o una posterior.`,
       );
     }
+    await exigirClasesCerradas(manager, paquete, 'no vence todavía');
     const [{ valor }] = (await manager.query(
       `SELECT contabilidad.fn_paquete_valor(precio, minutos, reservados + usados + vencidos, valor_usado + valor_reservado, $2)::text AS valor
          FROM contabilidad.paquete_alumno WHERE id_paquete_alumno = $1 FOR UPDATE`,
