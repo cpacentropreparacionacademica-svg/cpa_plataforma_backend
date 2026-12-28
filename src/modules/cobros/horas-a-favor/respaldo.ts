@@ -156,7 +156,9 @@ export const HORAS_CON_RESPALDO: GanchoAnulacion = {
       `SELECT q.numero, v.numeros FROM contabilidad.v_horas_a_favor_sin_respaldo v JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)
         WHERE q.id_estudiante IN (
           SELECT p.id_estudiante FROM contabilidad.partida_aplicacion a JOIN contabilidad.partida_abierta p USING (id_partida) WHERE a.id_transaccion = $1
-          UNION SELECT c.id_estudiante FROM contabilidad.cobro_caja c WHERE c.id_transaccion = $1)`,
+          UNION SELECT c.id_estudiante FROM contabilidad.cobro_caja c WHERE c.id_transaccion = $1
+          -- Dos entregas del mismo paquete se deshacen en orden: la última primero.
+          UNION SELECT h.id_estudiante FROM contabilidad.horas_a_favor h WHERE h.id_transaccion = $1)`,
       [idTransaccion],
     )) as Array<{ numero: string; numeros: string }>;
     if (!sin) return;

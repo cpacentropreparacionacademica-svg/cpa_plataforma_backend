@@ -102,6 +102,12 @@ export async function guardarSesiones(db: Db, actor: string, sesiones: SesionFil
   );
 }
 
+/** Lo que hace falta de una clase para avisarle a su tutor. */
+export const ladoDe = ({ id, idTutor, fecha, desde, hasta }: SesionFila) => ({
+  ...{ id, tutor: idTutor },
+  ...{ inicio: `${fecha}T${desde}`, fin: `${fecha}T${hasta}` },
+});
+
 export async function cancelarSesiones(db: Db, actor: string, ids: string[], motivo: string): Promise<void> {
   if (!ids.length) return;
   await db.query(

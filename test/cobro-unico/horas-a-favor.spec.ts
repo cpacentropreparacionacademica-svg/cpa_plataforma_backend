@@ -1,4 +1,5 @@
 import type { Fila } from '../etapa1/entorno';
+import { clave } from '../etapa3/agenda';
 import { error } from '../etapa4/cobros';
 import { abrirVentanilla, Ventanilla } from './ventanilla';
 
@@ -311,4 +312,34 @@ it('vendido más barato, vale lo que pagó; y en un cobro con otra deuda, solo c
   expect((await s.verCaja(`cobrar/alumnos/${s.a}`)).debe).toBe((Number(total) - 100).toFixed(2));
   const barato = await s.vender(s.a, { minutos: 600, precio: '250.00', efectivo: '250.00' });
   expect(await pasar(barato.id)).toMatchObject({ valor: '250.00', a_favor: '250.00' });
+});
+
+it('dos entregas del mismo paquete se revierten en orden, y nada más queda trabado', async () => {
+  const { id, id_partida } = await debiendo('100.00');
+  await aprobarCastigo(await castigar(id_partida, '100.00'));
+  await s.dictar([{ id: s.a, minutos_paquete: 90, debe: '0.00' }]);
+  const primera = await pasar(id);
+  expect(primera).toMatchObject({ perdonado: '100.00' });
+  // La clase se devuelve y se cancela: sus horas vuelven al paquete, y también se entregan.
+  for (const [paso, cuerpo] of [
+    ['volver-a-programada', { motivo }],
+    ['cancelar', { motivo: 'ERROR_AGENDA' }],
+  ] as const) {
+    const [cita] = await s.e.sql(
+      `SELECT id_cita::text AS id, version_registro AS version FROM servicios_educativos.cita`,
+    );
+    const opciones = { usuario: s.coordinacion, clave: clave() };
+    await s.e.ok('post', `agenda/citas/${cita.id}/${paso}`, { version: cita.version, ...cuerpo }, opciones);
+  }
+  const segunda = await pasar(id);
+  const trabada = await revertir(primera.id_asiento);
+  expect(error(trabada)).toEqual([409, 'HORAS_YA_A_FAVOR']);
+  expect(trabada.body.error.horas_a_favor).toEqual([segunda.numero]);
+  // Mientras tanto, lo demás del alumno se anula como siempre.
+  const otro = await s.cobrarOk({
+    ...{ id_estudiante: s.a, renglones: [{ tipo: 'ANTICIPO', importe: '5.00' }], efectivo: '5.00' },
+  });
+  expect((await s.revisar(otro.id)).status).toBe(200);
+  expect((await s.conta(`cobros/${otro.id}/anular`, { motivo })).status).toBe(200);
+  for (const { id_asiento } of [segunda, primera]) expect((await revertir(id_asiento)).status).toBeLessThan(300);
 });

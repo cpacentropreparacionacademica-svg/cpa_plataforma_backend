@@ -110,6 +110,31 @@ describe('Paro o feriado', () => {
     expect(fallo(await deshacer(otra))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
   });
 
+  it('dos paros sobre el mismo curso se deshacen, el último primero', async () => {
+    const id = await curso(4);
+    const [antes, regla] = [await s.clases(id), await s.regla(id)];
+    const dias = [0, 7, 14].map((dia) => sumarDias(s.dia, dia));
+    const paros: Fila[] = [];
+    for (const dia of dias) paros.push(hecho(await suspender({}, dia)));
+    // En desorden, no: el curso no está como lo dejó el primero.
+    expect(fallo(await deshacer(paros[0]))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+    for (const paro of [...paros].reverse()) hecho(await deshacer(paro));
+    const estados = (clases: Fila[]) => clases.map(({ fecha, estado }) => [fecha, estado]);
+    expect(estados(await s.clases(id))).toEqual(estados(antes));
+    expect((await s.regla(id)).sin_clases).toEqual(regla.sin_clases);
+    await s.estable(id);
+  });
+
+  it('si entre los dos alguien cambió el curso, el primero ya no se deshace', async () => {
+    const id = await curso(4);
+    const primero = hecho(await suspender());
+    const segundo = hecho(await suspender({}, sumarDias(s.dia, 7)));
+    hecho(await deshacer(segundo));
+    const [, , tercera] = await s.clases(id);
+    hecho(await s.cancelar(tercera.id));
+    expect(fallo(await deshacer(primero))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+  });
+
   it('dos veces el mismo pedido cancela una sola vez; dos personas a la vez, una', async () => {
     await s.crear({ fecha: s.dia });
     const { revision } = await revisar();

@@ -281,7 +281,8 @@ describe('curso', () => {
       await s.crear({ fecha: '2027-03-09', hora_inicio: '09:00', hora_fin: '10:00', id_tutor: s.tutorBeto });
       expect((await editar('patch', id, { id_tutor: s.tutorBeto })).status).toBe(409);
       expect((await editar('patch', otra, { id_tutor: s.tutorBeto, estado: 'Cancelada' })).status).toBe(200);
-      expect(await dos()).toEqual([[], []]);
+      // A quien la recibiría no se le dice nada; a quien la tenía, que se canceló.
+      expect(await dos()).toEqual([['CLASE_CANCELADA'], []]);
     });
   });
 

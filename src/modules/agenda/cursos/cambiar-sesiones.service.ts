@@ -21,6 +21,7 @@ import {
   anotarMotivo,
   cursoDeSesion,
   guardarSesiones,
+  ladoDe,
   leerSesiones,
   seCambia,
   seCancela,
@@ -102,6 +103,7 @@ export class CambiarSesionesService {
       );
       const { curso, alcanzadas, todas } = tomada;
       await quitarSesiones(turno, curso, todas, alcanzadas, cuerpo.motivo, alcance === 'ESTA');
+      await this.avisos.avisarCancelacion(turno, { SESION: alcanzadas.map(ladoDe) });
       return {
         canceladas: alcanzadas.length,
         matriculas_por_resolver: await matriculasPorResolver(manager, [curso.id]),
@@ -264,10 +266,6 @@ function mover(una: SesionFila, corre: Corrimiento, cambios: CambiosSesionDto, s
   };
 }
 
-const ladoDe = ({ id, idTutor, fecha, desde, hasta }: SesionFila) => ({
-  ...{ id, tutor: idTutor },
-  ...{ inicio: `${fecha}T${desde}`, fin: `${fecha}T${hasta}` },
-});
 const ocupaDistinto = (a: SesionFila, b: SesionFila) =>
   a.fecha !== b.fecha || a.desde !== b.desde || a.hasta !== b.hasta || a.idTutor !== b.idTutor || a.idAula !== b.idAula;
 const distinta = (a: SesionFila, b: SesionFila) => ocupaDistinto(a, b) || a.modalidad !== b.modalidad;
