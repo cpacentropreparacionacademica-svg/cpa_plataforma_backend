@@ -4,6 +4,7 @@ import { AdministracionModule } from '../administracion/administracion.module';
 import { CobrosModule } from '../cobros/cobros.module';
 import { ContabilidadModule } from '../contabilidad/contabilidad.module';
 import { PersonasModule } from '../personas/personas.module';
+import { AvisosTutorService } from '../agenda/servicios/avisos-tutor.service';
 import { AulasService } from './aulas.service';
 import { ComprasService } from './compras.service';
 import { CuentasDelCentroController } from './cuentas-del-centro.controller';
@@ -30,6 +31,8 @@ import { SinAsientoService } from './sin-asiento.service';
   imports: [CommonModule, PersonasModule, AdministracionModule, ContabilidadModule, CobrosModule],
   controllers: [CuentasDelCentroController, RegistrosController, MatriculasController, AnularMatriculaController],
   providers: [
+    // No guarda estado ni depende de la agenda: otra instancia, como en los registros genéricos.
+    AvisosTutorService,
     RegistroService,
     PersonasParecidasService,
     FamiliasService,

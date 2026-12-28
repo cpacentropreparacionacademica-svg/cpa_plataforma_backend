@@ -36,6 +36,8 @@ interface Plan {
   regla: CursoRegla;
   crear: SesionNueva[];
   cambiar: SesionFila[];
+  /** Las del curso, como estaban. */
+  previas: Map<string, SesionFila>;
   cancelar: SesionFila[];
   conservadas: number;
   /** Las clases del curso que siguen donde estaban. */
@@ -81,13 +83,25 @@ export class RepetirCursoService {
         POR_LA_REPETICION,
       );
       await guardarSesiones(manager, sesion.idPersona, cambiar);
-      await crearSesiones(manager, sesion.idPersona, curso.id, crear);
+      const nuevas = await crearSesiones(manager, sesion.idPersona, curso.id, crear);
       await guardarRegla(manager, sesion.idPersona, curso, regla);
       // A quien le quedan clases nuevas se le dice que cambiaron los días; a los demás, que se cancelaron.
       const sigue = ({ idTutor }: SesionFila) => crear.some((nueva) => nueva.idTutor === idTutor);
       const salen = { SESION: cancelar.filter((una) => !sigue(una)).map(ladoDe) };
       await this.avisos.avisarCancelacion(turno, salen);
       await this.avisos.avisarCancelacion(turno, { SESION: cancelar.filter(sigue).map(ladoDe) }, 'OTROS_DIAS');
+      // A quien ya se le dijo que mire los días nuevos no se le cuentan otra vez.
+      const avisado = new Set(cancelar.map(({ idTutor }) => idTutor));
+      await this.avisos.avisarNuevas(
+        turno,
+        'SESION',
+        nuevas.filter(({ tutor }) => !avisado.has(tutor)),
+      );
+      await this.avisos.avisar(
+        turno,
+        'SESION',
+        cambiar.map((una) => ({ antes: ladoDe(plan.previas.get(una.id) as SesionFila), despues: ladoDe(una) })),
+      );
       return { ...this.cuentas(plan), version_curso: (await leerCurso(manager, curso.id))?.version };
     });
   }
@@ -194,6 +208,7 @@ export class RepetirCursoService {
     // Con fecha, termina ese día aunque quede alguna puesta a mano después; tras N, en la última.
     const fin = repeticion.fin ?? ultimaDe([...quietas, ...cambiar, ...crear]) ?? curso.fin;
     return {
+      previas: new Map(vivas.map((una) => [una.id, una])),
       ...{ curso, crear, cambiar, cancelar, quietas, conservadas: quietas.filter(seCambia).length },
       regla: { ...curso, turnos, cadaSemanas, tras, sin, base, fin },
     };

@@ -57,6 +57,18 @@ export async function crearAvisos(nombre: string, variables = variablesDePrueba(
     return String(id_sesion);
   };
 
+  // Crear también avisa a su tutor. Aquí solo se prepara el caso: ese aviso se prueba en `movidas-y-nuevas`.
+  const callada =
+    <P extends unknown[], T>(crear: (...datos: P) => Promise<T>) =>
+    async (...datos: P): Promise<T> => {
+      const [{ ultimo }] = await sql(`SELECT COALESCE(MAX(id_aviso), 0) AS ultimo FROM servicios_educativos.aviso`);
+      const creada = await crear(...datos);
+      await sql(`DELETE FROM servicios_educativos.aviso WHERE id_aviso > $1 AND tipo = 'CLASE_ASIGNADA'`, [ultimo]);
+      return creada;
+    };
+  s.crear = callada(s.crear);
+  s.curso = callada(s.curso);
+
   s.vuelta = async () => {
     const reloj = app.get(RelojService);
     const mio = await reloj.vuelta();

@@ -40,6 +40,7 @@ const VARIOS_NOMBRES = `SELECT m.nombre FROM servicios_educativos.cita c JOIN se
    WHERE k.id_clase_curso = ANY ($2::bigint[]) ORDER BY 1`;
 const NOMBRES = 3;
 const recortar = (texto: string, largo: number) => (texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto);
+const enlaceDe = (origen: Origen, id: string) => (origen === 'CITA' ? `/calendario?cita=${id}` : `/tutor/cursos/${id}`);
 const dia = (inicio: string) => `${inicio.slice(8, 10)}/${inicio.slice(5, 7)}`;
 
 /** Lo que lee el tutor. Sin alumnos ni importes: puede verse en una pantalla bloqueada. */
@@ -59,6 +60,24 @@ export function redactarTraspaso(tipo: Tipo, nombre: string, aula: string | null
   return {
     titulo: recibe ? `Tienes ${inicios.length} clases nuevas` : `${inicios.length} clases ya no son tuyas`,
     texto: `${cual}, del ${dia(primera)} al ${dia(ultima)}.${recibe ? ` La primera, a las ${primera.slice(11, 16)}.${ya}` : ' Las dará otro tutor.'}`,
+  };
+}
+
+/** Sigue siendo suya, a otra hora o en otro día. */
+export function redactarMovida(nombre: string, movidas: Traspaso[]) {
+  const [{ antes, despues }] = movidas;
+  const cual = recortar(nombre, 80);
+  const mismoDia = movidas.every((una) => una.antes.inicio.slice(0, 10) === una.despues.inicio.slice(0, 10));
+  const cambio = mismoDia ? 'de hora' : 'de día';
+  const horas = ({ inicio, fin }: Lado) => `de ${inicio.slice(11, 16)} a ${fin.slice(11, 16)}`;
+  const ahora = `el ${dia(despues.inicio)}, ${horas(despues)}`;
+  if (movidas.length === 1) {
+    const era = mismoDia ? horas(antes) : `el ${dia(antes.inicio)}, ${horas(antes)}`;
+    return { titulo: `Tu clase cambió ${cambio}`, texto: `${cual}: ahora es ${ahora}. Antes era ${era}.` };
+  }
+  return {
+    titulo: `${movidas.length} clases tuyas cambiaron ${cambio}`,
+    texto: `${cual}: la primera ahora es ${ahora}. Mira las demás en el calendario.`,
   };
 }
 
@@ -92,14 +111,23 @@ export function redactarCancelacion(nombres: string[], inicios: string[], que: Q
   };
 }
 
+/** Al minuto: unas horas llegan con segundos y otras sin ellos. */
+const seMovio = ({ antes, despues }: Traspaso) =>
+  antes.inicio.slice(0, 16) !== despues.inicio.slice(0, 16) || antes.fin.slice(0, 16) !== despues.fin.slice(0, 16);
+
 /**
- * Le avisa al tutor que recibe una clase y al que la deja, en la misma transacción del cambio: si el
+ * Le avisa al tutor que recibe una clase, al que la deja y al que la conserva a otra hora, en la misma transacción del cambio: si el
  * cambio no se guarda, el aviso tampoco. El reloj lo envía al teléfono en su siguiente vuelta. Quien hizo
  * el cambio no recibe el suyo, ni se avisa de una clase que ya terminó.
  */
 @Injectable()
 export class AvisosTutorService {
   async avisar(turno: Quien, origen: Origen, traspasos: Traspaso[]): Promise<void> {
+    await this.avisarMovidas(
+      turno,
+      origen,
+      traspasos.filter((uno) => uno.antes.tutor === uno.despues.tutor && seMovio(uno)),
+    );
     const deVerdad = traspasos.filter(({ antes, despues }) => antes.tutor !== despues.tutor);
     if (!deVerdad.length) return;
     const lados: Array<[Tipo, Lado[]]> = [
@@ -116,6 +144,36 @@ export class AvisosTutorService {
         const suyos = porVenir.filter((lado) => lado.tutor === tutor);
         if (suyos.length) await this.guardar(turno, origen, tipo, persona, suyos);
       }
+    }
+  }
+
+  /** Clases recién creadas: para su tutor son nuevas. */
+  avisarNuevas(turno: Quien, origen: Origen, clases: Lado[]): Promise<void> {
+    return this.avisar(
+      turno,
+      origen,
+      clases.map((despues) => ({ antes: { ...despues, tutor: null }, despues })),
+    );
+  }
+
+  private async avisarMovidas(turno: Quien, origen: Origen, movidas: Traspaso[]): Promise<void> {
+    // Corregir la hora de una que ya terminó no le cambia nada a nadie.
+    const suyas = movidas
+      .filter(({ antes, despues }) => antes.fin > turno.ahora || despues.fin > turno.ahora)
+      .sort((a, b) => a.despues.inicio.localeCompare(b.despues.inicio));
+    const personas = await this.personas(
+      turno,
+      suyas.flatMap(({ despues }) => despues.tutor ?? []),
+    );
+    for (const [tutor, persona] of personas) {
+      const deEl = suyas.filter(({ despues }) => despues.tutor === tutor);
+      const [{ id, inicio }] = deEl.map(({ despues }) => despues);
+      const [{ nombre }] = (await turno.manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string }>;
+      await this.escribir(turno, persona, {
+        tipo: 'CLASE_MOVIDA',
+        enlace: deEl.length === 1 ? enlaceDe(origen, id) : `/calendario?fecha=${inicio.slice(0, 10)}`,
+        ...redactarMovida(nombre, deEl),
+      });
     }
   }
 
@@ -172,10 +230,9 @@ export class AvisosTutorService {
       ordenados.map((lado) => lado.inicio),
       inicio <= ahora,
     );
-    const suya = origen === 'CITA' ? `/calendario?cita=${id}` : `/tutor/cursos/${id}`;
     // Con una ya empezada, a esa: es la que urge. `POR_AVISAR` la reconoce por aquí para no repetir que empieza.
     const alaClase = tipo === 'CLASE_ASIGNADA' && (lados.length === 1 || inicio <= ahora);
-    const enlace = alaClase ? suya : `/calendario?fecha=${inicio.slice(0, 10)}`;
+    const enlace = alaClase ? enlaceDe(origen, id) : `/calendario?fecha=${inicio.slice(0, 10)}`;
     await this.escribir(turno, persona, { tipo, titulo, texto, enlace });
   }
 

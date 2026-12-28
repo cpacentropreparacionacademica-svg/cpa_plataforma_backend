@@ -2,6 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { SolicitudIdempotente } from '../../common/idempotencia/idempotencia.decorator';
 import { hoyLaPaz } from '../../common/utils/fecha-negocio.util';
+import { LADO } from '../agenda/cursos/sesiones.repository';
+import { AvisosTutorService, type Lado } from '../agenda/servicios/avisos-tutor.service';
+import { AHORA } from '../agenda/servicios/citas.lectura';
 import { elegirGrupo, grupoDe, nombreCompleto } from './dominio/grupo';
 import { Cuerpo } from './dominio/cuerpo';
 import { avisosDeFeriados, columnas, exigirGrupoNuevo, exigirLibre } from './dominio/ocupacion';
@@ -18,6 +21,7 @@ export class CursosService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly registro: RegistroService,
+    private readonly avisos: AvisosTutorService,
   ) {}
 
   /** Cursos en los que todavía se puede matricular, con su precio y sus lugares. */
@@ -73,13 +77,19 @@ export class CursosService {
           ...[cadaSemanas, tras, regla.sin, anterior],
         ],
       )) as Fila[];
-      await tarea.manager.query(
+      const clases = (await tarea.manager.query(
         `INSERT INTO servicios_educativos.clase_curso
            (id_curso_version, id_aula, id_tutor, fecha, hora_inicio_real, hora_fin_real, modalidad, id_usuario)
          SELECT $1, $2, $3, s.fecha, s.desde, s.hasta, $4, $5
-           FROM unnest($6::date[], $7::time[], $8::time[]) AS s(fecha, desde, hasta)`,
+           FROM unnest($6::date[], $7::time[], $8::time[]) AS s(fecha, desde, hasta)
+         RETURNING ${LADO}`,
         [curso.id_curso_version, aula, tutor, modalidad, tarea.actor ?? null, ...columnas(sesiones)],
-      );
+      )) as Lado[];
+      const [{ ahora }] = (await tarea.manager.query(
+        `SELECT to_char(${AHORA}, 'YYYY-MM-DD"T"HH24:MI:SS') AS ahora`,
+      )) as Array<{ ahora: string }>;
+      const quien = { manager: tarea.manager, ahora, sesion: { idPersona: tarea.actor ?? '0' } };
+      await this.avisos.avisarNuevas(quien, 'SESION', clases);
       return {
         id_curso_version: String(curso.id_curso_version),
         curso: producto.nombre,

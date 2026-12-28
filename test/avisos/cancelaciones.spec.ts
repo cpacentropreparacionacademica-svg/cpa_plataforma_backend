@@ -26,8 +26,12 @@ const materia = async () =>
 const cancelar = ({ id_cita, version }: Fila, mas: Fila = {}) =>
   s.e.ok('post', `agenda/citas/${id_cita}/cancelar`, { version, motivo: 'AVISO_ALUMNO', ...mas }, coord());
 const deshacer = ({ operacion }: Fila) => s.e.ok('post', `agenda/operaciones/${operacion.id}/deshacer`, {}, coord());
-const serie = async () =>
-  (await s.e.ok('post', 'agenda/citas', s.cita({ repeticion: { dias: [1], termina: { tras: 3 } } }), coord())).citas;
+const serie = async () => {
+  const pedido = s.cita({ repeticion: { dias: [1], termina: { tras: 3 } } });
+  const { citas } = await s.e.ok('post', 'agenda/citas', pedido, coord());
+  await s.limpiar();
+  return citas;
+};
 const clases = (curso: string) =>
   s.e.sql(
     `SELECT id_clase_curso::text AS id, fecha::text, version_registro AS version

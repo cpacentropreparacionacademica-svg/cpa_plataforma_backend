@@ -125,6 +125,11 @@ export class CambiarCitasService {
         'CITA',
         citas.map((antes, i) => ({ antes: ladoDe(antes), despues: ladoDe(despues[i]) })),
       );
+      await this.avisos.avisarNuevas(
+        turno,
+        'CITA',
+        altas.map(({ id_tutor: tutor, inicio, fin }, i) => ({ id: creadas[i], tutor, inicio, fin })),
+      );
       const operacion = await this.operaciones.anotar(
         turno,
         'CAMBIAR',
