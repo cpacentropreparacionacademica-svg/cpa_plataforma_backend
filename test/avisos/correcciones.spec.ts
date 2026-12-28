@@ -94,7 +94,10 @@ describe('Lo que vuelve a ser cierto se avisa otra vez', () => {
     await s.a(`${dia}T14:47:00`);
     await cambiar(cita, 2, { hora_inicio: '15:00', hora_fin: '16:30' });
     await s.a(`${dia}T14:48:00`);
-    expect((await s.bandeja(s.ana)).data.map(({ titulo }) => titulo)).toEqual(['Clase a las 15:00']);
+    expect((await s.bandeja(s.ana)).data.map(({ titulo }) => titulo)).toEqual([
+      'Clase a las 15:00',
+      ...['Tu clase cambió de hora', 'Tu clase cambió de hora'],
+    ]);
     expect((await s.bandeja(s.coordinacion)).data).toHaveLength(1);
   });
 

@@ -90,10 +90,15 @@ it('movida: el aviso viejo se retira, no sale al equipo y avisa a la hora nueva'
   s.responde.con = () => ({ estado: 200 });
   await s.a(`${dia}T14:55:00`);
   await s.a(`${dia}T15:00:00`);
-  expect(s.salidas).toHaveLength(1);
-  expect(await s.tipos(s.ana)).toEqual([]);
+  // Salen el intento que falló y el del cambio; el viejo, ya retirado, no se reintenta.
+  const titulo = ({ cuerpo }: (typeof s.salidas)[number]) => JSON.parse(cuerpo.toString()).aps.alert.title;
+  expect(s.salidas.map(titulo)).toEqual(['Clase a las 15:00', 'Tu clase cambió de hora']);
+  expect(await s.tipos(s.ana)).toEqual(['CLASE_MOVIDA']);
   await s.a(`${dia}T16:45:00`);
-  expect((await s.bandeja(s.ana)).data.map(({ titulo }) => titulo)).toEqual(['Clase a las 17:00']);
+  expect((await s.bandeja(s.ana)).data.map((aviso) => aviso.titulo)).toEqual([
+    'Clase a las 17:00',
+    'Tu clase cambió de hora',
+  ]);
 });
 
 it('cancelada o pasada a otro tutor: deja de verse', async () => {
