@@ -165,9 +165,9 @@ export class AvisosTutorService {
     movidas: Traspaso[],
     recibidas: Traspaso[],
   ): Promise<Set<string>> {
-    // Corregir la hora de una que ya terminó, o registrarla tarde, no le cambia nada a nadie.
+    // Corregir la hora de una que ya terminó no le cambia nada a nadie. Si estaba por darse, sí: ya no la espera.
     const suyas = movidas
-      .filter(({ despues }) => despues.fin > turno.ahora)
+      .filter(({ antes, despues }) => antes.fin > turno.ahora || despues.fin > turno.ahora)
       .sort((a, b) => a.despues.inicio.localeCompare(b.despues.inicio));
     const personas = await this.personas(
       turno,
@@ -175,13 +175,13 @@ export class AvisosTutorService {
     );
     for (const [tutor, persona] of personas) {
       const deEl = suyas.filter(({ despues }) => despues.tutor === tutor);
-      const [{ id, inicio }] = deEl.map(({ despues }) => despues);
+      const [{ id, inicio, fin: termina }] = deEl.map(({ despues }) => despues);
       const [{ nombre }] = (await turno.manager.query(NOMBRE[origen], [id])) as Array<{ nombre: string }>;
       const sumadas = recibidas.filter(({ despues: { tutor: de, fin } }) => de === tutor && fin > turno.ahora).length;
       await this.escribir(turno, persona, {
         tipo: 'CLASE_MOVIDA',
         enlace: deEl.length === 1 ? enlaceDe(origen, id) : `/calendario?fecha=${inicio.slice(0, 10)}`,
-        ...redactarMovida(nombre, deEl, sumadas, inicio <= turno.ahora),
+        ...redactarMovida(nombre, deEl, sumadas, inicio <= turno.ahora && termina > turno.ahora),
       });
     }
     return new Set(personas.keys());

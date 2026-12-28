@@ -133,7 +133,7 @@ describe('clase particular', () => {
     expect(await titulos(s.beto)).toEqual(['Tienes 3 clases nuevas']);
   });
 
-  it('movida a una hora que ya empezó: se dice ahí y no se repite; a una que ya terminó, nada', async () => {
+  it('movida a una hora que ya empezó: se dice ahí y no se repite; de una que terminó, nada', async () => {
     const [una, otra] = [await s.crear(), await s.crear({ hora_inicio: '18:00', hora_fin: '19:00' })];
     await s.reloj('2027-03-01T12:00:30');
     const atraso = { motivo_atraso: 'Empezó antes' };
@@ -141,7 +141,13 @@ describe('clase particular', () => {
     await s.a('2027-03-01T12:01:00');
     expect(await avisos(s.ana)).toMatchObject([{ texto: expect.stringMatching(/ Ya empezó\.$/) }]);
     await mover(otra, { hora_inicio: '09:00', hora_fin: '10:00', ...atraso });
-    expect(await s.tipos(s.ana)).toEqual(['CLASE_MOVIDA']);
+    // La esperaba a las 18:00: se le dice que ya no, sin decir que empezó.
+    const [, { texto }] = await avisos(s.ana);
+    expect(texto).toMatch(/ de 09:00 a 10:00\. Antes era de 18:00 a 19:00\.$/);
+    // Corregir la que ya pasó no le cambia nada.
+    const { version } = await s.e.ok('get', `agenda/citas/${otra.id_cita}`, undefined, coord());
+    await mover({ ...otra, version }, { hora_inicio: '08:30', hora_fin: '09:30', ...atraso });
+    expect(await s.tipos(s.ana)).toEqual(['CLASE_MOVIDA', 'CLASE_MOVIDA']);
   });
 });
 
@@ -217,6 +223,13 @@ describe('curso', () => {
     await s.limpiar();
     await repetir(curso, [a('martes', '10:00'), a('viernes', '10:00')], '2027-03-31');
     expect(await titulos()).toEqual(['Cambiaron los días de tu curso']);
+  });
+
+  it('un día menos y los demás a otra hora: se entera de las dos cosas', async () => {
+    const jueves = { ...martes, dia: 'jueves' };
+    const curso = await s.curso({ horario: [martes, jueves] });
+    await repetir(curso, { ...martes, desde: '09:00', hasta: '11:00' }, '2027-03-31');
+    expect(await titulos()).toEqual(['Se cancelaron 4 clases tuyas', '5 clases tuyas cambiaron de hora']);
   });
 
   it('registrada suelta desde la pantalla «Clases», también', async () => {

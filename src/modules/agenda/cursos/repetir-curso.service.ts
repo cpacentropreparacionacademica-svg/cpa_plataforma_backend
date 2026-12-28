@@ -91,7 +91,7 @@ export class RepetirCursoService {
       await this.avisos.avisarCancelacion(turno, salen);
       await this.avisos.avisarCancelacion(turno, { SESION: cancelar.filter(sigue).map(ladoDe) }, 'OTROS_DIAS');
       // A quien ya se le dijo que mire los días nuevos no se le cuenta otra vez.
-      const avisado = new Set(cancelar.map(({ idTutor }) => idTutor));
+      const avisado = new Set(cancelar.filter(sigue).map(({ idTutor }) => idTutor));
       const movidas = cambiar.map((una) => ({
         antes: ladoDe(plan.previas.get(una.id) as SesionFila),
         despues: ladoDe(una),
