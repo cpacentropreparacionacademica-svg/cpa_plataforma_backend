@@ -7,7 +7,17 @@ const ACTIVO = (alias: string) => `LOWER(COALESCE(${alias}.estado_registro, 'act
 /** Quien puede iniciar o cerrar en lugar del tutor es quien coordina. */
 const COORDINA = 'SERVICIOS_EDUCATIVOS.CITA.DICTAR_POR_TUTOR';
 
-/** Igual que `leerCuentaDeAcceso`, para todas las cuentas a la vez. */
+/** Si la cuenta `u` tiene ese permiso, igual que `leerCuentaDeAcceso`. */
+export const TIENE = (permiso: string) => `(u.es_super_usuario OR EXISTS (
+     SELECT 1 FROM seguridad.permiso p WHERE p.codigo = '${permiso}' AND ${ACTIVO('p')}
+        AND NOT EXISTS (SELECT 1 FROM seguridad.usuario_permiso n
+                         WHERE n.id_persona = u.id_persona AND n.id_permiso = p.id_permiso AND NOT n.permitido)
+        AND (EXISTS (SELECT 1 FROM seguridad.usuario_permiso d
+                      WHERE d.id_persona = u.id_persona AND d.id_permiso = p.id_permiso AND d.permitido)
+          OR EXISTS (SELECT 1 FROM seguridad.usuario_rol ur JOIN seguridad.rol r USING (id_rol) JOIN seguridad.rol_permiso rp USING (id_rol)
+                      WHERE ur.id_persona = u.id_persona AND rp.id_permiso = p.id_permiso AND ${ACTIVO('ur')} AND ${ACTIVO('r')}))))`;
+
+/** Todas las cuentas a la vez, con lo que quiere recibir cada una. */
 const PERSONAS = `
   SELECT u.id_persona, t.id_tutor, c.coordina, COALESCE(f.clase_pronto, true) AS clase_pronto,
          COALESCE(f.minutos_antes, 15) AS minutos_antes, COALESCE(f.clase_empieza, true) AS clase_empieza,
@@ -15,14 +25,7 @@ const PERSONAS = `
     FROM persona.persona_usuario u
     LEFT JOIN persona.persona_tutor t ON t.id_persona = u.id_persona AND t.estado_registro IS NOT FALSE
     LEFT JOIN servicios_educativos.aviso_preferencia f ON f.id_persona = u.id_persona
-   CROSS JOIN LATERAL (SELECT u.es_super_usuario OR EXISTS (
-     SELECT 1 FROM seguridad.permiso p WHERE p.codigo = '${COORDINA}' AND ${ACTIVO('p')}
-        AND NOT EXISTS (SELECT 1 FROM seguridad.usuario_permiso n
-                         WHERE n.id_persona = u.id_persona AND n.id_permiso = p.id_permiso AND NOT n.permitido)
-        AND (EXISTS (SELECT 1 FROM seguridad.usuario_permiso d
-                      WHERE d.id_persona = u.id_persona AND d.id_permiso = p.id_permiso AND d.permitido)
-          OR EXISTS (SELECT 1 FROM seguridad.usuario_rol ur JOIN seguridad.rol r USING (id_rol) JOIN seguridad.rol_permiso rp USING (id_rol)
-                      WHERE ur.id_persona = u.id_persona AND rp.id_permiso = p.id_permiso AND ${ACTIVO('ur')} AND ${ACTIVO('r')}))) AS coordina) c
+   CROSS JOIN LATERAL (SELECT ${TIENE(COORDINA)} AS coordina) c
    WHERE ${ACTIVO('u')} AND (c.coordina OR t.id_tutor IS NOT NULL)`;
 
 const SIN_ASISTENCIA = (sesion: string) => `NOT EXISTS (SELECT 1 FROM servicios_educativos.asistencia_clase_curso s

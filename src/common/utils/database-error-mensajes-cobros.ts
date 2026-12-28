@@ -27,6 +27,7 @@ export const MENSAJES_COBROS: Record<string, MensajeRestriccion> = {
   },
   ck_cobro_pago: { code: 'PAGO_NO_CUADRA', status: 422 },
   ck_cobro_renglones: { code: 'PAGO_NO_CUADRA', status: 422, field: 'renglones' },
+  ck_cobro_deja_su_deuda: { code: 'DEUDA_SIN_ASENTAR', status: 409 },
   ck_cobro_separacion: { code: 'SEPARACION_DE_FUNCIONES', status: 403 },
   ck_cobro_transicion: { code: 'TRANSICION_NO_PERMITIDA', status: 409 },
   ck_cobro_y_asiento: { code: 'DOCUMENTO_CONTABILIZADO', status: 409 },

@@ -139,6 +139,7 @@ describe('Qué se guarda', () => {
       'servicios_educativos.aviso',
       'servicios_educativos.aviso_clase',
       'servicios_educativos.aviso_envio',
+      'servicios_educativos.aviso_promesa',
       'servicios_educativos.cita_evento',
       'servicios_educativos.cita_operacion',
     ]);

@@ -9,9 +9,7 @@ import type { SesionCobros } from '../caja/sesion-cobros';
 import { instante, nombreDe } from '../cobros.comun';
 import { enBanco } from './en-banco';
 import { TIPOS_POR_REVISAR, TipoPorRevisar } from './por-revisar.dto';
-import { CUANDO } from './revisados';
-
-type Cuando = 'pendiente' | 'revisado';
+import { Cuando, filtroDe, quienLoResolvio } from './revisados';
 
 interface Documento {
   tipo: TipoPorRevisar;
@@ -33,6 +31,7 @@ interface Documento {
   espera: string | null;
   /** Quién dio el check y cuándo. */
   revisado: { por: string; en: string } | null;
+  anulado: { por: string | null; en: string; motivo: string | null } | null;
   /** De un cierre de caja: lo que sobró o faltó, y cómo lo explicó quien cerró. */
   diferencia: string | null;
   motivo: string | null;
@@ -44,9 +43,9 @@ const COBROS = (
     (SELECT string_agg(r.concepto, ', ' ORDER BY r.orden) FROM contabilidad.cobro_caja_renglon r WHERE r.id_cobro = c.id_cobro AND r.version = c.version) AS concepto,
     c.total AS importe, c.efectivo, c.qr, array_remove(ARRAY[c.referencia_qr::text], NULL) AS referencias, c.estado, c.version_registro AS version_fila,
     ARRAY(SELECT e.id_usuario::text FROM contabilidad.cobro_caja_evento e WHERE e.id_cobro = c.id_cobro AND e.tipo IN ('REGISTRADO', 'CORREGIDO')
-          UNION SELECT c.id_estudiante::text WHERE c.id_estudiante IS NOT NULL) AS excluidos, NULL AS espera, ARRAY[c.id_usuario_creador, c.id_estudiante] AS personas, ${CUANDO.COBROS.check}
+          UNION SELECT c.id_estudiante::text WHERE c.id_estudiante IS NOT NULL) AS excluidos, NULL AS espera, ARRAY[c.id_usuario_creador, c.id_estudiante] AS personas, ${quienLoResolvio('COBROS', en)}
   FROM contabilidad.cobro_caja c LEFT JOIN persona.persona u ON u.id_persona = c.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = c.id_estudiante
- WHERE ${CUANDO.COBROS[en]}`;
+ WHERE ${filtroDe('COBROS', en)}`;
 
 const DECLARACIONES = (
   en: Cuando,
@@ -58,7 +57,7 @@ const DECLARACIONES = (
          WHEN EXISTS (SELECT 1 FROM contabilidad.paquete_movimiento k JOIN contabilidad.paquete_alumno q USING (id_paquete_alumno)
                        WHERE k.id_declaracion = d.id_declaracion AND k.tipo = 'RESERVA' AND q.reservados > 0 AND q.estado IN ('POR_CONFIRMAR', 'OBSERVADO'))
          THEN 'PAQUETE_POR_CONFIRMAR' END,
-    x.ids || ARRAY[t.id_persona, d.id_usuario_creador], ${CUANDO.DECLARACIONES.check}
+    x.ids || ARRAY[t.id_persona, d.id_usuario_creador], ${quienLoResolvio('DECLARACIONES', en)}
   FROM contabilidad.declaracion_cobro d
   CROSS JOIN LATERAL (SELECT string_agg(${nombreDe('p')}, ', ' ORDER BY p.id_persona) AS alumnos, SUM(l.efectivo + l.qr) AS importe, SUM(l.efectivo) AS efectivo,
       SUM(l.qr) AS qr, COALESCE(array_agg(DISTINCT l.referencia_qr::text) FILTER (WHERE l.qr > 0), '{}') AS referencias, SUM(l.por_autorizar) AS por_autorizar,
@@ -67,45 +66,50 @@ const DECLARACIONES = (
   LEFT JOIN servicios_educativos.cita c USING (id_cita) LEFT JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
   LEFT JOIN servicios_educativos.inscripcion_curso i ON i.id_inscripcion = d.id_inscripcion LEFT JOIN servicios_educativos.curso_version cv USING (id_curso_version)
   LEFT JOIN persona.persona_tutor t ON t.id_tutor = d.id_tutor LEFT JOIN persona.persona u ON u.id_persona = COALESCE(t.id_persona, d.id_usuario_creador)
- WHERE ${CUANDO.DECLARACIONES[en]}`;
+ WHERE ${filtroDe('DECLARACIONES', en)}`;
 
 const PAQUETES = (
   en: Cuando,
 ) => `SELECT 'PAQUETE', q.id_paquete_alumno, q.numero, q.fecha_venta, ${nombreDe('u')}, ${nombreDe('a')}, q.nombre, q.precio, q.efectivo, q.qr,
     CASE WHEN q.qr > 0 THEN ARRAY[q.referencia_qr::text] ELSE '{}' END, q.estado, q.version_registro,
     ARRAY(SELECT q.id_usuario_creador::text UNION SELECT q.id_estudiante::text UNION SELECT k.id_usuario::text FROM contabilidad.paquete_movimiento k
-           WHERE k.id_paquete_alumno = q.id_paquete_alumno AND k.tipo = 'CORRECCION'), NULL, ARRAY[q.id_usuario_creador, q.id_estudiante], ${CUANDO.PAQUETES.check}
+           WHERE k.id_paquete_alumno = q.id_paquete_alumno AND k.tipo = 'CORRECCION'), NULL, ARRAY[q.id_usuario_creador, q.id_estudiante], ${quienLoResolvio('PAQUETES', en)}
   FROM contabilidad.paquete_alumno q LEFT JOIN persona.persona u ON u.id_persona = q.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = q.id_estudiante
- WHERE ${CUANDO.PAQUETES[en]}`;
+ WHERE ${filtroDe('PAQUETES', en)}`;
 
 const REBAJAS = (
   en: Cuando,
 ) => `SELECT 'REBAJA', b.id_rebaja, b.numero, b.fecha, ${nombreDe('u')}, ${nombreDe('a')}, b.motivo, b.importe, 0, 0, '{}'::text[], b.estado, b.version_registro,
-    ARRAY[b.id_usuario_creador::text, b.id_estudiante::text], NULL, ARRAY[b.id_usuario_creador, b.id_estudiante], ${CUANDO.REBAJAS.check}
+    ARRAY[b.id_usuario_creador::text, b.id_estudiante::text], NULL, ARRAY[b.id_usuario_creador, b.id_estudiante], ${quienLoResolvio('REBAJAS', en)}
   FROM contabilidad.rebaja_deuda b LEFT JOIN contabilidad.cobro_caja c USING (id_cobro)
   LEFT JOIN persona.persona u ON u.id_persona = b.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = b.id_estudiante
- WHERE ${CUANDO.REBAJAS[en]}`;
+ WHERE ${filtroDe('REBAJAS', en)}`;
 
 const CASTIGOS = (
   en: Cuando,
 ) => `SELECT 'CASTIGO', g.id_castigo, g.numero, g.fecha, ${nombreDe('u')}, ${nombreDe('a')}, g.motivo, g.importe, 0, 0, '{}'::text[], g.estado, g.version_registro,
-    ARRAY[g.id_usuario_creador::text, g.id_estudiante::text], NULL, ARRAY[g.id_usuario_creador, g.id_estudiante], ${CUANDO.CASTIGOS.check}
+    ARRAY[g.id_usuario_creador::text, g.id_estudiante::text], NULL, ARRAY[g.id_usuario_creador, g.id_estudiante], ${quienLoResolvio('CASTIGOS', en)}
   FROM contabilidad.castigo_deuda g LEFT JOIN persona.persona u ON u.id_persona = g.id_usuario_creador LEFT JOIN persona.persona a ON a.id_persona = g.id_estudiante
- WHERE ${CUANDO.CASTIGOS[en]}`;
+ WHERE ${filtroDe('CASTIGOS', en)}`;
 
 /** La versión de un cierre es cuántos movimientos le llegaron después: si aparece otro, hay que volver a mirarlo. */
 const CIERRES = (
   en: Cuando,
 ) => `SELECT 'CIERRE_CAJA', c.id_cierre, c.numero, c.fecha, ${nombre('ca')}, NULL, 'Cierre de caja · ' || ti.nombre, c.efectivo_cobrado + c.qr_esperado,
-    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, ARRAY[c.id_cajero::text], NULL, ARRAY[c.id_cajero], ${CUANDO.CIERRES.check}
-  FROM ${DESDE_CIERRE} WHERE ${CUANDO.CIERRES[en]}`;
+    c.efectivo_cobrado, c.qr_esperado, '{}'::text[], c.estado, pos.cantidad, ARRAY[c.id_cajero::text], NULL, ARRAY[c.id_cajero], ${quienLoResolvio('CIERRES', en)}
+  FROM ${DESDE_CIERRE} WHERE ${filtroDe('CIERRES', en)}`;
 
-const ORDEN = { pendiente: 'fecha, tipo, id', revisado: 'revisado_en DESC, tipo, id DESC' };
+const ORDEN = {
+  pendiente: 'fecha, tipo, id',
+  revisado: 'revisado_en DESC, tipo, id DESC',
+  anulado: 'anulado_en DESC NULLS LAST, tipo, id DESC',
+};
+const ESTADOS: Record<string, Cuando> = { POR_REVISAR: 'pendiente', REVISADO: 'revisado', ANULADO: 'anulado' };
 const FILTROS = ['tipo', 'estado', 'desde', 'hasta', 'persona', 'pagina', 'limite'];
 
 /**
  * Todo lo que espera a contabilidad, en una sola lista: lo más viejo primero. Con `estado=REVISADO`, lo que
- * ya tiene el check: lo último primero.
+ * ya tiene el check; con `estado=ANULADO`, lo que se anuló, se rechazó o se reabrió: lo último primero.
  */
 @Injectable()
 export class PorRevisarLectura {
@@ -118,10 +122,11 @@ export class PorRevisarLectura {
     if (!tipos.every((tipo) => (TIPOS_POR_REVISAR as readonly string[]).includes(tipo))) {
       throw parametro('tipo', 'Ese tipo de documento no existe.');
     }
-    if (query.estado && query.estado !== 'POR_REVISAR' && query.estado !== 'REVISADO') {
-      throw parametro('estado', 'El estado es POR_REVISAR o REVISADO.');
+    const estado = query.estado || 'POR_REVISAR';
+    if (typeof estado !== 'string' || !Object.keys(ESTADOS).includes(estado)) {
+      throw parametro('estado', 'El estado es POR_REVISAR, REVISADO o ANULADO.');
     }
-    const cuando: Cuando = query.estado === 'REVISADO' ? 'revisado' : 'pendiente';
+    const cuando = ESTADOS[estado];
     const persona = typeof query.persona === 'string' ? query.persona.trim().slice(0, 80) : '';
     // Las cajas las ve quien las controla.
     const fuentes = [COBROS, DECLARACIONES, PAQUETES, REBAJAS, CASTIGOS, ...(sesion.revisaCajas ? [CIERRES] : [])].map(
@@ -144,7 +149,8 @@ export class PorRevisarLectura {
       this.db.query(
         `${base} SELECT tipo, id::text, numero, fecha::text, NULLIF(quien, '') AS quien, NULLIF(alumno, '') AS alumno, concepto, importe::numeric(12,2)::text,
                 efectivo::numeric(12,2)::text, qr::numeric(12,2)::text, referencias, estado, version_fila, excluidos, espera, cierre.*,
-                CASE WHEN revisado_en IS NOT NULL THEN json_build_object('por', revisado_por, 'en', ${instante('revisado_en')}) END AS revisado
+                CASE WHEN revisado_en IS NOT NULL THEN json_build_object('por', revisado_por, 'en', ${instante('revisado_en')}) END AS revisado,
+                CASE WHEN anulado_en IS NOT NULL THEN json_build_object('por', NULLIF(anulado_por, ''), 'en', ${instante('anulado_en')}, 'motivo', anulado_motivo) END AS anulado
            FROM elegidos LEFT JOIN LATERAL (SELECT z.diferencia::text, z.motivo_diferencia AS motivo FROM contabilidad.cierre_caja z
                                               WHERE tipo = 'CIERRE_CAJA' AND z.id_cierre = elegidos.id) cierre ON true
           WHERE tipo = ANY ($4::text[]) ORDER BY ${ORDEN[cuando]} LIMIT ${limite} OFFSET ${salto}`,
@@ -169,7 +175,7 @@ export class PorRevisarLectura {
         espera,
         // De lo ya revisado, aquí solo se anula un cobro.
         acciones:
-          cuando === 'revisado' && fila.tipo !== 'COBRO'
+          cuando === 'anulado' || (cuando === 'revisado' && fila.tipo !== 'COBRO')
             ? []
             : accionesDe(sesion, { ...fila, espera, excluidos, en_banco: banco[i] }),
       })),

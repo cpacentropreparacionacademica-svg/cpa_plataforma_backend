@@ -19,13 +19,14 @@ Cada clase va en su transacción: si una falla, las demás siguen.
 
 ## Quién guarda qué
 
-| Tabla               | Verdad que guarda                                                       |
-| ------------------- | ----------------------------------------------------------------------- |
-| `aviso`             | La bandeja de cada persona. Se borra a los 90 días                      |
-| `aviso_clase`       | De qué clase y hora habla cada aviso. Su clave impide repetirlo         |
-| `aviso_preferencia` | Qué quiere recibir cada quien. Sin fila, los valores por defecto        |
-| `aviso_dispositivo` | A dónde se envía. Un trigger de `seguridad.sesion` lo borra al cerrarla |
-| `aviso_envio`       | Un envío por aviso y equipo, con sus intentos                           |
+| Tabla               | Verdad que guarda                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `aviso`             | La bandeja de cada persona. Se borra a los 90 días                                           |
+| `aviso_clase`       | De qué clase y hora habla cada aviso. Su clave impide repetirlo                              |
+| `aviso_promesa`     | De qué promesa de pago habla. Aparte, para que la versión anterior del servidor no la retire |
+| `aviso_preferencia` | Qué quiere recibir cada quien. Sin fila, los valores por defecto                             |
+| `aviso_dispositivo` | A dónde se envía. Un trigger de `seguridad.sesion` lo borra al cerrarla                      |
+| `aviso_envio`       | Un envío por aviso y equipo, con sus intentos                                                |
 
 ## Envío
 
