@@ -235,6 +235,7 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
     ultima = anotar(`cambiar ${Object.keys(que)[0]}`, hecho)?.operacion?.id ?? ultima;
   };
 
+  let propios = 0;
   const operaciones: Array<[veces: number, () => Promise<unknown>]> = [
     [
       6,
@@ -296,6 +297,33 @@ it.each(SEMILLAS)('semilla %i: lo prometido en caja se cumple y nada queda sin s
         const cuerpo = { motivo, ...(aFavor && { qr_a_favor: true }) };
         const que = cuerpo.qr_a_favor ? 'anular y dejar el QR a favor' : 'anular';
         if (cobro) anotar(que, await s.contaConCaja(`cobros/${cobro.id}/anular`, cuerpo, otro(cobro.quien)));
+      },
+    ],
+    [
+      2,
+      // Quien registró un QR no da el check al cobro que nace al anularlo, ni quien lo anuló.
+      async () => {
+        const importe = bs(entero(1, 9000));
+        const renglones = [{ tipo: 'ANTICIPO', importe }];
+        const pago = { qr: importe, referencia_qr: `QR-PROPIO-${(propios += 1)}`, es_otra: true };
+        const cobro = anotar(
+          'cobrar un QR',
+          await s.cobrar({ id_estudiante: uno(alumnos), renglones, ...pago }, s.contador2),
+        );
+        if (!cobro) return;
+        if (entero(0, 1)) anotar('revisar ese QR', await s.revisar(cobro.id));
+        const anula = { motivo, qr_a_favor: true };
+        const anulado = await s.conta(`cobros/${cobro.id}/anular`, anula);
+        if (!anotar('dejar ese QR a favor', anulado)) return;
+        const [nace] = await s.e.sql(
+          `SELECT id_cobro::text AS id FROM contabilidad.cobro_caja WHERE observacion LIKE '%' || $1 AND estado = 'POR_REVISAR'`,
+          [cobro.numero],
+        );
+        for (const quien of [s.contador2, s.contador]) {
+          const { status, body } = await s.revisar(nace.id, {}, quien);
+          expect([status, body.error?.code]).toEqual([403, 'SEPARACION_DE_FUNCIONES']);
+        }
+        diario.push('check negado a quien lo registró');
       },
     ],
     [

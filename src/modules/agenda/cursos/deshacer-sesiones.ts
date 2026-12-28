@@ -9,6 +9,8 @@ import { VIVA } from './sesiones.repository';
 export interface CursoAntes {
   id: string;
   version: number;
+  /** En la que estaba antes de cancelar. Falta en lo que se anotó con una versión anterior de la API. */
+  previa?: number;
   fin: string | null;
   tras: number | null;
   sin: string[];
@@ -36,8 +38,36 @@ export async function conVersion(db: Db, cursos: CursoAntes[]): Promise<CursoAnt
   );
   return cursos.map((curso, i) => ({
     ...curso,
+    previa: curso.version,
     version: ahora[i].version,
     sesiones: curso.sesiones.map((una, j) => ({ ...una, version: ahora[i].sesiones[j].version })),
+  }));
+}
+
+/** Un curso que se deshizo hasta quedar igual que en la versión `de`; ahora está en la `a`. */
+export interface CursoVuelto {
+  id: string;
+  de: number;
+  a: number;
+}
+
+/**
+ * En qué versión tiene que estar cada curso para seguir como lo dejó la operación. Si después se canceló algo más y
+ * también se deshizo, está igual, pero con otra versión.
+ */
+async function comoLosDejo(db: Db, idOperacion: string, cursos: CursoAntes[]): Promise<CursoAntes[]> {
+  const vueltas = (await db.query(
+    `SELECT v.id, v.de, v.a FROM servicios_educativos.cita_operacion o
+      CROSS JOIN LATERAL jsonb_to_recordset(o.antes->'vueltos') AS v(id text, de int, a int)
+      WHERE o.id_operacion > $1 AND o.tipo = 'DESHACER' AND o.antes ? 'vueltos' AND v.id = ANY ($2::text[]) ORDER BY o.id_operacion`,
+    [idOperacion, cursos.map(({ id }) => id)],
+  )) as CursoVuelto[];
+  return cursos.map((curso) => ({
+    ...curso,
+    version: vueltas.reduce(
+      (version, { id, de, a }) => (id === curso.id && de === version ? a : version),
+      curso.version,
+    ),
   }));
 }
 
@@ -45,14 +75,16 @@ export async function conVersion(db: Db, cursos: CursoAntes[]): Promise<CursoAnt
 export async function revivirSesiones(
   { manager, sesion, ahora }: Turno,
   ocupacion: OcupacionService,
-  cursos: CursoAntes[],
-): Promise<void> {
-  const ids = cursos.flatMap(({ sesiones }) => sesiones.map(({ id }) => id));
-  if (!ids.length) return;
+  idOperacion: string,
+  anotados: CursoAntes[],
+): Promise<CursoVuelto[]> {
+  const ids = anotados.flatMap(({ sesiones }) => sesiones.map(({ id }) => id));
+  if (!ids.length) return [];
   await manager.query(
     `SELECT 1 FROM servicios_educativos.curso_version WHERE id_curso_version = ANY ($1::bigint[]) ORDER BY id_curso_version FOR UPDATE`,
-    [cursos.map(({ id }) => id)],
+    [anotados.map(({ id }) => id)],
   );
+  const cursos = await comoLosDejo(manager, idOperacion, anotados);
   const actuales = await fotoDeCursos(manager, ids);
   const igual = (a: CursoAntes, b: CursoAntes | undefined) =>
     a.version === b?.version &&
@@ -80,6 +112,11 @@ export async function revivirSesiones(
       [id, fin, tras, sin, sesion.idPersona],
     );
   }
+  const quedaron = await fotoDeCursos(manager, ids);
+  return cursos.flatMap(({ id, previa }) => {
+    const queda = quedaron.find((curso) => curso.id === id);
+    return previa === undefined || !queda ? [] : [{ id, de: previa, a: queda.version }];
+  });
 }
 
 async function exigirLibres({ manager, sesion, ahora }: Turno, ocupacion: OcupacionService, ids: string[]) {

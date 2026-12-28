@@ -1,10 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { ErrorNegocio } from '../../common/errors/error-negocio';
+import { AHORA } from '../agenda/servicios/citas.lectura';
 import { falta, parametro } from '../agenda/agenda.errores';
-import { INSTANTE } from './avisos.sql';
+import { INSTANTE, PERSONAS } from './avisos.sql';
 import type { LeerAvisosDto, PreferenciasDto } from './avisos.dto';
 import { EnvioService } from './envio/envio.service';
+import { recortar } from './textos';
 
 const POR_DEFECTO = {
   ...{ clase_pronto: true, minutos_antes: 15, clase_empieza: true },
@@ -13,6 +15,22 @@ const POR_DEFECTO = {
 type Preferencias = typeof POR_DEFECTO;
 const COLUMNAS = Object.keys(POR_DEFECTO) as Array<keyof Preferencias>;
 const UTC = (columna: string) => `to_char(${columna} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+
+/** La próxima clase de esa persona; si no dicta y coordina, la próxima del centro. */
+const PROXIMA = `SELECT x.nombre, x.aula, to_char(x.inicio, 'DD/MM') AS dia, to_char(x.inicio, 'HH24:MI') AS hora, x.propia, x.enlace
+  FROM (${PERSONAS} AND u.id_persona = $1) p CROSS JOIN LATERAL (
+    SELECT m.nombre, e.nombre AS aula, c.inicio, COALESCE(c.id_tutor = p.id_tutor, false) AS propia, '/calendario?cita=' || c.id_cita AS enlace
+      FROM servicios_educativos.cita c JOIN servicios_educativos.materia_tree m ON m.id_tree = c.id_materia_tree
+      JOIN infraestructura.espacio e ON e.id_espacio = c.id_aula
+     WHERE c.estado = 'PROGRAMADA' AND c.estado_registro = 'Activo' AND c.inicio > ${AHORA}
+    UNION ALL
+    SELECT v.nombre_version, CASE WHEN k.modalidad IS DISTINCT FROM 'Online' THEN e.nombre END, k.fecha + k.hora_inicio_real,
+           COALESCE(k.id_tutor = p.id_tutor, false),
+           CASE WHEN p.coordina THEN '/calendario?curso=' ELSE '/tutor/cursos/' END || k.id_clase_curso
+      FROM servicios_educativos.clase_curso k JOIN servicios_educativos.curso_version v USING (id_curso_version)
+      LEFT JOIN infraestructura.espacio e ON e.id_espacio = k.id_aula
+     WHERE k.estado = 'Programada' AND k.estado_registro IS NOT FALSE AND k.fecha + k.hora_inicio_real > ${AHORA}) x
+ WHERE x.propia OR p.coordina ORDER BY x.propia DESC, x.inicio LIMIT 1`;
 
 /** Los avisos de quien tiene la sesión. Ninguna consulta recibe de quién son. */
 @Injectable()
@@ -69,7 +87,7 @@ export class BandejaService {
     return this.preferencias(idPersona);
   }
 
-  /** Un aviso de verdad, por el mismo camino, para comprobar que llega. Uno por minuto. */
+  /** Un aviso de verdad, con su próxima clase y por el mismo camino, para comprobar que llega. Uno por minuto. */
   async probar(idPersona: string) {
     const { id, dispositivos } = await this.dataSource.transaction((manager) => this.crearPrueba(manager, idPersona));
     // Ya guardado: enviar habla con internet y no puede ir dentro de la transacción.
@@ -89,19 +107,38 @@ export class BandejaService {
         code: 'DEMASIADAS_SOLICITUDES',
       });
     }
+    const { titulo, texto, enlace } = await this.textoDePrueba(manager, idPersona);
     const [prueba] = (await manager.query(
       `WITH nuevo AS (
          INSERT INTO servicios_educativos.aviso (id_persona, tipo, titulo, texto, enlace, creado, vence)
-         VALUES ($1, 'PRUEBA', 'Los avisos funcionan', 'Así te avisará CPA cuando llegue la hora de una clase.', '/calendario',
+         VALUES ($1, 'PRUEBA', $2, $3, $4,
                  ${INSTANTE}, ${INSTANTE} + interval '5 minutes') RETURNING id_aviso, id_persona),
        envios AS (
          INSERT INTO servicios_educativos.aviso_envio (id_aviso, id_dispositivo, proximo)
          SELECT n.id_aviso, d.id_dispositivo, ${INSTANTE} FROM nuevo n JOIN servicios_educativos.aviso_dispositivo d USING (id_persona)
          RETURNING 1)
        SELECT id_aviso::text AS id, (SELECT COUNT(*)::int FROM envios) AS dispositivos FROM nuevo`,
-      [idPersona],
+      [idPersona, titulo, texto, enlace],
     )) as Array<{ id: string; dispositivos: number }>;
     return prueba;
+  }
+
+  /** Sin alumnos ni importes, como los demás. */
+  private async textoDePrueba(manager: EntityManager, idPersona: string) {
+    const [clase] = (await manager.query(PROXIMA, [idPersona])) as Array<
+      Record<'nombre' | 'dia' | 'hora' | 'enlace', string> & { aula: string | null; propia: boolean }
+    >;
+    if (!clase) {
+      const texto = 'No hay clases programadas por ahora. Cuando haya una, te avisaremos antes de que empiece.';
+      return { titulo: 'Los avisos funcionan', texto, enlace: '/calendario' };
+    }
+    const { nombre, aula, dia, hora, propia, enlace } = clase;
+    const cual = recortar(nombre, 80) + (aula ? ` en ${recortar(aula, 60)}` : '');
+    return {
+      titulo: propia ? 'Tu próxima clase' : 'La próxima clase del centro',
+      texto: `${cual}, el ${dia} a las ${hora}.`,
+      enlace,
+    };
   }
 
   private async noLeidos(idPersona: string): Promise<number> {

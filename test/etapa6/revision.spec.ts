@@ -321,16 +321,26 @@ describe('Compras, deudas y sueldos anotados por dos personas', () => {
       medio_pago: 'EFECTIVO',
       haber_basico_pagado: '2500.50',
     };
-    const pagar = (rol: string, pagos_vistos: number) =>
+    const pagar = (rol: string, pagos_vistos: number, clave: string = randomUUID()) =>
       e.llamar(
         'post',
         'administracion/empleado-registro-pago/registrar',
         { ...sueldo, pagos_vistos },
-        { usuario: usuarios[rol], clave: randomUUID() },
+        { usuario: usuarios[rol], clave },
       );
     const envios = await Promise.all([pagar('CONTADOR', 0), pagar('ADMIN_GENERAL', 0)]);
     expect(estados(envios)).toEqual([201, 409]);
     expect(envios.find(({ status }) => status === 409)?.body.error.code).toBe('PAGOS_CAMBIARON');
-    expect((await pagar('CONTADOR', 1)).status).toBe(201);
+    const envio = randomUUID();
+    const primero = await pagar('CONTADOR', 1, envio);
+    expect(primero.status).toBe(201);
+    // No llegó la respuesta, recargó y ya ve ese pago: es el mismo envío y no se paga otra vez.
+    const repetido = await pagar('CONTADOR', 2, envio);
+    expect([repetido.status, repetido.body.data.pago.id_pago]).toEqual([201, primero.body.data.pago.id_pago]);
+    const [{ pagos }] = await e.sql(
+      `SELECT COUNT(*)::int AS pagos FROM administracion.empleado_registro_pago WHERE id_empleado = $1`,
+      [id_empleado],
+    );
+    expect(pagos).toBe(2);
   });
 });

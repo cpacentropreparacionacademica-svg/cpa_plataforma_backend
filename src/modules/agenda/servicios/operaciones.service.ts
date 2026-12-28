@@ -3,6 +3,7 @@ import type { SolicitudIdempotente } from '../../../common/idempotencia/idempote
 import { toHttpDatabaseException } from '../../../common/utils/database-error.util';
 import { conflicto, noEncontrado } from '../agenda.errores';
 import { CursoAntes, revivirSesiones } from '../cursos/deshacer-sesiones';
+import { ladoDe as ladoDeSesion, leerSesiones } from '../cursos/sesiones.repository';
 import { UnionCobro } from '../union-cobro';
 import { AvisosTutorService } from './avisos-tutor.service';
 import { ladoDe, planDe } from './cita-plan';
@@ -126,9 +127,10 @@ export class OperacionesService {
         const conocido = toHttpDatabaseException(error);
         throw conocido ? no(`No se puede deshacer: ${conocido.message}`) : error;
       }
-      await revivirSesiones(turno, this.ocupacion, cursos ?? []);
+      const vueltos = await revivirSesiones(turno, this.ocupacion, id, cursos ?? []);
       for (const serie of series) await this.repositorio.guardarSerie(manager, serie);
       await this.avisarTutores(turno, [...deId.values()], volver);
+      await this.avisarQueVuelven(turno, [...deId.values()], volver, cursos ?? []);
       await manager.query(
         `WITH nueva AS (INSERT INTO servicios_educativos.cita_operacion (tipo, id_usuario, antes)
                         VALUES ('DESHACER', $2, $3) RETURNING id_operacion)
@@ -136,7 +138,11 @@ export class OperacionesService {
         [
           id,
           sesion.idPersona,
-          JSON.stringify({ citas: actuales.map((antes) => ({ id: antes.id_cita, antes })), series: [] }),
+          JSON.stringify({
+            citas: actuales.map((antes) => ({ id: antes.id_cita, antes })),
+            series: [],
+            ...(vueltos.length && { vueltos }),
+          }),
         ],
       );
       const tocadas = [...actuales, ...volver].map(({ id_serie }) => id_serie);
@@ -154,6 +160,22 @@ export class OperacionesService {
         const antes = vuelve.get(actual.id_cita) ?? vuelve.get(actual.id_cita_anterior ?? '');
         return antes ? [{ antes: ladoDe(actual), despues: ladoDe(antes) }] : [];
       }),
+    );
+  }
+
+  /** Las que se habían cancelado y otra vez se dan. */
+  private async avisarQueVuelven(turno: Turno, actuales: CitaFila[], volver: CitaFila[], cursos: CursoAntes[]) {
+    const canceladas = new Set(actuales.filter(({ estado }) => estado === 'CANCELADA').map(({ id_cita }) => id_cita));
+    const sesiones = [];
+    for (const { id, sesiones: suyas } of cursos) {
+      const ids = new Set(suyas.map((una) => una.id));
+      sesiones.push(...(await leerSesiones(turno.manager, id, false)).filter((una) => ids.has(una.id)));
+    }
+    const citas = volver.filter(({ id_cita, estado }) => canceladas.has(id_cita) && estado !== 'CANCELADA');
+    await this.avisos.avisarCancelacion(
+      turno,
+      { CITA: citas.map(ladoDe), SESION: sesiones.map(ladoDeSesion) },
+      'VUELVEN',
     );
   }
 

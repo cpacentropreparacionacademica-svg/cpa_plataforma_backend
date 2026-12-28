@@ -60,7 +60,9 @@ export class PagoEmpleadoService {
 
   async registrar(payload: Fila, solicitud?: SolicitudIdempotente) {
     const pago = this.normalizar(payload ?? {});
-    const data = await this.idempotencia.ejecutar('empleado-pago.registrar', solicitud, payload, (manager) =>
+    // Lo que la pantalla tenía a la vista no es lo que se paga: al recargar ya ve este pago, y sigue siendo el mismo envío.
+    const loMismo = { ...(payload ?? {}), pagos_vistos: undefined };
+    const data = await this.idempotencia.ejecutar('empleado-pago.registrar', solicitud, loMismo, (manager) =>
       this.procesar(manager, pago, solicitud?.idUsuario),
     );
     return { success: true, message: `Pago registrado por Bs ${pago.total.toFixed(2)} con su asiento contable.`, data };

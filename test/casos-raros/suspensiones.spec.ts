@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { sumarDias } from '../../src/modules/agenda/dominio/fechas';
 import type { Fila } from '../etapa1/entorno';
 import { clave } from '../etapa3/agenda';
@@ -108,6 +109,54 @@ describe('Paro o feriado', () => {
     const otra = hecho(await suspender({}, dia));
     await s.crear({ fecha: dia, hora_inicio: tercera.desde, hora_fin: '10:30' });
     expect(fallo(await deshacer(otra))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+  });
+
+  it('dos paros sobre el mismo curso se deshacen, el último primero', async () => {
+    const id = await curso(4);
+    const [antes, regla] = [await s.clases(id), await s.regla(id)];
+    const dias = [0, 7, 14].map((dia) => sumarDias(s.dia, dia));
+    const paros: Fila[] = [];
+    for (const dia of dias) paros.push(hecho(await suspender({}, dia)));
+    // En desorden, no: el curso no está como lo dejó el primero.
+    expect(fallo(await deshacer(paros[0]))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+    for (const paro of [...paros].reverse()) hecho(await deshacer(paro));
+    const estados = (clases: Fila[]) => clases.map(({ fecha, estado }) => [fecha, estado]);
+    expect(estados(await s.clases(id))).toEqual(estados(antes));
+    expect((await s.regla(id)).sin_clases).toEqual(regla.sin_clases);
+    await s.estable(id);
+  });
+
+  it('si entre los dos alguien cambió el curso, el primero ya no se deshace', async () => {
+    const id = await curso(4);
+    const primero = hecho(await suspender());
+    const segundo = hecho(await suspender({}, sumarDias(s.dia, 7)));
+    hecho(await deshacer(segundo));
+    const [, , tercera] = await s.clases(id);
+    hecho(await s.cancelar(tercera.id));
+    expect(fallo(await deshacer(primero))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
+  });
+
+  it('espera a quien está cambiando el curso, y deshacer no le pisa el cambio', async () => {
+    const id = await curso(4);
+    const primero = hecho(await suspender());
+    const otra = s.e.app.get(DataSource).createQueryRunner();
+    await otra.startTransaction();
+    const fin = sumarDias(s.dia, 26);
+    await otra.query(`UPDATE servicios_educativos.curso_version SET fecha_fin = $2 WHERE id_curso_version = $1`, [
+      id,
+      fin,
+    ]);
+    const enCamino = suspender({}, sumarDias(s.dia, 7));
+    await new Promise((listo) => setTimeout(listo, 1500));
+    await otra.commitTransaction();
+    await otra.release();
+    hecho(await deshacer(hecho(await enCamino)));
+    const [queda] = await s.e.sql(
+      `SELECT fecha_fin::text AS fin FROM servicios_educativos.curso_version WHERE id_curso_version = $1`,
+      [id],
+    );
+    expect(queda).toEqual({ fin });
+    expect(fallo(await deshacer(primero))).toEqual([409, 'NO_SE_PUEDE_DESHACER']);
   });
 
   it('dos veces el mismo pedido cancela una sola vez; dos personas a la vez, una', async () => {

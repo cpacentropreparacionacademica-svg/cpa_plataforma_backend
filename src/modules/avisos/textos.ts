@@ -28,7 +28,8 @@ export interface PorAvisar {
 }
 
 const NOMBRES = 3;
-const recortar = (texto: string, largo: number) => (texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto);
+export const recortar = (texto: string, largo: number) =>
+  texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto;
 
 /** Por qué no inició, para una clase y para una entre varias. */
 const MOTIVO: Record<string, [string, string]> = {

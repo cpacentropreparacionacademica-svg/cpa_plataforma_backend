@@ -59,7 +59,7 @@ Si al tocar terminar ya debía haber empezado otra clase del mismo tutor, esta s
 
 Cambiar varias (`SIGUIENTES`, `TODAS`) es todo o nada: un choque en un solo día no guarda ninguna. `revisar` con el mismo `alcance` dice antes a cuáles llega y cuáles chocan, y `saltar` deja esos días como están, en su serie. Cambiar los alumnos lleva a las demás solo quién entra y quién sale de la tocada, sin reemplazar su lista; si una se quedaría sin nadie, se dice cuál. Las clases ya empezadas o dadas no cambian.
 
-Si cambia el tutor, `AvisosTutorService` avisa en la misma transacción a quien recibe la clase y a quien la deja, también en los cursos, al reprogramar y al deshacer.
+Si cambia el tutor, `AvisosTutorService` avisa en la misma transacción a quien recibe la clase y a quien la deja, también en los cursos, al reprogramar y al deshacer. También si se cancelan o suspenden sus clases, un solo aviso aunque sean varias, y si eso se deshace.
 
 ## Cursos que se repiten
 
