@@ -44,24 +44,39 @@ export class EquiposService {
 
   async registrar({ idPersona, id_sesion }: AuthUser, nombre: string) {
     const nueva = nuevaCredencial();
-    const dias = getPositiveInteger(this.config, 'EQUIPO_CONFIANZA_DIAS', 30);
     return this.equipos.transaccion(async (db) => {
-      const activa = await this.equipos.bloquearCuenta(db, idPersona);
-      const sesion = activa && (await this.equipos.sesionConClave(db, id_sesion, idPersona, MINUTOS_CLAVE_RECIENTE, dias));
-      if (!sesion) {
-        throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'Escribe tu clave otra vez para activar el ingreso con el rostro.', {
-          code: 'CLAVE_RECIENTE',
-        });
-      }
-      await this.equipos.crear(db, {
-        idPersona,
-        nombre: nombre.trim(),
-        selectorHash: nueva.selectorHash,
-        hash: nueva.hash,
-        huella: sesion.huella ?? sha256(generateOpaqueToken(32)),
-        vence: sesion.vence,
-      });
-      return { credencial: nueva.credencial, vence: sesion.vence };
+      const { vence } = await this.alta(db, { idPersona, id_sesion }, nombre, nueva);
+      return { credencial: nueva.credencial, vence };
+    });
+  }
+
+  /** Un equipo nuevo de quien acaba de escribir su clave, sea de la app o del navegador. */
+  async alta(
+    db: EntityManager,
+    actor: Pick<AuthUser, 'idPersona' | 'id_sesion'>,
+    nombre: string,
+    { selectorHash, hash }: Pick<CredencialLeida, 'selectorHash' | 'hash'>,
+  ): Promise<{ id: string; vence: Date }> {
+    const { vence, huella } = await this.exigirClaveReciente(db, actor);
+    const id = await this.equipos.crear(db, {
+      idPersona: actor.idPersona,
+      nombre: nombre.trim(),
+      selectorHash,
+      hash,
+      huella: huella ?? sha256(generateOpaqueToken(32)),
+      vence,
+    });
+    return { id, vence };
+  }
+
+  /** Deja bloqueada la cuenta. `vence` se cuenta desde que escribió la clave. */
+  async exigirClaveReciente(db: EntityManager, { idPersona, id_sesion }: Pick<AuthUser, 'idPersona' | 'id_sesion'>) {
+    const dias = getPositiveInteger(this.config, 'EQUIPO_CONFIANZA_DIAS', 30);
+    const activa = await this.equipos.bloquearCuenta(db, idPersona);
+    const sesion = activa && (await this.equipos.sesionConClave(db, id_sesion, idPersona, MINUTOS_CLAVE_RECIENTE, dias));
+    if (sesion) return sesion;
+    throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'Escribe tu clave otra vez para activar el ingreso con el rostro.', {
+      code: 'CLAVE_RECIENTE',
     });
   }
 

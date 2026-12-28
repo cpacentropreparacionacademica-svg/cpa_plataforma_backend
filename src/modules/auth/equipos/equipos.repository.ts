@@ -75,21 +75,26 @@ export class EquiposRepository {
   async crear(
     db: EntityManager,
     datos: { idPersona: string; nombre: string; selectorHash: string; hash: string; huella: string; vence: Date },
-  ): Promise<void> {
-    // El mismo equipo se reemplaza; además se deja lugar para este.
+  ): Promise<string> {
+    await this.hacerLugar(db, datos.idPersona, datos.huella);
+    const [{ id }] = (await db.query(
+      `INSERT INTO seguridad.equipo_confianza (id_persona, nombre, selector_hash, actual_hash, equipo_hash, vence)
+       VALUES ($1, $2, $3, ARRAY[$4::text], $5, $6) RETURNING id_equipo::text AS id`,
+      [datos.idPersona, datos.nombre, datos.selectorHash, datos.hash, datos.huella, datos.vence],
+    )) as Array<{ id: string }>;
+    return id;
+  }
+
+  /** El mismo equipo se reemplaza; además se deja lugar para uno. `conservar`: el que se está renovando. */
+  async hacerLugar(db: EntityManager, idPersona: string, huella: string, conservar = '0'): Promise<void> {
     await db.query(
       `UPDATE seguridad.equipo_confianza SET revocado = clock_timestamp(), motivo = 'REEMPLAZADO'
-        WHERE id_persona = $1 AND revocado IS NULL
+        WHERE id_persona = $1 AND revocado IS NULL AND id_equipo <> $3
           AND (equipo_hash = $2 OR id_equipo IN (
                 SELECT id_equipo FROM seguridad.equipo_confianza
                  WHERE id_persona = $1 AND revocado IS NULL AND equipo_hash <> $2 AND vence > now()
                  ORDER BY COALESCE(ultimo_uso, creado) DESC, id_equipo DESC OFFSET ${MAXIMO_EQUIPOS - 1}))`,
-      [datos.idPersona, datos.huella],
-    );
-    await db.query(
-      `INSERT INTO seguridad.equipo_confianza (id_persona, nombre, selector_hash, actual_hash, equipo_hash, vence)
-       VALUES ($1, $2, $3, ARRAY[$4::text], $5, $6)`,
-      [datos.idPersona, datos.nombre, datos.selectorHash, datos.hash, datos.huella, datos.vence],
+      [idPersona, huella, conservar],
     );
   }
 

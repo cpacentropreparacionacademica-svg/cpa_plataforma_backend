@@ -64,4 +64,23 @@ describe('environment configuration', () => {
     expect(environment.PGPORT).toBe('5432');
     expect(environment.CORS_ORIGINS).toBe('https://app.example.com');
   });
+
+  it('la dirección de las llaves del navegador es exacta, por HTTPS y de su propio dominio', () => {
+    const con = (WEBAUTHN_ORIGEN: string, WEBAUTHN_RP_ID: string) => () =>
+      validateEnvironment({ PGPASSWORD: 'test-only', WEBAUTHN_ORIGEN, WEBAUTHN_RP_ID });
+    expect(con('', '')).not.toThrow();
+    expect(con('https://cpa.example.com', 'cpa.example.com')).not.toThrow();
+    expect(con('https://cpa.example.com', 'example.com')).not.toThrow();
+    expect(con('http://localhost:5173', 'localhost')).not.toThrow();
+    for (const [origen, rpId] of [
+      ['https://cpa.example.com', ''],
+      ['', 'cpa.example.com'],
+      ['https://cpa.example.com/', 'cpa.example.com'],
+      ['http://cpa.example.com', 'cpa.example.com'],
+      ['https://cpa.example.com', 'otro.example.com'],
+      ['https://malcpa.example.com', 'cpa.example.com'],
+      ['https://a.example.com,https://b.example.com', 'example.com'],
+      ['capacitor://localhost', 'localhost'],
+    ]) expect(con(origen, rpId)).toThrow(/WEBAUTHN|CORS origin/);
+  });
 });

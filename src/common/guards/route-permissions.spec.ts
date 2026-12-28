@@ -55,6 +55,8 @@ describe('Autorización declarada en cada ruta', () => {
       'publicAuth/change-password',
       'publicAuth/login',
       'publicAuth/login-equipo',
+      'publicAuth/login-llave',
+      'publicAuth/login-llave/opciones',
       'publicAuth/request-new-password-token',
       'publicAuth/signup',
     ]);
