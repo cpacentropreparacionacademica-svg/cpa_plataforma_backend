@@ -5,7 +5,7 @@ import { getPositiveInteger } from '../../config/runtime-config.util';
 import { RESOURCES } from '../../modules/resource-registry';
 import { AttemptLimiterService, TooManyAttemptsException } from '../security/attempt-limiter.service';
 import { isPrivateIp, rateLimitIp } from '../utils/client-ip.util';
-import { isHealthProbe } from './in-memory-rate-limit.guard';
+import { isFoto, isHealthProbe } from './in-memory-rate-limit.guard';
 
 const KNOWN_RESOURCE_PATHS = new Set(RESOURCES.map((resource) => resource.routePath));
 
@@ -31,7 +31,7 @@ export class RedisRateLimitGuard implements CanActivate {
     // Las sondas de salud no cuentan: el healthcheck de Docker pega cada 30 s desde 127.0.0.1 y,
     // sumado al tráfico del proxy, agotaba el cupo de 100 por ventana y dejaba el contenedor
     // «unhealthy» con un 429 que no era del negocio.
-    if (isHealthProbe(request.path)) return true;
+    if (isHealthProbe(request.path) || isFoto(request.method, request.path)) return true;
     this.warnIfClientIpIsHidden(request);
 
     const userId = request.user?.idPersona;

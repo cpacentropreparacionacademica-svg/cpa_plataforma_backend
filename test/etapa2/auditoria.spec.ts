@@ -128,6 +128,8 @@ describe('Qué se guarda', () => {
       'infraestructura.correlativo_documento',
       'infraestructura.operacion_idempotente',
       'infraestructura.schema_migrations',
+      // No se editan y guardan quién las subió; cuál usa cada producto sí queda en su rastro.
+      'inventario.foto',
       'seguridad.action_log',
       'seguridad.auditoria',
       // Números al azar que duran minutos; el ingreso que resulta sí queda.
