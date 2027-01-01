@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CommonModule } from '../../common/common.module';
 import { SharedCrudModule } from '../shared-crud/shared-crud.module';
+import { AdjuntosController } from './adjuntos.controller';
+import { AdjuntosService } from './adjuntos.service';
 import { ContabilidadController } from './contabilidad.controller';
 import { AnulacionController } from './asiento/anulacion.controller';
 import { AnulacionRepository } from './asiento/anulacion.repository';
@@ -59,9 +61,11 @@ import { VentaProductoValuacionService } from './venta-producto/venta-producto-v
     ConciliacionController,
     VentaProductoController,
     AnulacionController,
+    AdjuntosController,
     ContabilidadController,
   ],
   providers: [
+    AdjuntosService,
     AsientoService,
     AnulacionService,
     AnulacionRepository,
