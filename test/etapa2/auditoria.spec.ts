@@ -124,6 +124,8 @@ describe('Qué se guarda', () => {
         ORDER BY 1`,
     );
     expect(sinRastro.map(({ tabla }) => tabla)).toEqual([
+      // No se editan y guardan quién los subió; a qué asiento pertenecen sí queda en su rastro.
+      'contabilidad.adjunto',
       // Un contador: el rastro queda en cada documento que toma su número.
       'infraestructura.correlativo_documento',
       'infraestructura.operacion_idempotente',
