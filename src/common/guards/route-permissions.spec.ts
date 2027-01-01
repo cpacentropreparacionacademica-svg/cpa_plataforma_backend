@@ -48,6 +48,7 @@ describe('Autorización declarada en cada ruta', () => {
       reflector.getAllAndOverride(IS_PUBLIC_KEY, [handler, controller]),
     );
     expect(open.map(({ path }) => path).sort()).toEqual([
+      'fotos/:idFoto',
       'health',
       'health/live',
       'health/ready',
