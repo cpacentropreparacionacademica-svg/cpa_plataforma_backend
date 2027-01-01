@@ -75,7 +75,7 @@ it('con una clase abierta dentro de la gestión no se cierra, ni con SQL directo
   ).rejects.toThrow(/clases abiertas/);
 
   await e.sql(
-    `UPDATE servicios_educativos.clase_por_hora SET estado_operativo = 'CERRADA', hora_salida = '2026-12-31 23:55' WHERE id_clase = $1`,
+    `UPDATE servicios_educativos.clase_por_hora SET estado_operativo = 'CERRADA', hora_salida = '2026-12-31 23:55', atraso_motivo = 'Se cerró al hacer el cierre del año', id_usuario_modificacion = 1 WHERE id_clase = $1`,
     [id_clase],
   );
   // La de enero es de la gestión siguiente: no estorba.
